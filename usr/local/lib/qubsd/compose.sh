@@ -305,14 +305,13 @@ _resolve_snapname_rootenv() {
     local _rootsnaps _psmod _lstart _line _snap _creation _crea_unix _written
 
     # Try existing ROOTSNAPS. If unavail, grab _dset snaps. Then rev order for while/read loop
-    [ "$ROOTSNAPS" ] && _rootsnaps=$(echo "$ROOTSNAPS" | grep $_dset)
+    [ "$ROOTSNAPS" ] && _rootsnaps=$(echo "$ROOTSNAPS" | grep -E "^$_dset@")
     if [ -z "$_rootsnaps" ] ; then
         unset ROOTSNAPS
         query_rootsnaps $_dset || eval $(THROW $?)
+        _rootsnaps=$ROOTSNAPS
     fi
-
-    _rootsnaps=$(echo "$ROOTSNAPS" | grep $_dset \
-                | awk '{a[NR]=$0} END{for(i=NR;i>=1;i--) print a[i]}')
+    _rootsnaps=$(echo "$_rootsnaps" | awk '{a[NR]=$0} END{for(i=NR;i>=1;i--) print a[i]}')
 
     # For safety, running ROOTENV snapshot should be taken from before it was started
     if _psmod="-p $(hush pgrep -f "bhyve: $ROOTENV")" || _psmod="-J $(hush jls -j $ROOTENV jid)" ; then
@@ -346,16 +345,15 @@ _resolve_snapname_persist() {
     local _fn="_resolve_snapname_persist" _dset="$1" _persistsnaps _snap _written
 
     # Try existing PERSISTSNAPS. If unavail, grab _dset snaps. Then rev order for while/read loop
-    [ "$PERSISTSNAPS" ] && _persistsnaps=$(echo "$PERSISTSNAPS" | grep $_dset)
+    [ "$PERSISTSNAPS" ] && _persistsnaps=$(echo "$PERSISTSNAPS" | grep -E "^$_dset")
     if [ -z "$_persistsnaps" ] ; then
         unset PERSISTSNAPS
         query_persistsnaps $_dset || eval $(THROW $?)
+        _persistsnaps="$PERSISTSNAPS"
     fi
-    _persistsnaps=$(echo "$PERSISTSNAPS" | grep $_dset \
-                | awk '{a[NR]=$0} END{for(i=NR;i>=1;i--) print a[i]}')
 
     # Persist dataset can tolerate running ROOTENV. But ensure it's not stale, via 'written@'
-    _snap=$(echo "$_persistsnaps" | head -1 | awk '{print $1}')
+    _snap=$(echo "$_persistsnaps" | tail -1 | awk '{print $1}')
     _written=$(zfs get -Hpo value written@${_snap##*@} $_dset)  # Most recent snap vs HEAD
     [ "$_written" = "0" ] && echo $_snap && return 0
 
