@@ -64,12 +64,12 @@ compose_thin_old_snaps_cmds() {
     # Only rootenvs will have root-dataset snapshots
     if [ "$_r_dset" ] && [ "$_class" ] && [ -z ${_class##root*} ] ; then
         query_rootsnaps $_r_dset
-        _rsnaps=$(echo "$ROOTSNAPS" | grep -E "^$_r_dset@")
+        _rsnaps=$(echo "$ROOTSNAPS" | grep -E "^$_r_dset@" | sort -u) # Duplicates cause zfs errors
     fi
     # Even rootenvs typically have a persistent dataset. However, skip disp cells.
     if [ "$_p_dset" ] && [ "$_class" ] && [ -n "${_class#disp*}" ] ; then
         query_persistsnaps $_p_dset
-        _psnaps=$(echo "$PERSISTSNAPS" | grep -E "^$_p_dset@")
+        _psnaps=$(echo "$PERSISTSNAPS" | grep -E "^$_p_dset@" | sort -u) # Duplicates cause zfs error
     fi
     _snapshots="$(echo "$_rsnaps" ; echo "$_psnaps")"
 
