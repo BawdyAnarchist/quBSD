@@ -88,8 +88,6 @@ lifecycle_bhyve() {
 
     # p_dsets are cloned from rootenv, disps from their template. They might    not yet exist
     ctx_bootstrap_runtime -l 3 -p 169,170 $CELL || eval $(THROW $?)
-
-
 }
 
 life_exec_bhyve() {
@@ -108,9 +106,10 @@ life_monitor_bhyve() {
 ##################  OLD  FUNCTIONS  ####################################################
 ########################################################################################
 
+###################
+### THIS IS NOW MODIFIED TO ONLY HANDLE VMS, AS JAILS ARE COMPLETELY HANDLED BY NEW FRAMEWORK
+###################
 start_jail() {
-	# Starts jail. Performs sanity checks before starting. Logs results.
-	# return 0 on success ; 1 on failure.
 	local _fn="start_jail" ; local _fn_orig="$_FN" ; _FN="$_FN -> $_fn"
 
 	while getopts nqV opts ; do case $opts in
@@ -124,35 +123,12 @@ start_jail() {
 	[ "$_jail" = "none" ] && eval $_R0
 	[ -z "$_jail" ] && get_msg $_qs -m _e0 -- "jail" && eval $_R1
 
-	# Check to see if _jail is already running
-	if	! chk_isrunning "$_jail" ; then
-		# If not, running, perform prelim checks
-		if chk_valid_jail $_qs -- "$_jail" ; then
-
-			# Jail or VM
-			if chk_isvm "$_jail" ; then
-				! exec_vm_coordinator $_norun $_qs $_jail $_quiet \
-					&& get_msg $_qs -m _e4 -- "$_jail" && eval $_R1
-			else
-				[ "$_norun" ] && return 0
-
-				# Have to use tmpfile to grab the error message while still allowing for user zfs -l
-				get_msg -m _m1 -- "$_jail" | tee -a $QLOG ${QLOG}_${_jail}
-				_jailout=$(mktemp ${QRUN}/start_jail${0##*/}.XXXX)
-
-				if jail -vc "$_jail" | tee -a $_jailout ; then
-					cat $_jailout >> ${QLOG}_${_jail}
-					rm $_jailout 2>/dev/null
-				else
-					cat $_jailout > $ERR1
-					cat $_jailout > ${QLOG}_${_jail}
-					rm $_jailout 2>/dev/null
-					get_msg $_qs -m _e4 -- "$_jail" && eval $_R1
-				fi
-			fi
-		else # Jail was invalid
-			return 1
-		fi
+	# If not, running, perform prelim checks
+	if chk_valid_jail $_qs -- "$_jail" ; then
+		! exec_vm_coordinator $_norun $_qs $_jail $_quiet \
+    		&& get_msg $_qs -m _e4 -- "$_jail" && eval $_R1
+    else
+		return 1
 	fi
 	eval $_R0
 }
@@ -204,30 +180,6 @@ stop_jail() {
 				fi
 			fi
 	fi fi
-	eval $_R0
-}
-
-restart_jail() {
-	# Restarts jail. If a jail is off, this will start it. However, passing
-	# [-h] will override this default, so that an off jail stays off.
-	local _fn="restart_jail" ; local _fn_orig="$_FN" ; _FN="$_FN -> $_fn"
-
-	while getopts hqV opts ; do case $opts in
-			h) local _hold="true" ;;
-			q) local _qr="-q" ;;
-			V) local _V="-V" ;;
-			*) get_msg -m _e9 ;;
-	esac  ;  done  ;  shift $(( OPTIND - 1 ))  ;  [ "$1" = "--" ] && shift
-
-	# Positional parameters / check
-	local _jail="$1"
-	[ -z "$_jail" ] && get_msg $_qr -m _e0 -- "jail" && eval $_R1
-
-	# If the jail was off, and the hold flag was given, don't start it.
-	! chk_isrunning "$_jail" && [ "$_hold" ] && eval $_R0
-
-	# Otherwise, cycle jail
-	stop_jail $_qr "$_jail" && start_jail $_qr "$_jail"
 	eval $_R0
 }
 
