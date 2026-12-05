@@ -115,7 +115,7 @@ query_cell_param() {
     _type=$(query_cell_type $_cell) || eval $(THROW $?)
     eval _def_type=\${DEF_${_type}}
     query_file_keyval $_param $_def_type && return 0
-    query_file_keyval $_param $_def_base && return 0
+    query_file_keyval $_param $DEF_BASE && return 0
 
     # Failed to find a value for the parameter
     eval $(THROW 131 ${_fn} "$_param" "$_cell")
@@ -273,6 +273,8 @@ query_zfs_recursive_defaults() {
     return 0
 }
 
+# Pull the snapshots for one or more root datasets. Crucially, this function does not remove
+# duplicate appearances of a snapshot, as this requires sorting, invalidating zfs list chronology.
 query_rootsnaps() {
     local _fn="query_rootsnaps" _dsets="$1" _pull _newsnaps
 
@@ -287,10 +289,12 @@ query_rootsnaps() {
     # Cant THROW on zfs failure, because the datasets it successfully found will be lost
     _newsnaps=$(zfs list -Ht snapshot -o $SNAP_PROPS $_pull)
     ROOTSNAPS=$(echo "$ROOTSNAPS" ; echo "$_newsnaps")
-    ROOTSNAPS=$(echo "$ROOTSNAPS" | sed -E '/^$/d' | sort -u)  # Remove blank lines and duplicates
+    ROOTSNAPS=$(echo "$ROOTSNAPS" | sed -E '/^$/d')  # Remove blank lines
     return 0
 }
 
+# Pull the snapshots for one or more persist datasets. Crucially, this function does not remove
+# duplicate appearances of a snapshot, as this requires sorting, invalidating zfs list chronology.
 query_persistsnaps() {
     local _fn="query_persistsnaps" _dsets="$1" _pull _newsnaps
 
@@ -304,7 +308,7 @@ query_persistsnaps() {
     # Cant THROW on zfs failure, because the datasets it successfully found will be lost
     _newsnaps=$(zfs list -Ht snapshot -o $SNAP_PROPS $_pull)
     PERSISTSNAPS=$(echo "$PERSISTSNAPS" ; echo "$_newsnaps")
-    PERSISTSNAPS=$(echo "$PERSISTSNAPS" | sed -E '/^$/d' | sort -u)  # Remove blank lines and duplicates
+    PERSISTSNAPS=$(echo "$PERSISTSNAPS" | sed -E '/^$/d')  # Remove blank lines
     return 0
 }
 
