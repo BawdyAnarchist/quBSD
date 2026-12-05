@@ -22,7 +22,7 @@ execute_commands() {
     local _fn="execute_commands" _commands _cmd _line _lines
     assert_args_set 1 "$1" && _commands="$1"
 
-    # Sanitize execution globals to ensure against user typos like 'fals' (intended 'false')
+    # Sanitize execution globals to ensure against user typos like 'fals' or 'tru'
     [ "$DRY_RUN" ] && ! echo_grep -q "$DRY_RUN" '(true|TRUE|True|false|FALSE|False)' \
         && echo "DRY_RUN must be <true|false>" && exit 1
     [ "$VERBOSE" ] && ! echo_grep -q "$VERBOSE" '(true|TRUE|True|false|FALSE|False)' \
