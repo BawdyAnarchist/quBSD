@@ -53,50 +53,6 @@ exec_cmd() {
 ##################################  PRIMARY LIFECYCLE FUNCTIONS  ##################################
 ###################################################################################################
 
-life_purge_stale_jail() {
-    local _fn="life_cleanup_jail" _cell="$1" _pfx="$2" _vif
-    assert_cellname "$1" || eval $(THROW $?)
-    assert_pfx "$2" || eval $(THROW $?)
-
-    # Use long form ctx reference, in case bad value from stale file overwrote RT_CTX
-    rm -rf $D_RUNTM/$CELL/ctx.conf
-
-    # Search for associated vifs and remove them
-    for _vif in $EXT_IF $INT_IF ; do
-        compose_remove_interface_cmds
-    done
-}
-
-life_cleanup_bhyve() {
-    local _fn="life_cleanup_bhyve" _cell="$1"
-    assert_cellname "$1" || eval $(THROW $?)
-
-}
-
-life_handle_rt_ctx() {
-    local _fn="life_handle_rt_ctx" _cell="$1"
-    assert_cellname "$1" || eval $(THROW $?)
-
-    # Check for cell on/off. If off but RT_CTX exists, this is an invalid state
-    # If invalid, then perform cleanup actions
-    # Once cleanup is complete, generate a new RT_CTX
-}
-
-lifecycle_bhyve() {
-    local _fn="start_cell" _cell="$1"
-    assert_cellname "$1" || eval $(THROW $?)
-
-    # p_dsets are cloned from rootenv, disps from their template. They might    not yet exist
-    ctx_bootstrap_runtime -l 3 -p 169,170 $CELL || eval $(THROW $?)
-}
-
-life_exec_bhyve() {
-
-}
-
-life_monitor_bhyve() {
-
-}
 
 
 
@@ -321,11 +277,6 @@ fix_freebsd_pw() {
     return 0
 }
 
-set_linux_pw() {
-	# EMPTY FOR NOW. WILL FILL LATER WHEN THE LINUS OVERLAYFS IS A KNOWN ENTITY
-	return 0
-}
-
 set_xauthority() {
 	_jail="$1"
 	_file="${M_ZUSR}/${_jail}/home/${_jail}/.Xauthority"
@@ -394,73 +345,6 @@ monitor_ephmjail() {
 	rm ${JCONF}/${_JAIL}
 	rm_errfiles
 	exit 0
-}
-
-monitor_startstop() {
-	# PING: There's legit cases where consecutive calls to qb-start/stop could happen. [-p] handles
-	# potential races via _tmp_lock; puts the 2nd call into a timeout queue; and any calls after
-	# the 2nd one, are dropped. Not perfectly user friendly, but it's unclear if allowing a long
-	# queue is desirable. Better to error, and let the user try again.
-	# NON-PING: Give qb-start/stop until $_timeout for jails/VMs to start/stop before intervention
-	local _fn="monitor_startstop" ; local _fn_orig="$_FN" ; _FN="$_FN -> $_fn"
-
-	while getopts pqV _opts ; do case $_opts in
-		p) local _ping="true" ;;
-		q) local _q='-q' ;;
-		V) local _V="-V" ;;
-	esac ; done ; shift $(( OPTIND - 1))
-
-	# Monitoring loop is predicated on main script killing this one after successful starts/stops
-	if [ -z "$_ping" ] ; then
-		local _timeout="$1"
-		while [ "$_timeout" -ge 0 ] ; do
-			echo "$_timeout" > $_TMP_TIME
-			_timeout=$(( _timeout - 1 )) ; sleep 1
-		done
-
-		# Last check before kill. If self PID was removed, then main has already completed.
-		if [ -e "$_TMP_LOCK" ] && [ ! "$(sed -n 1p $_TMP_LOCK)" = "$$" ] ; then
-			eval $_R0
-		fi
-
-		# Timeout has passed, kill qb-start/stop
-		[ -e "$_TMP_LOCK" ] && for _pid in $(cat $_TMP_LOCK) ; do
-			kill -15 $_pid > /dev/null 2>&1
-			# Removing the PID is how we communicate to qb-start/stop to issue a failure message
-			sed -i '' -E "/^$$\$/ d" $_TMP_LOCK
-		done
-
-		eval $_R1
-	fi
-
-	# Handle the [-p] ping case
-	if [ "$_ping" ] ; then
-		# Resolve any races. 1st line on lock file wins. 2nd line queues up. All others fail.
-		echo "$$" >> $_TMP_LOCK && sleep .1
-		[ "$(sed -n 1p $_TMP_LOCK)" = "$$" ] && eval $_R0
-		[ ! "$(sed -n 2p $_TMP_LOCK)" = "$$" ] && sed -i '' -E "/^$$\$/ d" && eval $_R0
-
-		# Timeout loop, wait for _TMP_TIME to be set with a _timeout
-		local _cycle=0
-		while ! _timeout=$(cat $_TMP_TIME 2>&1) ; do
-			# Limit to 5 secs before returning error, so that one hang doesnt cause another
-			sleep .5  ;  _cycle=$(( _cycle + 1 ))
-			[ "$_cycle" -gt 10 ] && eval $_R1
-
-			# Check if self PID was promoted to the #1 spot while waiting
-			[ "$(sed -n 1p $_TMP_LOCK)" = "$$" ] && eval $_R0
-		done
-
-		# Inform the user of the new _timeout, waiting for jails/VMs to start/stop before proceding
-		get_msg -m _m5 -- "$_timeout"
-
-		# Wait for primary qb-start/stop to either complete, or timeout
-		while [ "$(cat $_TMP_TIME 2>&1)" -gt 0 ] 2>&1 ; do
-			[ "$(sed -n 1p $_TMP_LOCK)" = "$$" ] && eval $_R0
-			sleep 0.5
-		done
-	fi
-	eval $_R0
 }
 
 select_snapshot() {
