@@ -146,7 +146,7 @@ ctx_validate_params() {
         eval  _value="\${${_pfx}$_param}"
 
         _validation_function="validate_param_$(conv_to_lower $_param)"
-        quiet type $_validation_function || eval $(THROW 6 $_fn "$_param" "$_funct")
+        quiet type $_validation_function || eval $(THROW 6 $_fn "$_param" "$_validation_function")
         # _level _value _cell _pfx are downward-scoped to avoid 'param drilling' in validation
         eval $_validation_function || PASS -c $_pass || eval $(THROW $?)
     done
@@ -235,4 +235,3 @@ ctx_bootstrap_runtime() {
         || eval $(THROW $? _generic "Failed to write runtime context")
     return 0
 }
-
