@@ -7,12 +7,6 @@ RT_CTX=$D_RUNTM/$CELL/ctx.conf
 trap_init
 trap_push "rm -rf $D_RUNTM/$CELL"  # Trap here, because RT_CTX might already exist
 
-resolve_host_context() {
-    local _fn="resolve_host_context"
-    [ -e "$D_RUNTM/host/ctx.conf" ] && return 0  # Host ctx already exists, do not recreate it
-    ctx_bootstrap_runtime -l 3 -p 18 -P $PARAMS_HOST host host_
-}
-
 resolve_runtime_context() {
     local _fn="resolve_runtime_context"
 
@@ -69,8 +63,6 @@ compose_commands() {
 
 main() {
     local _fn="main"
-
-    resolve_host_context || eval $(THROW $?)  # Ensure host has a runtime context
 
     resolve_runtime_context || eval $(THROW $?)
 

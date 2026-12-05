@@ -152,6 +152,22 @@ ctx_validate_params() {
     done
 }
 
+# Runtime view of a running cell. Host has no lifecycle, so derive it from config every time.
+ctx_load_runtime() {
+    local _fn="ctx_load_runtime" _cell="$1" _pfx="$2"
+
+    # Guarantee sanitary inputs
+    assert_cellname "$1" || eval $(THROW $?)
+    assert_pfx "$_pfx" || eval $(THROW $?)
+
+    if [ "$_cell" = "host" ] ; then
+        ctx_bootstrap_cell host $_pfx || eval $(THROW $?)
+        ctx_validate_params -l 3 -p 18 -P $PARAMS_HOST host $_pfx || eval $(THROW $?)
+    else
+        ctx_load_file $D_RUNTM/$_cell/ctx.conf $_pfx || eval $(THROW $?)
+    fi
+}
+
 # Initializes a new cell runtime in /var/run. This will clobber any existing runtime file
 ctx_write_runtime() {
     local _fn="ctx_write_runtime" _opts OPTIND OPTARG

@@ -275,7 +275,7 @@ compose_network_construction_cmds() {
     ctx_unset "gw_"                        # Clean prefix. Ensures no stale values creep through
 
     # Commands that connect CELL to its gateway. GW must be running && ctx.conf must be available
-    if is_cell_running $_cl_gw && ctx_load_file $D_RUNTM/$_cl_gw/ctx.conf "gw_" ; then
+    if is_cell_running $_cl_gw && ctx_load_runtime $_cl_gw "gw_" ; then
         _resolve_gw_context $_cl_gw "gw_"  # Downward scoped gateway variables
         compose_vif_cmds
     fi
@@ -287,7 +287,7 @@ compose_network_construction_cmds() {
         # Necessary context elements. Clean the prefix, file must load, downward scope cl variables
         is_cell_running $_client || continue
         ctx_unset "cl_"
-        ctx_load_file $D_RUNTM/$_client/ctx.conf "cl_" || continue
+        ctx_load_runtime $_client "cl_" || continue
         _resolve_cl_context "$_client" "cl_"
         compose_vif_cmds
     done
