@@ -58,7 +58,7 @@ main() {
     compose_commands || eval $(THROW $?)
 
     # Omit the RECLONE commands for the non-root clones, and disp persist datasets. Unnecessary
-    execute_commands "$_COMMANDS" || eval $(THROW $?)
+    execute_commands "$_CMDS" || eval $(THROW $?)
     return 0
 }
 
