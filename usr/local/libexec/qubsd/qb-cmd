@@ -239,10 +239,11 @@ main() {
 	[ -n "$_EPHM" ] && create_ephmjail
 
 	# Make sure the jail is running
-	! start_jail "$_JAIL" && get_msg2 -Epm _enone
 	if chk_isvm "$_JAIL" ; then
+        is_cell_running $_JAIL || start_jail "$_JAIL" || get_msg2 -Epm _enone
 		connect_vm_session
 	else
+        is_cell_running $_JAIL || jail -c $_JAIL || return 1
 		run_jail_command
 	fi
 }
