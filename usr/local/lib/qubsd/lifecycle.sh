@@ -137,49 +137,31 @@ stop_jail() {
 	# If jail is running, remove it. Return 0 on success; return 1 if fail.
 	local _fn="stop_jail" ; local _fn_orig="$_FN" ; _FN="$_FN -> $_fn"
 
-	while getopts fqt:Vw opts ; do case $opts in
-			f) local _force="true" ;;
-			q) local _qj="-q" ;;
-			V) local _V="-V" ;;
-			t) local _timeout="-t $OPTARG" ;;
+	while getopts w opts ; do case $opts in
 			w) local _wait="true" ;;
 			*) get_msg -m _e9 ;;
 	esac  ;  done  ;  shift $(( OPTIND - 1 ))  ;  [ "$1" = "--" ] && shift
 
 	local _jail="$1"
-	[ -z "$_jail" ] && get_msg $_qj -m _e0 -- "jail" && eval $_R1
+	[ -z "$_jail" ] && echo "TEMP_ERR: No jail provided" && eval $_R1
 
-	# Check that the jail is on
-	if chk_isrunning "$_jail" ; then
-		# Log stop attempt, then switch by VM or jail
-		get_msg -m _m2 -- "$_jail" | tee -a $QLOG ${QLOG}_${_jail}
+	# Check that the jail is on, or return 0
+	chk_isrunning "$_jail" || eval $_R0
 
-		if chk_isvm "$_jail" ; then
-			if [ -z "$_force" ] ; then
-				pkill -15 -f "bhyve: $_jail"
-			else
-				bhyvectl --vm="$_jail" --destroy
-			fi
-			# If optioned, wait for the VM to stop
-			[ "$_wait" ] && ! monitor_vm_stop $_qj $_timeout "$_jail" && eval $_R1
+	if chk_isvm "$_jail" ; then
+		bhyvectl --vm="$_jail" --destroy
+		# If optioned, wait for the VM to stop
+		[ "$_wait" ] && ! monitor_vm_stop "$_jail" && eval $_R1
 
-		# Attempt normal removal [-r]. If failure, then remove forcibly [-R].
-		elif ! jail -vr "$_jail"  >> ${QLOG}_${_jail} 2>&1 ; then
-			if chk_isrunning "$_jail" ; then
-				# Manually run exec.prestop, then forcibly remove jail, and run exec.release
-				/bin/sh ${QLEXEC}/exec.prestop "$_jail" > /dev/null 2>&1
-				jail -vR "$_jail"  >> ${QLOG}_${_jail} 2>&1
-				/bin/sh ${QLEXEC}/exec.release "$_jail" > /dev/null 2>&1
-
-				if chk_isrunning "$_jail" ; then
-					# Warning about failure to forcibly remove jail
-					get_msg $_qj -m _w2 -- "$_jail" && eval $_R1
-				else
-					# Notify about failure to remove normally
-					get_msg -m _w1 -- "$_jail"
-				fi
-			fi
-	fi fi
+	# Attempt normal removal [-r]. If failure, then remove forcibly [-R].
+	elif ! jail -vr "$_jail" 2>&1 ; then
+		if chk_isrunning "$_jail" ; then
+			# Manually run exec.prestop, then forcibly remove jail, and run exec.release
+			/bin/sh ${QLEXEC}/exec.prestop "$_jail" > /dev/null 2>&1
+			jail -vR "$_jail"
+			/bin/sh ${QLEXEC}/exec.release "$_jail" > /dev/null 2>&1
+		fi
+	fi
 	eval $_R0
 }
 
