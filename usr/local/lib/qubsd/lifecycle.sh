@@ -23,9 +23,11 @@ execute_commands() {
     assert_args_set 1 "$1" && _commands="$1"
 
     # Sanitize execution globals to ensure against user typos like 'fals' or 'tru'
-    [ "$DRY_RUN" ] && ! echo_grep -q "$DRY_RUN" '(true|TRUE|True|false|FALSE|False)' \
+    : ${DRY_RUN:=false}  # [true|false] Do not execute, just print commands to the console
+    ! echo_grep -q "$DRY_RUN" '(true|TRUE|True|false|FALSE|False)' \
         && echo "DRY_RUN must be <true|false>" && exit 1
-    [ "$VERBOSE" ] && ! echo_grep -q "$VERBOSE" '(true|TRUE|True|false|FALSE|False)' \
+    : ${VERBOSE:=false}  # [true|false] Print commands to console before running them
+    ! echo_grep -q "$VERBOSE" '(true|TRUE|True|false|FALSE|False)' \
         && echo "DRY_RUN must be <true|false>" && exit 1
 
     # Use index to execute lines. `while read` creates a subshell, which borks tty on user input
