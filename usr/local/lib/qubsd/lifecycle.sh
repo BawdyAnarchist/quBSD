@@ -555,3 +555,155 @@ create_popup() {
 	fi
 }
 
+#############################################################
+### LEGACY HOLDOVERS FOR FUTURE WORK IN SETTING UP NEW VMS
+
+rootstrap_bsdvm() {
+	# Prepares a new rootVM with qubsd specific files and init
+	local _fn="rootstrap_bsdvm" _fn_orig="$_FN" _FN="$_FN -> $_fn"
+	while getopts qV _opts ; do case $_opts in
+		q) local _q='-q' ;;
+		V) local _V="-V" ;;
+	esac ; done ; shift $(( OPTIND - 1))
+
+	# Positional and local variables
+	local _VM="$1" volsize="$2" vm_zroot zvol distdir bsdvm tmp_zpool alt_mnt
+
+	# Interim variables
+	local vm_zroot="zroot/qubsd/$_VM"
+	local zvol="/dev/zvol/zroot/qubsd/$_VM"
+	local distdir="$QSHARE/freebsd-dist"
+	local release=$(freebsd-version -u | cut -d- -f1)
+	local arch=$(uname -m)
+	local bsdvm="$QSHARE/templates/0bsdvm/rootstrap"
+	local tmp_zpool="zrootvm"
+	local alt_mnt="/mnt/$tmp_zpool"
+	local timeout=5
+
+   # Variables checks
+	[ -z "$_VM" ] && get_msg $_q -m _e0 "VM name" && eval $_R1
+
+	[ -z "$volsize" ] && get_msg $_q -m _e0 "zvol volume size" && eval $_R1
+   ! echo "$volsize" | grep -Eqs "^[[:digit:]]+(T|t|G|g|M|m|K|k)\$" \
+			&& get_msg $_q -m _e1 -- "$volsize" "zvol size" && eval $_R1
+
+	# Check network connection, inform if missing, give option to procede or exit
+	if ping -ot $timeout freebsd.org > /dev/null 2>&1 ; then
+		network=true
+	else
+		get_msg -Vm _w6 && ! get_user_response && get_msg2 -E
+	fi
+
+	# Download the dist files if necessary.
+	mkdir -p $distdir
+	export DISTRIBUTIONS="GITBRANCH base.txz kernel.txz"
+	export BSDINSTALL_DISTSITE="https://download.freebsd.org/ftp/releases/$arch/${release}-RELEASE/"
+	export BSDINSTALL_DISTDIR=$distdir
+	export BSDINSTALL_CHROOT=$alt_mnt
+	[ "$(grep -o "[[:digit:]].*" $distdir/GITBRANCH)" = "$release" ] || bsdinstall distfetch
+
+	# Create the zvol and partitions
+	zfs create -V $volsize -o volmode=geom $vm_zroot
+	gpart create -s gpt "$zvol"
+	gpart add -t efi -s 200M -l efiboot "$zvol"
+	gpart add -t freebsd-zfs -l rootfs "$zvol"
+	newfs_msdos -L EFIBOOT "${zvol}p1"
+
+	# zpool -t deconflicts host zroot with the vm's 'zroot'. No cachefile created (not really necessary for VM)
+	sysctl vfs.zfs.vol.recursive=1    # zpool create WILL NOT WORK without this
+	zpool create -f -o altroot="$alt_mnt" -O mountpoint=/zroot -O atime=off -t ${tmp_zpool} zroot ${zvol}p2
+	sysctl vfs.zfs.vol.recursive=0    # recursive is deadlock prone. Set it back to default
+	zfs create -o atime=off -o mountpoint=none ${tmp_zpool}/ROOT
+	zfs create -o atime=off -o mountpoint=/ ${tmp_zpool}/ROOT/default
+	zpool set bootfs=$tmp_zpool/ROOT/default $tmp_zpool
+
+	# Extract the distribution to the VM root
+	export DISTRIBUTIONS="base.txz kernel.txz"   # Have to remove GITBRANCH or the extraction will fail
+	bsdinstall distextract
+
+	# Create the boot files
+	mkdir -p $alt_mnt/boot/efi
+	mount -t msdosfs ${zvol}p1 $alt_mnt/boot/efi
+	mkdir -p $alt_mnt/boot/efi/EFI/BOOT
+	cp $alt_mnt/boot/loader.efi $alt_mnt/boot/efi/EFI/BOOT/BOOTX64.EFI
+	umount "$alt_mnt/boot/efi"
+
+	# Files and directories to prepare for a running system
+	mkdir -p $alt_mnt/home
+	mkdir -p $alt_mnt/usr/local/bin
+	mkdir -p $alt_mnt/usr/local/etc/rc.d
+	mkdir -p $alt_mnt/xfer && chmod -R 777 $alt_mnt/xfer    # For virtio-9p file sharing between host/VM
+	cp -a $bsdvm/fstab       $alt_mnt/etc/fstab
+	cp -a $bsdvm/loader.conf $alt_mnt/boot/loader.conf
+	cp -a $bsdvm/qubsd-dhcp  $alt_mnt/usr/local/bin/qubsd-dhcp
+	cp -a $bsdvm/qubsd-dhcpd $alt_mnt/usr/local/etc/rc.d/qubsd-dhcpd
+	cp -a $bsdvm/qubsd-init  $alt_mnt/usr/local/etc/rc.d
+	cp -a $bsdvm/rc.conf     $alt_mnt/etc/rc.conf
+	cp -a $bsdvm/sysctl.conf $alt_mnt/etc/sysctl.conf
+	cp -a /etc/localtime     $alt_mnt/etc/localtime
+	sysrc -f $bsdvm/rc.conf hostname="$_VM"
+
+	if [ "$network" ] ; then
+		# Update the container
+		freebsd-update --not-running-from-cron -b $alt_mnt/ -d /var/db/freebsd-update fetch install
+
+		# pkg and installs are more complete/correct with chroot, but requires devfs, resolv, and ldconfig
+		mount -t devfs devfs $alt_mnt/dev
+		cp /etc/resolv.conf $alt_mnt/etc
+		chroot $alt_mnt /etc/rc.d/ldconfig forcerestart
+		pkg -c $alt_mnt bootstrap -yf
+		pkg -c $alt_mnt install -y vim tmux automount fusefs-exfat fusefs-ext2 fusefs-ifuse fusefs-jmtpfs
+		umount $alt_mnt/dev
+	fi
+
+	# Unmount, export, and set the volmode correctly
+	umount $alt_mnt/zroot
+	umount $alt_mnt
+	rm -r $alt_mnt
+	zpool export $tmp_zpool
+	zfs set volmode=dev $vm_zroot
+
+	[ "$network" ] && get_msg -m _m11 "$_VM" || get_msg -m _m12 "$_VM"
+}
+
+configure_bsdvm_zusr() {
+	# Rough function for VM reconfiguration. Will eventually be made more robust for installer and qb-create
+	# Creates the zusr zvol, and configures it
+	local _fn="configure_vm_zusr" _fn_orig="$_FN" _FN="$_FN -> $_fn"
+	while getopts d:qV _opts ; do case $_opts in
+		d) local _dircopy="$OPTARG" ;;
+		q) local _q='-q' ;;
+		V) local _V="-V" ;;
+	esac ; done ; shift $(( OPTIND - 1))
+
+	# Positional and local variables and checks
+	local _VM="$1" volsize="$2" vm_zusr zvol tmp_zpool alt_mnt
+	[ -z "$_VM" ] && get_msg $_q -m _e0 "VM name" && eval $_R1
+
+	[ -z "$volsize" ] && get_msg $_q -m _e0 "zvol volume size" && eval $_R1
+   ! echo "$volsize" | grep -Eqs "^[[:digit:]]+(T|t|G|g|M|m|K|k)\$" \
+			&& get_msg $_q -m _e1 -- "$volsize" "zvol size" && eval $_R1
+
+	# Interim variables
+	local vm_zusr="zusr/$_VM/persist"
+	local zvol="/dev/zvol/$vm_zusr"
+	local mnt="/mnt/$_VM"
+
+	# Create the zvol, filesystem, and mount it
+	zfs create -o atime=off $U_ZFS/$_VM
+	zfs create -V $volsize -o volmode=geom $vm_zusr
+	newfs -L zusr $zvol	  # Creates a label used in qubsd-init to identify the primary persistence drive
+	mkdir -p $mnt
+	mount $zvol $mnt
+
+	# Files and directories to prepare for a running system
+	if [ "$_dircopy" ] ; then            # Preference user specified directory
+		cp -a $_dircopy/ $mnt
+	elif [ -e "$QSHARE/templates/$_VM" ] ; then   # Fallback - If VM name matches a template, use it
+		cp -a $QSHARE/templates/$_VM/ $mnt
+	fi
+
+	umount $mnt
+	rm -r $mnt
+	zfs set volmode=dev $vm_zusr
+}
