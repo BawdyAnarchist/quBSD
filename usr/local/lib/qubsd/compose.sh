@@ -247,10 +247,10 @@ compose_vif_cmds() {
 
     # Construct the full set of commands that will need to be run, depending on what was resolved
     [ "$_vif_mk" ] && append _CMDS "quiet ifconfig ${_cl_vif%?} create"  # Noisy command. Quiet
-    [ "$_gw_vif" ] && append _CMDS "ifconfig $_gw_vif vnet $__gw"
+    [ "$_gw_j_mod" ] && append _CMDS "ifconfig $_gw_vif vnet $__gw"
     [ "$_gw_grp" ] && append _CMDS "ifconfig $_gw_j_mod $_gw_vif $_gw_grp"
     [ "$_gw_ip" ]  && append _CMDS "ifconfig $_gw_j_mod $_gw_vif inet $_gw_ip $_mtu_mod up"
-    [ ! "$__cl" = "host" ] && append _CMDS "ifconfig $_cl_vif vnet $__cl"
+    [ "$_cl_j_mod" ] && append _CMDS "ifconfig $_cl_vif vnet $__cl"
     [ "$_cl_grp" ] && append _CMDS "ifconfig $_cl_j_mod $_cl_vif $_cl_grp"
     [ "$_cl_ip" ]  && append _CMDS "ifconfig $_cl_j_mod $_cl_vif inet $_cl_ip $_mtu_mod up"
     [ "$_cl_rt" ]  && append _CMDS "quiet route $_cl_j_mod add default $_cl_rt"  # Noisy command. Quiet
