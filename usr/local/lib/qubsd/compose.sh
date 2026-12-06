@@ -269,7 +269,7 @@ compose_network_construction_cmds() {
 
     # Dynamically scoped variables defined in `_resolve_gw/cl_context`, for local sibling functions
     local __cl __cl_cut __cl_type __cl_ipv4 __cl_mtu __cl_gw __cl_extif __cl_isgw
-    local __gw __gw_cut __gw_type __gw_mtu __gw_extif
+    local __gw __gw_cut __gw_type __gw_mtu __gw_intif
 
     assert_args_set 1 "$_cell" || eval $(THROW $?)
     assert_pfx "$_pfx" || eval $(THROW $?)
