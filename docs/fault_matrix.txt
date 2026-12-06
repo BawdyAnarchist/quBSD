@@ -57,8 +57,13 @@ CODE  LEVEL      DESCRIPTION
 
 50    compose    <UNUSED>
 51    compose    <UNUSED>
-52-   compose    VM-to-VM connection unsupported
--110  compose    <UNUSED>
+52    compose    VM-to-VM connection unsupported
+53    compose    bhyve PCI slots exhausted
+54    compose    tmux session name (VM console) already in use
+55    compose    No unused VNC port
+56    compose    PPT device not found
+57-   compose    <UNUSED>
+-109  compose    <UNUSED>
 
 110   config     Path invalid
 111   config     Cell JCONF missing
@@ -116,6 +121,7 @@ CODE  LEVEL      DESCRIPTION
 200   runtime    Cell not running
 201   runtime    jls error searching for ONJAILS
 202   runtime    pgrep error search for VMs
+203   runtime    Cell already running
 210   runtime    Generic networking problem
 211   runtime    Route not available
 212   runtime    No IP addresses found for any running jails
@@ -133,4 +139,9 @@ CODE  LEVEL      DESCRIPTION
 236   runtime    Failed to resolve popup dimensions
 240   runtime    General runtime error
 241   runtime    exec_cmd() failure (lifecycle.sh)
+242   runtime    bhyve exited before device init completed (failed launch)
+243   runtime    bhyve hung during device init (launch watchdog)
+244   runtime    Trapdoor still busy with release after VM stop
+245   runtime    zvol device node not ready (timeout)
+246   runtime    Unable to unmount VM persist zvol from host
 
