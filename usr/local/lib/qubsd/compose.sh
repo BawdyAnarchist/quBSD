@@ -237,8 +237,8 @@ compose_vif_cmds() {
                     _cl_grp="group DHCLIENT $_cl_grp"
                 ;;
                 * ) # Enforce the gw/cl .1/.2 IP ending at the most basic level
-                    _gw_ip=${__cl_ipv4%.*/*}.1/${_cl_ip#*/}
-                    _cl_ip=${__cl_ipv4%.*/*}.2/${_cl_ip#*/}
+                    _gw_ip=${__cl_ipv4%.*/*}.1/${_cl_ipv4#*/}
+                    _cl_ip=$__cl_ipv4
                     _cl_rt=${_gw_ip%/*}  # Default gateway
                 ;;
             esac
