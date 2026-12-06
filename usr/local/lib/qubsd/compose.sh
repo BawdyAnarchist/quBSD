@@ -7,27 +7,27 @@
 # and for clean designation of when the CELL is a gateway, vs when it is a client.
 _resolve_cl_context() {
     local _fn="_resolve_cl_context" _pfx="$2"
-    unset _cl _cl_cut _cl_type _cl_ipv4 _cl_mtu _cl_gw _cl_extif _cl_isgw
-    _cl="$1"
+    unset __cl __cl_cut __cl_type __cl_ipv4 __cl_mtu __cl_gw __cl_extif __cl_isgw
+    __cl="$1"
     # ifconfig group spec is < 15 chars, *and cannot end in a digit*. Thus the trailing underscore
-    _cl_cut="$(echo $_cl | cut -c1-14)_"
-    _cl_type=$(ctx_get ${_pfx}TYPE)
-    _cl_ipv4=$(ctx_get ${_pfx}IPV4)
-    _cl_mtu=$(ctx_get ${_pfx}MTU)
-    _cl_gw=$(ctx_get ${_pfx}GATEWAY)
-    _cl_extif=$(ctx_get ${_pfx}EXT_IF)
-    quiet query_gw_clients "$_cl" && _cl_isgw=true  # Needed for vif IP resolution conventions
+    __cl_cut="$(echo $__cl | cut -c1-14)_"
+    __cl_type=$(ctx_get ${_pfx}TYPE)
+    __cl_ipv4=$(ctx_get ${_pfx}IPV4)
+    __cl_mtu=$(ctx_get ${_pfx}MTU)
+    __cl_gw=$(ctx_get ${_pfx}GATEWAY)
+    __cl_extif=$(ctx_get ${_pfx}EXT_IF)
+    quiet query_gw_clients "$__cl" && __cl_isgw=true  # Needed for vif IP resolution conventions
 }
 _resolve_gw_context() {
     local _fn="_resolve_gw_context" _pfx="$2"
-    unset _gw _gw_cut _gw_type _gw_mtu _gw_extif
-    _gw="$1"
+    unset __gw __gw_cut __gw_type __gw_mtu __gw_extif
+    __gw="$1"
     # ifconfig group spec is < 15 chars, *and cannot end in a digit*. Thus the trailing underscore
-    _gw_cut="$(echo $_gw | cut -c1-14)_"
-    _gw_type=$(ctx_get ${_pfx}TYPE)
-    _gw_mtu=$(ctx_get ${_pfx}MTU)
+    __gw_cut="$(echo $__gw | cut -c1-14)_"
+    __gw_type=$(ctx_get ${_pfx}TYPE)
+    __gw_mtu=$(ctx_get ${_pfx}MTU)
     # A gw-VM should have RT_CTX with INTIF="cell1_tapX,cell2_tapY,..."
-    _gw_intif=$(ctx_get ${_pfx}INT_IF | sed -E "s/(^|.*,)${_cl}_(tap[0-9]+)(,|\$)/\2/")
+    __gw_intif=$(ctx_get ${_pfx}INT_IF | sed -E "s/(^|.*,)${__cl}_(tap[0-9]+)(,|\$)/\2/")
 }
 
 # Finds an unused ipv4 address and assigns it to "$1" with eval. We use eval here because the
@@ -170,60 +170,60 @@ compose_vif_cmds() {
     local _vif _cl_vif _cl_grp _cl_j_mod _cl_ip _cl_rt _vif_mk _gw_vif _gw_grp _gw_j_mod _gw_ip _vif
 
     # With no gw, there are no vifs to configure
-    { [ -z "$_gw" ] || [ "$_gw" = "none" ] || ! is_cell_running "$_gw" ;} && return 0
+    { [ -z "$__gw" ] || [ "$__gw" = "none" ] || ! is_cell_running "$__gw" ;} && return 0
 
     # Grab the IP context and resolve the final IPs of cli/gw
-    [ "$_cl_isgw" ] && _ip1="99" || _ip1="1"
+    [ "$__cl_isgw" ] && _ip1="99" || _ip1="1"
 
     # $cl_MTU context implies loading defaults (say 1500) which breaks connections where gw MTU is
     # lower (eg: wireguard). Thus _mtu should never exceed gw MTU, even if cl context is higher.
-    _mtu=$(query_mtu_extif $_gw)         # Prioritize actual runtime state of gw
-    : ${_mtu:=$_gw_mtu}                  # Fallback to the gw qconf
-    [ "$_cl_mtu" ] && [ "$_mtu" ] && [ $_cl_mtu -lt $_mtu ] && _mtu=$_cl_mtu  # keep cl MTU if lower
+    _mtu=$(query_mtu_extif $__gw)         # Prioritize actual runtime state of gw
+    : ${_mtu:=$__gw_mtu}                  # Fallback to the gw qconf
+    [ "$__cl_mtu" ] && [ "$_mtu" ] && [ $__cl_mtu -lt $_mtu ] && _mtu=$__cl_mtu
     [ "$_mtu" ] && _mtu_mod="mtu $_mtu"  # Final MTU decision
 
     # Resolve gw and cl vifs depending on their type (tap vs epair)
-    case $_cl_type:$_gw_type in
+    case $__cl_type:$__gw_type in
         VM:VM) return 52  # No action. This is unsupported for now. This stanza must come first
         ;;
         JAIL:VM|HOST:VM)
-            _cl_vif=$_gw_intif                           # compose bhyve assigns/adds tap to RT_CTX
-            _cl_grp="group EXT_IF group $_gw_cut"        # Standard ifconfig group assignments
-            [ ! "$_cl" = "host" ] && _cl_j_mod="-j $_cl"
+            _cl_vif=$__gw_intif                           # compose bhyve assigns/adds tap to RT_CTX
+            _cl_grp="group EXT_IF group $__gw_cut"        # Standard ifconfig group assignments
+            [ ! "$__cl" = "host" ] && _cl_j_mod="-j $__cl"
 
             # Resolve the IP. Assume "auto" implies DHCP (otherwise wouldnt make sense).
-            case $_cl_ipv4 in
+            case $__cl_ipv4 in
                 ''|none) : ;;  # Nothing to do
                 auto|DHCP) _cl_grp="group DHCLIENT $_cl_grp" ;;
-                *) _cl_ip=$_cl_ipv4 ;;
+                *) _cl_ip=$__cl_ipv4 ;;
             esac
         ;;
-        VM:JAIL)  # Assign the parameters relevant for _gw being a jail
-            _gw_vif=$_cl_extif                            # compose bhyve assigns/adds tap to RT_CTX
-            _gw_grp="group CLIENTS group $_cl_cut"        # Standard ifconfig group assignments
-            [ ! "$_gw" = "host" ] && _gw_j_mod="-j $_gw"  # Should never be host. Just being robust
+        VM:JAIL)  # Assign the parameters relevant for __gw being a jail
+            _gw_vif=$__cl_extif                             # bhyve assigns/adds tap to RT_CTX
+            _gw_grp="group CLIENTS group $__cl_cut"         # Standard ifconfig group assignments
+            [ ! "$__gw" = "host" ] && _gw_j_mod="-j $__gw"  # Should never be host. Just being robust
 
             # Resolve the IP. Assume "auto" implies DHCP (otherwise wouldnt make sense).
-            case $_cl_ipv4 in
+            case $__cl_ipv4 in
                 ''|none) : ;;  # Nothing to do
                 auto|DHCP)
                     _resolve_available_ipv4 _gw_ip $_ip1 1 30 true  # Assign $_gw_ip, update RT_IPS
                 ;;
-                * ) _gw_ip=${_cl_ipv4%.*/*}.1/${_cl_ipv4#*/}  ;;
+                * ) _gw_ip=${__cl_ipv4%.*/*}.1/${__cl_ipv4#*/}  ;;
             esac
         ;;
         JAIL:JAIL|HOST:JAIL)
-            _resolve_available_epair _vif true            # Assign _vif, update RT_EPAIRS
+            _resolve_available_epair _vif true             # Assign _vif, update RT_EPAIRS
             _cl_vif=${_vif}b
             _gw_vif=${_vif}a
-            _cl_grp="group EXT_IF group $_gw_cut"         # Standard ifconfig group assignments
-            _gw_grp="group CLIENTS group $_cl_cut"
+            _cl_grp="group EXT_IF group $__gw_cut"         # Standard ifconfig group assignments
+            _gw_grp="group CLIENTS group $__cl_cut"
             _vif_mk=true
-            [ ! "$_gw" = "host" ] && _gw_j_mod="-j $_gw"  # Should never be host. Just being robust
-            [ ! "$_cl" = "host" ] && _cl_j_mod="-j $_cl"
+            [ ! "$__gw" = "host" ] && _gw_j_mod="-j $__gw" # Should never be host. Just being robust
+            [ ! "$__cl" = "host" ] && _cl_j_mod="-j $__cl"
 
             # Resolve the IP
-            case $_cl_ipv4 in
+            case $__cl_ipv4 in
                 none|'') : # Nothing to do
                 ;;
                 auto)  # resolve available IPs and assign
@@ -237,8 +237,8 @@ compose_vif_cmds() {
                     _cl_grp="group DHCLIENT $_cl_grp"
                 ;;
                 * ) # Enforce the gw/cl .1/.2 IP ending at the most basic level
-                    _gw_ip=${_cl_ipv4%.*/*}.1/${_cl_ip#*/}
-                    _cl_ip=${_cl_ipv4%.*/*}.2/${_cl_ip#*/}
+                    _gw_ip=${__cl_ipv4%.*/*}.1/${_cl_ip#*/}
+                    _cl_ip=${__cl_ipv4%.*/*}.2/${_cl_ip#*/}
                     _cl_rt=${_gw_ip%/*}  # Default gateway
                 ;;
             esac
@@ -247,14 +247,14 @@ compose_vif_cmds() {
 
     # Construct the full set of commands that will need to be run, depending on what was resolved
     [ "$_vif_mk" ] && append _CMDS "quiet ifconfig ${_cl_vif%?} create"  # Noisy command. Quiet
-    [ "$_gw_vif" ] && append _CMDS "ifconfig $_gw_vif vnet $_gw"
+    [ "$_gw_vif" ] && append _CMDS "ifconfig $_gw_vif vnet $__gw"
     [ "$_gw_grp" ] && append _CMDS "ifconfig $_gw_j_mod $_gw_vif $_gw_grp"
     [ "$_gw_ip" ]  && append _CMDS "ifconfig $_gw_j_mod $_gw_vif inet $_gw_ip $_mtu_mod up"
-    [ ! "$_cl" = "host" ] && append _CMDS "ifconfig $_cl_vif vnet $_cl"
+    [ ! "$__cl" = "host" ] && append _CMDS "ifconfig $_cl_vif vnet $__cl"
     [ "$_cl_grp" ] && append _CMDS "ifconfig $_cl_j_mod $_cl_vif $_cl_grp"
     [ "$_cl_ip" ]  && append _CMDS "ifconfig $_cl_j_mod $_cl_vif inet $_cl_ip $_mtu_mod up"
     [ "$_cl_rt" ]  && append _CMDS "quiet route $_cl_j_mod add default $_cl_rt"  # Noisy command. Quiet
-    if [ "$_cl" = "host" ] ; then  # Host gets either DHCP (resolvconf handled), or auto (needs resolvconf)
+    if [ "$__cl" = "host" ] ; then  # Host gets either DHCP (resolvconf handled), or auto (needs resolvconf)
         [ "$_cl_ip" ] \
             && append _CMDS "echo 'nameserver $_cl_rt' | resolvconf -a $_cl_vif.qubsd" \
             || append _CMDS "dhclient -b $_cl_vif"
@@ -266,6 +266,11 @@ compose_vif_cmds() {
 compose_network_construction_cmds() {
     local _fn="compose_network_construction_cmds" _cell="$1" _pfx="$2"
     local _caller _clients _gw _clients
+
+    # Dynamically scoped variables defined in `_resolve_gw/cl_context`, for local sibling functions
+    local __cl __cl_cut __cl_type __cl_ipv4 __cl_mtu __cl_gw __cl_extif __cl_isgw
+    local __gw __gw_cut __gw_type __gw_mtu __gw_extif
+
     assert_args_set 1 "$_cell" || eval $(THROW $?)
     assert_pfx "$_pfx" || eval $(THROW $?)
 
@@ -275,8 +280,8 @@ compose_network_construction_cmds() {
     ctx_unset "gw_"                        # Clean prefix. Ensures no stale values creep through
 
     # Commands that connect CELL to its gateway. GW must be running && ctx.conf must be available
-    if is_cell_running $_cl_gw && ctx_load_runtime $_cl_gw "gw_" ; then
-        _resolve_gw_context $_cl_gw "gw_"  # Downward scoped gateway variables
+    if is_cell_running $__cl_gw && ctx_load_runtime $__cl_gw "gw_" ; then
+        _resolve_gw_context $__cl_gw "gw_"  # Downward scoped gateway variables
         compose_vif_cmds
     fi
 
