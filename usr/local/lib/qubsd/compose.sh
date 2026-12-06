@@ -20,7 +20,7 @@ _resolve_cl_context() {
 }
 _resolve_gw_context() {
     local _fn="_resolve_gw_context" _pfx="$2"
-    unset __gw __gw_cut __gw_type __gw_mtu __gw_extif
+    unset __gw __gw_cut __gw_type __gw_mtu __gw_intif
     __gw="$1"
     # ifconfig group spec is < 15 chars, *and cannot end in a digit*. Thus the trailing underscore
     __gw_cut="$(echo $__gw | cut -c1-14)_"
