@@ -63,6 +63,20 @@ is_cell_running() {
     return 200
 }
 
+# For the few places where logic (not just execution) must change when nothing i    s really run
+is_dry_run() {
+    case $DRY_RUN in true|TRUE|True) return 0 ;; esac
+    return 1
+}
+
+# Narrower than is_cell_running(), which keys on the daemon (trapdoor) of a VM. bhyve only sets
+# its own proc title: `bhyve: <vm>`, after every device is initialized, right before vCPUs start
+is_bhyve_ready() {
+    local _fn="is_bhyve_ready"
+    assert_args_set 1 "$1" || eval $(THROW $?)
+    pgrep -xfq "bhyve: $1" && return 0 || return 200
+}
+
 # Method of discovering an IP collision in a gateway jail
 is_route_available() {
     local _fn="is_route_available"
@@ -394,6 +408,28 @@ query_runtime_taps() {
 
     # Needs hush because fstat is noisy with stderr even on normal exit 0 queries
     RT_TAPS=$(hush fstat | sed -En "s|/dev.*(tap[0-9]+) .*|\1|p" | awk '{print $5}')
+    return 0
+}
+
+# Returns a list of every tap that exists: on host or inside any jail, opened or not. RT_TAPS
+# only sees taps that some process holds open, so it cant answer: "is this tap name taken?"
+query_all_taps() {
+    local _fn="query_all_taps" _jail _jail_taps _host_taps _val=""
+
+    [ "$ALL_TAPS" ] && return 0  # Already have a list of existing taps
+
+    query_onjails  # Get the taps inside of jails
+    for _jail in $ONJAILS ; do
+        _jail_taps=$(hush ifconfig -j $_jail -g tap)
+        _val=$(printf "%b" "$_val" "\n$_jail_taps")
+        unset _jail_taps
+    done
+
+    # Get the taps on host (whether used or not)
+    _host_taps=$(hush ifconfig -g tap)
+    _val=$(printf "%b" "$_val" "\n$_host_taps")
+
+    [ "$_val" ] && ALL_TAPS="$(echo "$_val" | sed '/^$/d' | sort -u)"
     return 0
 }
 

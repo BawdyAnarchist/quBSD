@@ -107,9 +107,10 @@ _resolve_available_tap() {
     local _fn="_resolve_available_tap" _varname="$1" _reserve="$2" _int=0 _new_tap
 
     query_runtime_taps     # Sets global $RT_TAPS. `quiet` because fstat can be noisy
+    query_all_taps         # Sets global $ALL_TAPS. A tap that exists but isnt open, is still taken
 
     # A bit of awk magic guarantees this runs fast instead of nested while-loops + echo|grep (slow)
-    _new_tap=$(printf '%s\n' $RT_TAPS | awk -v _int="$_int" '
+    _new_tap=$(printf '%s\n' $RT_TAPS $ALL_TAPS | awk -v _int="$_int" '
         /^tap[0-9]/ { sub(/^tap/, ""); used[$0+0] = 1 }  # Parse the input
         END {
             for (i = _int; i <= 999; i++) {     # Search the space
@@ -286,13 +287,14 @@ compose_network_construction_cmds() {
 
     # Commands that connect CELL to its clients
     ctx_unset "gw_"                   # Clean prefix. Ensures no stale values creep through
-    _resolve_gw_context $_cell $_pfx   # CELL becomes the gateway. Variables get downward scoped
     for _client in $_clients ; do
         # Necessary context elements. Clean the prefix, file must load, downward scope cl variables
         is_cell_running $_client || continue
         ctx_unset "cl_"
         ctx_load_runtime $_client "cl_" || continue
         _resolve_cl_context "$_client" "cl_"
+        # gw_context must come after cl_, because a gw-VM resolves which INT_IF taps belongs to cl
+        _resolve_gw_context $_cell $_pfx
         compose_vif_cmds
     done
 }
@@ -438,3 +440,398 @@ compose_reclone_persist_cmds() {
     append _CMDS "fix_freebsd_pw $_cell $(ctx_get $_pfxloc) $_p_mnt"
 }
 
+
+
+####################################################################################################
+#############################################  BHYVE  ##############################################
+
+# bhyve launches from a single (long) command. These helpers resolve its line options, piece by
+# piece, without mutating anything. Dynamically scoped variables are used to avoid drilling.
+
+# PCI slots are a shared counter. 0 is the hostbridge, and 29-31 are reserved: fbuf, xhci, lpc
+_resolve_bhyve_slot() {
+    local _fn="_resolve_bhyve_slot"
+    __slot=$(( __slot + 1 ))
+    [ $__slot -le 28 ] || eval $(THROW 53 $_fn)   # bhyve has no slot above 31. Never overflow
+}
+
+_resolve_bhyve_cpu() {
+    local _fn="_resolve_bhyve_cpu" _pfx="$2"
+    __bhy_cpu="-c $(ctx_get ${_pfx}VCPUS)"
+
+    # FUTURE WORK: CPUPIN will become a proper PARAM (with validation). When it exists, resolve
+    # the `-p vcpu:hostcpu` options here. Until then, vCPUs arent pinned to any host CPUs
+    __bhy_pin=""
+}
+
+_resolve_bhyve_memory() {
+    local _fn="_resolve_bhyve_memory" _pfx="$2"
+    __bhy_mem="-m $(ctx_get ${_pfx}MEMSIZE)"
+
+    # Wired memory is optional, except for passthru devices, which dont work without it
+    [ "$(ctx_get ${_pfx}WIREMEM)" = "true" ] && __bhy_wire="-S"
+    case $(ctx_get ${_pfx}PPT) in
+        ''|none) : ;;
+        *) __bhy_wire="-S" ;;
+    esac
+}
+
+# List the zvols under the persist dataset of a VM. A dispVM is recloned at prepare/release, so
+# its own might not exist yet (or be stale). Derive those from its template, with the new names
+_resolve_bhyve_zvols() {
+    local _fn="_resolve_bhyve_zvols" _cell="$1" _pfx="$2" _pfxloc="rbz_" _p_dset _src
+
+    _p_dset=$(ctx_get ${_pfx}P_DSET)
+    _src=$_p_dset
+    if [ "$(ctx_get ${_pfx}CLASS)" = "dispVM" ] ; then
+        ctx_bootstrap_cell $(ctx_get ${_pfx}TEMPLATE) $_pfxloc || eval $(THROW $?)
+        _src=$(ctx_get ${_pfxloc}P_DSET)
+    fi
+
+    hush zfs list -Hro name -t volume $_src | sed "s|^$_src/|$_p_dset/|"
+    return 0
+}
+
+_resolve_bhyve_disks() {
+    local _fn="_resolve_bhyve_disks" _cell="$1" _pfx="$2" _zvols _vol
+
+    # Root zvol is always the first disk (boot)
+    _resolve_bhyve_slot || eval $(THROW $?)
+    __bhy_devs="/dev/zvol/$(ctx_get ${_pfx}R_DSET)"
+    __bhy_blk="-s $__slot,virtio-blk,$__bhy_devs"
+
+    # Every persist zvol is attached, not just the last one found
+    _zvols=$(_resolve_bhyve_zvols $_cell $_pfx) || eval $(THROW $?)
+    for _vol in $_zvols ; do
+        _resolve_bhyve_slot || eval $(THROW $?)
+        __bhy_blk="$__bhy_blk -s $__slot,virtio-blk,/dev/zvol/$_vol"
+        __bhy_devs="$__bhy_devs /dev/zvol/$_vol"
+    done
+
+    # 9p shares a host directory with the VM, for file transfer
+    _resolve_bhyve_slot || eval $(THROW $?)
+    __bhy_9p="-s $__slot,virtio-9p,xfer=$D_XFER/$_cell"
+}
+
+# BHYVE_CUSTM is passed along as the user wrote it, with one convenience: `-s #,<device>` asks
+# quBSD to fill in the next available slot, instead of the user guessing at a free one
+_resolve_bhyve_custm() {
+    local _fn="_resolve_bhyve_custm" _pfx="$2" _word
+
+    for _word in $(ctx_get ${_pfx}BHYVE_CUSTM) ; do
+        case $_word in
+            none) return 0 ;;  # Not a real device, just a placeholder
+            '#',*)
+                _resolve_bhyve_slot || eval $(THROW $?)
+                _word="$__slot${_word#?}"   # Swap the leading `#` for the slot number
+            ;;
+        esac
+        __bhy_custm="${__bhy_custm:+$__bhy_custm }$_word"
+    done
+}
+
+_resolve_bhyve_ppt() {
+    local _fn="_resolve_bhyve_ppt" _pfx="$2" _ppt _pci
+
+    _ppt=$(ctx_get ${_pfx}PPT)
+    case $_ppt in ''|none) return 0 ;; esac
+
+    for _pci in $_ppt ; do
+        _resolve_bhyve_slot || eval $(THROW $?)
+        __bhy_ppt="${__bhy_ppt:+$__bhy_ppt }-s $__slot,passthru,$_pci"
+    done
+}
+
+# One virtio-net device for each tap. Slot order is what numbers the vtnet devices inside the
+# guest, so EXT_IF always comes first (vtnet0), then the client taps, then the extras
+_resolve_bhyve_vtnet() {
+    local _fn="_resolve_bhyve_vtnet" _pfx="$2" _taps _tap
+
+    _taps="$(ctx_get ${_pfx}EXT_IF),$(ctx_get ${_pfx}INT_IF),$(ctx_get ${_pfx}AUX_IF)"
+    for _tap in $(echo "$_taps" | tr ',' ' ') ; do
+        _resolve_bhyve_slot || eval $(THROW $?)
+        __bhy_net="${__bhy_net:+$__bhy_net }-s $__slot,virtio-net,${_tap##*_}"  # Drop <client>_
+    done
+}
+
+# VNC is a framebuffer and tablet (accurate mouse), on the first unused localhost port from 5900
+_resolve_bhyve_fbuf() {
+    local _fn="_resolve_bhyve_fbuf" _pfx="$2" _used _port=5900
+
+    [ "$(ctx_get ${_pfx}VNC)" = "true" ] || return 0
+
+    # Ports must be matched as whole words, or else 5900 hides inside of 59000
+    _used=$(hush sockstat -P tcp | awk '{print $6}' | sed -En "s/.*:([0-9]+)\$/\1/p")
+    while echo_grep -q "$_used" "$_port" ; do
+        _port=$(( _port + 1 ))
+        [ $_port -lt 6000 ] || eval $(THROW 55 $_fn)
+    done
+
+    __bhy_fbuf="-s 29,fbuf,tcp=127.0.0.1:$_port,w=1920,h=1080 -s 30,xhci,tablet"
+}
+
+# tmux provides the terminal that `com1,stdio` needs, and a session for the user to attach to.
+# With multiple args, tmux execs bhyve directly, and [-P -F] prints its pid, for the trapdoor
+_resolve_bhyve_console() {
+    local _fn="_resolve_bhyve_console" _cell="$1" _pfx="$2"
+
+    [ "$(ctx_get ${_pfx}TMUX)" = "true" ] || return 0
+
+    # tmux refuses duplicate session names. Without this, the launch fails with no explanation
+    if ! is_bhyve_ready $_cell && quiet /usr/local/bin/tmux has-session -t "=$_cell" ; then
+        eval $(THROW 54 $_fn $_cell $_cell)
+    fi
+
+    __bhy_com="-l com1,stdio"
+    __bhy_tmux="/usr/local/bin/tmux new-session -d -P -F '#{pane_pid}' -s $_cell"
+}
+
+# Resolve the full launch line into _BHYVE (not _CMDS). It isnt run with the stack: exec.bhyve
+# hands it to the trapdoor. Only the prerequisites of the launch instant are appended to _CMDS
+compose_bhyve_launch_cmds() {
+    local _fn="compose_bhyve_launch_cmds" _cell="$1" _pfx="$2" _bhopts _hostbrg _boot
+
+    # Dynamically scoped variables defined in `_resolve_bhyve_*`, for local sibling functions
+    local __slot=0 __bhy_cpu __bhy_pin __bhy_mem __bhy_wire __bhy_blk __bhy_devs __bhy_9p
+    local __bhy_custm __bhy_ppt __bhy_net __bhy_fbuf __bhy_com __bhy_tmux
+
+    assert_args_set 1 "$_cell" || eval $(THROW $?)
+    assert_pfx "$_pfx" || eval $(THROW $?)
+
+    # Order matters for anything that takes a PCI slot. It's the same order the guest will see
+    _resolve_bhyve_cpu     $_cell $_pfx
+    _resolve_bhyve_memory  $_cell $_pfx
+    _resolve_bhyve_disks   $_cell $_pfx || eval $(THROW $?)
+    _resolve_bhyve_custm   $_cell $_pfx || eval $(THROW $?)
+    _resolve_bhyve_ppt     $_cell $_pfx || eval $(THROW $?)
+    _resolve_bhyve_vtnet   $_cell $_pfx || eval $(THROW $?)
+    _resolve_bhyve_fbuf    $_cell $_pfx || eval $(THROW $?)
+    _resolve_bhyve_console $_cell $_pfx || eval $(THROW $?)
+
+    # Static options. Hostbridge follows the CPU vendor, and quBSD VMs always boot via UEFI
+    _bhopts=$(ctx_get ${_pfx}BHYVEOPTS)
+    [ "$_bhopts" ] && _bhopts="-${_bhopts#-}"   # Normalize. User may (or may not) include the dash
+    sysctl -n hw.model | grep -qs "AMD" && _hostbrg="amd_hostbridge" || _hostbrg="hostbridge"
+    _boot="-l bootrom,/usr/local/share/uefi-firmware/BHYVE_UEFI.fd"
+
+    # Prerequisites of the launch itself
+    append _CMDS "hush mkdir -p $D_XFER/$_cell"   # 9p directory must exist, or bhyve will fail
+    append _CMDS "wait_vm_disks $__bhy_devs"      # zvol device nodes appear asynchronously
+
+    # Assemble the full command. `tr` squeezes the gaps left by options that resolved to nothing
+    _BHYVE="$__bhy_tmux /usr/sbin/bhyve $__bhy_cpu $__bhy_pin $__bhy_mem $_bhopts $__bhy_wire"
+    _BHYVE="$_BHYVE -s 0,$_hostbrg $__bhy_blk $__bhy_9p $__bhy_custm $__bhy_ppt $__bhy_net"
+    _BHYVE="$_BHYVE $__bhy_fbuf -s 31,lpc $_boot $__bhy_com $_cell"
+    _BHYVE=$(echo "$_BHYVE" | tr -s ' ' | sed "s/^ //")
+}
+
+# bhyve opens its taps at launch, so they must exist, with names known beforehand. EXT_IF faces
+# the gateway, INT_IF binds a tap to each client: <client>_<tap>,.. and AUX_IF are extras (TAPS)
+compose_bhyve_tap_cmds() {
+    local _fn="compose_bhyve_tap_cmds" _cell="$1" _pfx="$2"
+    local _gw _clients _client _count _tap _ext_if="" _int_if="" _aux_if=""
+    assert_args_set 1 "$_cell" || eval $(THROW $?)
+    assert_pfx "$_pfx" || eval $(THROW $?)
+
+    _gw=$(ctx_get ${_pfx}GATEWAY)
+    _count=$(ctx_get ${_pfx}TAPS)
+    _clients=$(query_gw_clients $_cell)   # Even clients that are off. They might start later
+
+    # Resolve an unused tap for each purpose. `true` reserves it, so the next one cant collide
+    case $_gw in
+        ''|none) : ;;  # No gateway, no EXT_IF
+        *)  _resolve_available_tap _tap true || eval $(THROW $?)
+            _ext_if=$_tap
+        ;;
+    esac
+    for _client in $_clients ; do
+        _resolve_available_tap _tap true || eval $(THROW $?)
+        _int_if="${_int_if:+$_int_if,}${_client}_$_tap"
+    done
+    while [ "${_count:-0}" -gt 0 ] ; do
+        _resolve_available_tap _tap true || eval $(THROW $?)
+        _aux_if="${_aux_if:+$_aux_if,}$_tap"
+        _count=$(( _count - 1 ))
+    done
+
+    # Record them: in memory for this script, and in RT_CTX for other cells. RT_CTX is written
+    # BEFORE creation. If interrupted in between, release still knows every tap that might exist
+    eval ${_pfx}EXT_IF=\"$_ext_if\" ${_pfx}INT_IF=\"$_int_if\" ${_pfx}AUX_IF=\"$_aux_if\"
+    [ "$_ext_if" ] && append _CMDS "ctx_runtime_upsert $_cell EXT_IF $_ext_if"
+    [ "$_int_if" ] && append _CMDS "ctx_runtime_upsert $_cell INT_IF $_int_if"
+    [ "$_aux_if" ] && append _CMDS "ctx_runtime_upsert $_cell AUX_IF $_aux_if"
+
+    # Create them in the same order that they'll be attached to the VM
+    for _tap in $(echo "$_ext_if,$_int_if,$_aux_if" | tr ',' ' ') ; do
+        append _CMDS "quiet ifconfig ${_tap##*_} create"  # Noisy command. Quiet
+    done
+    return 0
+}
+
+# Passthru devices must be on the ppt driver before bhyve launches. Devices reserved at boot
+# (pptdevs) already are. Any others get pulled away from their host driver, right now
+compose_bhyve_ppt_attach_cmds() {
+    local _fn="compose_bhyve_ppt_attach_cmds" _cell="$1" _pfx="$2" _ppt _pci _sel _drv
+
+    _ppt=$(ctx_get ${_pfx}PPT)
+    case $_ppt in ''|none) return 0 ;; esac
+
+    for _pci in $_ppt ; do
+        _sel="pci$(echo $_pci | tr '/' ':')"   # pciconf/devctl selector format
+        _drv=$(hush pciconf -l $_sel | sed -En "s/^([^@]+)@.*/\1/p")
+        case $_drv in
+            '')        eval $(THROW 56 $_fn $_pci) ;;   # Not on this machine
+            ppt[0-9]*) : ;;                             # Already ppt. Nothing to do
+            *)         append _CMDS "devctl set driver -f $_sel ppt" ;;
+        esac
+    done
+}
+
+# Once the VM is gone, hand each ppt device back to its host driver. Unless it was reserved at
+# boot (pptdevs), in which case ppt IS its resting state, and it stays there
+compose_bhyve_ppt_return_cmds() {
+    local _fn="compose_bhyve_ppt_return_cmds" _cell="$1" _pfx="$2" _ppt _pci _sel _drv _boot
+
+    _ppt=$(ctx_get ${_pfx}PPT)
+    case $_ppt in ''|none) return 0 ;; esac
+
+    # kenv is the boot-time truth, no matter which loader.conf file it was set in
+    _boot=$(hush kenv -q pptdevs ; hush kenv -q pptdevs2 ; hush kenv -q pptdevs3)
+
+    for _pci in $_ppt ; do
+        echo_grep -q "$_boot" "$_pci" && continue
+        _sel="pci$(echo $_pci | tr '/' ':')"   # pciconf/devctl selector format
+        _drv=$(hush pciconf -l $_sel | sed -En "s/^([^@]+)@.*/\1/p")
+        case $_drv in
+            ppt[0-9]*) append _CMDS "devctl clear driver -f $_sel" ;;  # Host driver reattaches
+        esac
+    done
+    return 0
+}
+
+# Everything that bhyve needed from the host, which must not outlive it. Used for a normal
+# release, and to clear out what a dead VM left behind (stale runtime loaded to its own _pfx)
+compose_bhyve_teardown_cmds() {
+    local _fn="compose_bhyve_teardown_cmds" _cell="$1" _pfx="$2" _gw _entry _ext_if _aux_if
+    assert_args_set 1 "$_cell" || eval $(THROW $?)
+    assert_pfx "$_pfx" || eval $(THROW $?)
+
+    # The vmm instance outlives the bhyve process, and holds its memory/ppt until destroyed.
+    # PASS 1, because it's not a failure if someone else already got rid of it
+    [ -e "/dev/vmm/$_cell" ] && append _CMDS "hush bhyvectl --vm=$_cell --destroy || PASS 1"
+
+    # A dead pane can outlive bhyve (remain-on-exit), and would block the session name next time
+    if [ "$(ctx_get ${_pfx}TMUX)" = "true" ] \
+        && quiet /usr/local/bin/tmux has-session -t "=$_cell" ; then
+        append _CMDS "quiet /usr/local/bin/tmux kill-session -t =$_cell || PASS 1"
+    fi
+
+    # Each tap is first looked for in the cell it was handed to. Then on host, then all jails
+    _gw=$(ctx_get ${_pfx}GATEWAY)
+    _ext_if=$(ctx_get ${_pfx}EXT_IF)
+    _aux_if=$(ctx_get ${_pfx}AUX_IF | tr ',' ' ')
+    [ "$_ext_if" ] && compose_remove_interface_cmds "$_ext_if" "$_gw"
+    for _entry in $(ctx_get ${_pfx}INT_IF | tr ',' ' ') ; do
+        compose_remove_interface_cmds "${_entry##*_}" "${_entry%_tap*}"   # <tap>  <client>
+    done
+    [ "$_aux_if" ] && compose_remove_interface_cmds "$_aux_if"
+    return 0
+}
+
+# dispVM persistence is a parent dataset, with child zvols. But `zfs clone` isnt recursive, so
+# every template dataset gets cloned from one shared (recursive) snapshot name, parent first
+compose_reclone_persist_vm_cmds() {
+    local _fn="compose_reclone_persist_vm_cmds" _cell="$1" _pfx="$2" _pfxloc="rpv_"
+    local _template _p_zfs _p_dset _p_mnt _t_dset _dsets _dset _snap _written _stale=""
+    assert_args_set 1 "$_cell" || eval $(THROW $?)
+
+    # Dereference the required context variables
+    _template=$(ctx_get ${_pfx}TEMPLATE)
+    _p_zfs=$(ctx_get ${_pfx}P_ZFS)
+    _p_dset=$(ctx_get ${_pfx}P_DSET)
+    _p_mnt=$(ctx_get ${_pfx}P_MNT)
+
+    # Need the persist dataset of the template, and all of its children
+    ctx_bootstrap_cell $_template $_pfxloc \
+        || eval $(THROW $? _generic "< $_template > bootstrap failed")
+    _t_dset=$(ctx_get ${_pfxloc}P_DSET)
+    _dsets=$(hush zfs list -Hro name $_t_dset)
+    [ "$_dsets" ] || eval $(THROW 125 $_fn $_template $_t_dset)
+
+    # The newest snapshot is reused, but only if every dataset has it, and none changed since
+    _snap=$(hush zfs list -Ht snapshot -o name -s creation $_t_dset | tail -1)
+    _snap=${_snap##*@}
+    for _dset in $_dsets ; do
+        _written=$(hush zfs get -Hpo value written@$_snap $_dset)
+        [ "$_written" = "0" ] || _stale=true
+    done
+    if [ -z "$_snap" ] || [ "$_stale" ] ; then
+        _snap=$(date +%s)
+        append _CMDS "zfs snapshot -r -o qb:ttl=1m $_t_dset@$_snap"
+    fi
+
+    if [ "$_p_mnt" ] ; then
+        # Existence of P_MNT is definitive that the dataset exists (and thus needs to be recloned)
+        append _CMDS "zfs destroy -rRf $_p_dset"
+    else
+        # Dataset does not exist, thus doesnt need a destroy _cmd. But the RT_CTX does need updated
+        query_datasets $_p_zfs
+        _p_mnt="$(query_zfs_mountpoint $_p_zfs)/$_cell"
+        append _CMDS "ctx_runtime_upsert $_cell P_MNT $_p_mnt"
+        eval ${_pfx}P_MNT=$_p_mnt   # Update the globals too, since P_MNT is created in _CMDS
+    fi
+
+    # `zfs list -r` puts the parent first, so each child lands on a parent that already exists
+    for _dset in $_dsets ; do
+        append _CMDS "zfs clone $_dset@$_snap $_p_dset${_dset#$_t_dset}"
+    done
+}
+
+# VM datasets rest in two states. Offline: VM is off, persist zvol is mounted on host (overlay
+# reachable at P_MNT). Online: zvol belongs to bhyve. Root is recloned on the way to either one
+compose_bhyve_dataset_cmds() {
+    local _fn="compose_bhyve_dataset_cmds" _state="$1" _cell="$2" _pfx="$3"
+    local _class _template _p_dset _persist _zvols _has _now
+    assert_args_set 2 "$_state" "$_cell" || eval $(THROW $?)
+    assert_pfx "$_pfx" || eval $(THROW $?)
+
+    # R_MNT/P_MNT attest to which datasets exist, and the reclones rely on it. Take that from
+    # zfs, not from RT_CTX: a start that dies between two clones, leaves its record ahead of reality
+    ctx_load_mountpoints $_cell $_pfx
+
+    # Dereference the required context variables
+    _class=$(ctx_get ${_pfx}CLASS)
+    _template=$(ctx_get ${_pfx}TEMPLATE)
+    _p_dset=$(ctx_get ${_pfx}P_DSET)
+
+    # By convention, the zvol named `persist` holds the overlay, and is the one that host mounts.
+    # (Encrypted persist isnt handled for VMs yet. There is no `zfs mount -l` equivalent here)
+    _persist=$_p_dset/persist
+    _zvols=$(_resolve_bhyve_zvols $_cell $_pfx) || eval $(THROW $?)
+    _has=$(echo_grep "$_zvols" "$_persist")     # VM will have one (after any reclone)
+    _now=$(hush zfs list -Ho name $_persist)    # One exists at this moment
+
+    # Host must let go of the zvol before bhyve can have it, and before a disp can destroy it
+    if [ "$_now" ] && { [ "$_state" = "online" ] || [ "$_class" = "dispVM" ] ;} ; then
+        append _CMDS "umount_vm_persist $_persist"
+    fi
+
+    # Only clone/reclone for non-rootVMs. Otherwise we'll destroy the rootVM
+    if [ ! "$_class" = "rootVM" ] ; then
+        compose_reclone_root_cmds $_cell $_pfx || eval $(THROW $?)
+    fi
+
+    # A dispVM gets a fresh clone of its template, and the template user is renamed to its own.
+    # That needs the new persist mounted. For online, it's only mounted long enough for the fix
+    if [ "$_class" = "dispVM" ] ; then
+        compose_reclone_persist_vm_cmds $_cell $_pfx || eval $(THROW $?)
+        if [ "$_has" ] ; then
+            append _CMDS "mount_vm_persist $_persist $(ctx_get ${_pfx}P_MNT)"
+            append _CMDS "fix_bsdvm_pw $_cell $_template $(ctx_get ${_pfx}P_MNT)"
+            [ "$_state" = "online" ] && append _CMDS "umount_vm_persist $_persist"
+        fi
+    elif [ "$_has" ] && [ "$_state" = "offline" ] ; then
+        append _CMDS "mount_vm_persist $_persist $(ctx_get ${_pfx}P_MNT)"
+    fi
+    return 0
+}

@@ -10,7 +10,7 @@ ctx_get() {
 
 # Unset PARAMS based on optional prefix [-p] and PARAM_LIST [-P], or defaults to global constants
 ctx_unset() {
-    local _fn="ctx_unset" _opts OPTARG OPTIND _pfx _params
+    local _fn="ctx_unset" _opts OPTARG OPTIND _pfx _params=  # _params should not inherit parent val
 
     while getopts :P: _opts ; do case $_opts in
         P) _params="$OPTARG" ;;
@@ -89,8 +89,9 @@ ctx_load_file() {
     assert_pfx "$_pfx" || eval $(THROW $?)
 
     # First read the file to get PARAMS, then local them to prevent clobber before pfx is assigned
+    # Key ends at the FIRST `=`. Values can contain them too (BHYVE_CUSTM="...,sectorsize=512")
     if [ "$_pfx" ] ; then
-        _params=$(sed -E "s|^(.*)=.*|\1|" $_file)
+        _params=$(sed -E "s|^([^=]*)=.*|\1|" $_file)
         local $_params
     fi
 
@@ -203,9 +204,22 @@ ctx_write_runtime() {
     return 0
 }
 
+# Upsert a single KEY="value" in the runtime of a cell. The rest of the file stays untouched.
+# Meant for the _CMDS stack, when a composed command learns what bootstrap couldn't yet know
 ctx_runtime_upsert() {
-    local _fn="ctx_write_runtime"
-#### STUB FOR NOW ####
+    local _fn="ctx_runtime_upsert" _cell="$1" _key="$2" _val="$3" _rt_ctx
+
+    # Guarantee sanitary inputs. _val is allowed to be null, which blanks the key
+    assert_cellname "$_cell" || eval $(THROW $?)
+    assert_varname "$_key" || eval $(THROW $?)
+
+    _rt_ctx=$D_RUNTM/$_cell/ctx.conf
+    is_path_exist -f $_rt_ctx || eval $(THROW $? _missing_context $_rt_ctx)
+
+    # DEL/ADD avoids potential syntax pollution inherent to sed search-and-replace
+    sed -i '' -E "/^$_key=/d" $_rt_ctx || eval $(THROW 1 _generic "Failed to update: $_rt_ctx")
+    echo "$_key=\"$_val\"" >> $_rt_ctx
+    return 0
 }
 
 
@@ -223,7 +237,7 @@ ctx_runtime_upsert() {
 ctx_bootstrap_cell() {
     local _fn="ctx_bootstrap_cell" _cell="$1" _pfx="$2"
 
-    ctx_unset $_pfx    # Start from blank slate
+    [ "$_pfx" ] && ctx_unset $_pfx    # Start from blank slate. (No pfx would THROW into $ERR)
     ctx_load_params "$_cell" $_pfx || eval $(THROW $? $_fn "$_cell")
     ctx_load_mountpoints "$_cell" $_pfx
     return 0

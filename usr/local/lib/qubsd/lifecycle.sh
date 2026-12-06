@@ -51,175 +51,260 @@ exec_cmd() {
 }
 
 
+
 ###################################################################################################
-##################################  PRIMARY LIFECYCLE FUNCTIONS  ##################################
+#######################################  LIFECYCLE HELPERS  #######################################
 ###################################################################################################
 
+# Start a cell. Caller doesn't need context (type). Exit codes are passed along
+life_start_cell() {
+    local _fn="life_start_cell" _cell="$1" _type
+    assert_cellname "$_cell" || eval $(THROW $?)
+    _type=$(query_cell_type $_cell) || eval $(THROW $?)
+
+    case $_type in
+        JAIL) jail -c $_cell || eval $(THROW $?) ;;
+        VM)   /bin/sh $QLEXEC/exec.bhyve $_cell || eval $(THROW $?) ;;
+        *)    eval $(THROW 7 _generic "Cell < $_cell > is neither a jail nor a VM") ;;
+    esac
+    return 0
+}
+
+# Stop a cell. Same idea as above. Both return only after the cell was fully released
+life_stop_cell() {
+    local _fn="life_stop_cell" _cell="$1" _type
+    assert_cellname "$_cell" || eval $(THROW $?)
+    _type=$(query_cell_type $_cell) || eval $(THROW $?)
+
+    case $_type in
+        JAIL) jail -r $_cell || eval $(THROW $?) ;;
+        VM)   /bin/sh $QLEXEC/exec.bhyve $_cell stop || eval $(THROW $?) ;;
+        *)    eval $(THROW 7 _generic "Cell < $_cell > is neither a jail nor a VM") ;;
+    esac
+    return 0
+}
+
+
+
+###################################################################################################
+########################################  BHYVE FUNCTIONS  ########################################
+###################################################################################################
+
+# VM analogs of the jail exec.* scripts, in the order that exec.bhyve calls them: <cell> [pfx].
+# Each composes, then executes, its own _CMDS. All but prepare, expect a loaded runtime context.
+
+# Analog of exec.prepare. Runtime context, stale cleanup, and datasets handed over for launch
 life_bhyve_prepare() {
+    local _fn="life_bhyve_prepare" _cell="$1" _pfx="$2" _rt_ctx _owner
+    assert_cellname "$_cell" || eval $(THROW $?)
+    assert_pfx "$_pfx" || eval $(THROW $?)
+    unset _CMDS
 
+    # Load any existing runtime to its own prefix, to see who owns it, and what it left behind.
+    # Skip if bhyve is live, which only a DRY_RUN can reach. That runtime is anything but stale
+    _rt_ctx=$D_RUNTM/$_cell/ctx.conf
+    ctx_unset "stl_"                  # Clean prefix. Ensures no stale values creep through
+    is_bhyve_ready $_cell || mute ctx_load_file $_rt_ctx "stl_"
+    _owner=$(ctx_get stl_OWNER)
+
+    if [ "$_owner" = "qb" ] ; then
+        # qb is coordinating, and has already written the runtime context that we should use
+        ctx_load_file $_rt_ctx $_pfx || eval $(THROW $?)
+    else
+        # `exec` as owner is stale: a VM that died uncleanly (kill -9, host crash). Clear out
+        # whatever it left on host. This also catches a vmm instance with no runtime at all
+        is_bhyve_ready $_cell || compose_bhyve_teardown_cmds $_cell "stl_" || eval $(THROW $?)
+
+        # p_dsets are cloned from rootenv, disps from their template. They might not yet exist
+        if is_dry_run ; then
+            # DRY_RUN must never write. Bootstrap and validate in memory, leave RT_CTX alone
+            ctx_bootstrap_cell $_cell $_pfx \
+                || eval $(THROW $? _generic "Cell < $_cell > bootstrap failed")
+            ctx_validate_params -l 3 -p 169,170 $_cell $_pfx \
+                || eval $(THROW $? _generic "Cell validation failed")
+        else
+            ctx_bootstrap_runtime -l 3 -p 169,170 $_cell $_pfx || eval $(THROW $?)
+        fi
+    fi
+
+    # Persist zvol goes from host to bhyve. Root (and disp persist) get their fresh clones
+    compose_bhyve_dataset_cmds online $_cell $_pfx || eval $(THROW $?)
+
+    [ "$_CMDS" ] || return 0   # A rootVM with nothing stale, has nothing to prepare
+    execute_commands "$_CMDS" || eval $(THROW $?)
 }
 
+# Analog of exec.prestart. Host devices that bhyve opens at launch, and the launch line itself
 life_bhyve_prestart() {
+    local _fn="life_bhyve_prestart" _cell="$1" _pfx="$2"
+    assert_cellname "$_cell" || eval $(THROW $?)
+    assert_pfx "$_pfx" || eval $(THROW $?)
+    unset _CMDS _BHYVE
+
+    # Taps come first. The launch line cant be resolved until their names are known
+    compose_bhyve_tap_cmds $_cell $_pfx        || eval $(THROW $?)
+    compose_bhyve_ppt_attach_cmds $_cell $_pfx || eval $(THROW $?)
+    compose_bhyve_launch_cmds $_cell $_pfx     || eval $(THROW $?)   # Sets _BHYVE
+
+    execute_commands "$_CMDS" || eval $(THROW $?)
 }
 
+# Analog of exec.created. Host side of the network, for a VM whose devices are now initialized.
+# Callers shouldnt treat failure as fatal. Unlike a jail, the VM is up regardless
 life_bhyve_created() {
+    local _fn="life_bhyve_created" _cell="$1" _pfx="$2"
+    assert_cellname "$_cell" || eval $(THROW $?)
+    assert_pfx "$_pfx" || eval $(THROW $?)
+    unset _CMDS
+
+    # ONJAILS/ONVMS were likely cached before this VM existed. It'd be skipped as a gateway
+    query_onjails
+    query_onvms
+
+    # DRY_RUN never launched it. Pretend, so that the commands for its clients get printed too
+    is_dry_run && ONVMS=$(printf "%b" "$ONVMS" "\n0 daemon: bhyve: $_cell")
+
+    # Single unified network construction for CELL, based on its config. (52: VM-to-VM, skipped)
+    compose_network_construction_cmds $_cell $_pfx || PASS 52 || eval $(THROW $?)
+
+    [ "$_CMDS" ] || return 0   # No gateway, and no running clients
+    execute_commands "$_CMDS" || eval $(THROW $?)
 }
 
+# Analog of exec.prestop, and of the stop itself. SIGTERM (ACPI) is only honored by some guests,
+# so the instance gets destroyed. bhyve then exits, and its trapdoor performs the release
 life_bhyve_prestop() {
+    local _fn="life_bhyve_prestop" _cell="$1" _pfx="$2"
+    assert_cellname "$_cell" || eval $(THROW $?)
+    unset _CMDS
+
+    [ -e "/dev/vmm/$_cell" ] && append _CMDS "hush bhyvectl --vm=$_cell --destroy || PASS 1"
+
+    [ "$_CMDS" ] || return 0   # VM isnt running
+    execute_commands "$_CMDS" || eval $(THROW $?)
 }
 
+# Analog of exec.release. Host returns to its resting state: no devices of the VM remain, root
+# is recloned, and persist is mounted on host again. It's repeatable, if it fails part way
 life_bhyve_release() {
+    local _fn="life_bhyve_release" _cell="$1" _pfx="$2"
+    assert_cellname "$_cell" || eval $(THROW $?)
+    assert_pfx "$_pfx" || eval $(THROW $?)
+    unset _CMDS
+
+    # Host devices first, on their own. Even if datasets fail below, nothing lingers on host
+    compose_bhyve_teardown_cmds $_cell $_pfx   || eval $(THROW $?)
+    compose_bhyve_ppt_return_cmds $_cell $_pfx || eval $(THROW $?)
+    if [ "$_CMDS" ] ; then
+        execute_commands "$_CMDS" || eval $(THROW $?)
+        unset _CMDS
+    fi
+
+    compose_bhyve_dataset_cmds offline $_cell $_pfx || eval $(THROW $?)
+
+    # Runtime is removed last. Until then, it's the record of what still needs to be released
+    append _CMDS "rm -rf $D_RUNTM/$_cell"
+    execute_commands "$_CMDS" || eval $(THROW $?)
 }
+
+# The remaining functions are run from the _CMDS stacks above (same idea as fix_freebsd_pw).
+
+# Hand the persist zvol back to the VM. dev volmode hides guest partitions/labels from host
+umount_vm_persist() {
+    local _fn="umount_vm_persist" _dset _dev _count=0
+    assert_args_set 1 "$1" && _dset="$1" || eval $(THROW $?)
+    _dev=/dev/zvol/$_dset
+
+    # umount fails if something on host is still using the mountpoint. That must stop a launch
+    if mount | grep -qs "^$_dev " ; then
+        umount $_dev || eval $(THROW 246 $_fn $_dev)
+    fi
+
+    zfs set volmode=dev $_dset || eval $(THROW 120)
+
+    # The device node is replaced asynchronously. No blind sleep: wait for geom to let go, and
+    # the plain cdev to exist. (zfs can wait 10 secs on a busy zvol. The limit must exceed that)
+    until [ -c "$_dev" ] && ! sysctl -n kern.geom.conftxt | grep -qs " zvol/$_dset " ; do
+        [ $_count -lt 150 ] || eval $(THROW 245 ${_fn}_2 $_dev)
+        sleep .1 ; _count=$(( _count + 1 ))
+    done
+}
+
+# Mount the persist zvol of a VM on host: the resting state of any VM that's off. Mounting
+# requires geom volmode, and the provider only appears a moment after the property changes
+mount_vm_persist() {
+    local _fn="mount_vm_persist" _dset _mnt _dev _count=0
+    assert_args_set 2 "$1" "$2" && _dset="$1" _mnt="$2" || eval $(THROW $?)
+    _dev=/dev/zvol/$_dset
+
+    mount | grep -qs "^$_dev " && return 0   # Already mounted. Release must be repeatable
+
+    zfs set volmode=geom $_dset || eval $(THROW 120)
+
+    # Poll for the provider and its device node, instead of a blind sleep. If it never shows,
+    # carry on anyways after 3 secs. The mount attempt below is what really decides
+    until [ -c "$_dev" ] && sysctl -n kern.geom.conftxt | grep -qs " zvol/$_dset " ; do
+        [ $_count -lt 30 ] || break
+        sleep .1 ; _count=$(( _count + 1 ))
+    done
+
+    # Only filesystems that host is able to mount. Anything else is left alone, for the VM
+    case $(hush fstyp $_dev) in
+        ufs)  hush mount -o rw $_dev $_mnt && return 0 ;;
+        ext*) kldstat -qn ext2fs || kldload -n ext2fs
+              hush mount -t ext2fs -o rw $_dev $_mnt && return 0 ;;
+    esac
+
+    # Not mounted. That's normal for a filesystem that `bhyvectl --destroy` left dirty (the VM
+    # will fsck it at next boot), or one that host doesnt know. Not an error. Back to dev
+    zfs set volmode=dev $_dset
+    return 0
+}
+
+# zvol device nodes appear asynchronously (after a clone, or a volmode change). bhyve fails
+# without them, and it cant tell us why. Verify at the last moment before launch
+wait_vm_disks() {
+    local _fn="wait_vm_disks" _dev _count=0
+
+    for _dev in "$@" ; do
+        until [ -c "$_dev" ] ; do
+            [ $_count -lt 50 ] || eval $(THROW 245 $_fn $_dev)
+            sleep .1 ; _count=$(( _count + 1 ))
+        done
+    done
+}
+
+# dispVM persist is a clone of its template: rename the template user/home to the dispVM. Same
+# as fix_freebsd_pw, but a VM overlay is at /overlay. Quietly does nothing if $3 isnt mounted
+fix_bsdvm_pw() {
+    local _fn="fix_bsdvm_pw" _cell _templ _p_mnt _etc_local _pwd_local _grp_local
+    assert_args_set 3 "$1" "$2" "$3" && _cell="$1" _templ="$2" _p_mnt="$3" || eval $(THROW $?)
+
+    # Convenience variables
+    _etc_local=$_p_mnt/overlay/etc
+    _pwd_local=$_etc_local/master.passwd.local
+    _grp_local=$_etc_local/group.local
+
+    # Drop the flags for the home directory and rename it from template to dispVM name
+    hush chflags -R noschg $_p_mnt/home
+    hush mv $_p_mnt/home/$_templ $_p_mnt/home/$_cell
+
+    # Change the local pwd from template name to dispVM name
+    hush chflags -R noschg $_etc_local
+    hush sed -i '' -E "s|^$_templ:|$_cell:|g" $_pwd_local
+    hush sed -i '' -E "s|/home/$_templ:|/home/$_cell:|g" $_pwd_local
+    hush sed -i '' -E "s/(^|:|,)$_templ(:|,|[[:blank:]]|\$)/\1$_cell\2/g" $_grp_local
+    return 0
+}
+
+
 
 
 ########################################################################################
 ##################  OLD  FUNCTIONS  ####################################################
 ########################################################################################
+### NEW NOTE ON REWRITE:  Thes all need their names changed, but might otherwise remain largely intact/similar to their purpose
 
-###################
-### THIS IS NOW MODIFIED TO ONLY HANDLE VMS, AS JAILS ARE COMPLETELY HANDLED BY NEW FRAMEWORK
-###################
-start_jail() {
-	local _fn="start_jail" ; local _fn_orig="$_FN" ; _FN="$_FN -> $_fn"
-
-	while getopts nqV opts ; do case $opts in
-			n) local _norun="-n" ;;
-			q) local _qs="-q" ; _quiet='> /dev/null 2>&1' ;;
-			V) local _V="-V" ;;
-			*) get_msg -m _e9 ;;
-	esac  ;  done  ;  shift $(( OPTIND - 1 ))
-
-	local _jail="$1"
-	[ "$_jail" = "none" ] && eval $_R0
-	[ -z "$_jail" ] && get_msg $_qs -m _e0 -- "jail" && eval $_R1
-
-	# If not, running, perform prelim checks
-	if chk_valid_jail $_qs -- "$_jail" ; then
-		! exec_vm_coordinator $_norun $_qs $_jail $_quiet \
-    		&& get_msg $_qs -m _e4 -- "$_jail" && eval $_R1
-    else
-		return 1
-	fi
-	eval $_R0
-}
-
-stop_jail() {
-	# If jail is running, remove it. Return 0 on success; return 1 if fail.
-	local _fn="stop_jail" ; local _fn_orig="$_FN" ; _FN="$_FN -> $_fn"
-
-	while getopts w opts ; do case $opts in
-			w) local _wait="true" ;;
-			*) get_msg -m _e9 ;;
-	esac  ;  done  ;  shift $(( OPTIND - 1 ))  ;  [ "$1" = "--" ] && shift
-
-	local _jail="$1"
-	[ -z "$_jail" ] && echo "TEMP_ERR: No jail provided" && eval $_R1
-
-	# Check that the jail is on, or return 0
-	chk_isrunning "$_jail" || eval $_R0
-
-	if chk_isvm "$_jail" ; then
-		bhyvectl --vm="$_jail" --destroy
-
-	# Attempt normal removal [-r]. If failure, then remove forcibly [-R].
-	elif ! jail -vr "$_jail" 2>&1 ; then
-		if chk_isrunning "$_jail" ; then
-			# Manually run exec.prestop, then forcibly remove jail, and run exec.release
-			/bin/sh ${QLEXEC}/exec.prestop "$_jail" > /dev/null 2>&1
-			jail -vR "$_jail"
-			/bin/sh ${QLEXEC}/exec.release "$_jail" > /dev/null 2>&1
-		fi
-	fi
-	eval $_R0
-}
-
-reclone_zroot() {
-	# Destroys the existing _rootenv clone of <_jail>, and replaces it
-	# Detects changes since the last snapshot, creates a new snapshot if necessary,
-	local _fn="reclone_zroot" ; local _fn_orig="$_FN" ; _FN="$_FN -> $_fn"
-	_tmpsnaps="${QRUN}/.tmpsnaps"
-
-	while getopts qV _opts ; do case $_opts in
-		q) local _qz='-q' ;;
-		V) local _V="-V" ;;
-	esac ; done ; shift $(( OPTIND - 1))
-
-	# Variables definitions
-	local _jail="$1"
-		[ -z "${_jail}" ] && get_msg $_qz -m _e0 -- "Jail" && eval $_R1
-	local _rootenv="$2"
-		[ -z "${_rootenv}" ] && get_msg $_qz -m _e0 -- "ROOTENV" && eval $_R1
-	local _jailzfs="${R_ZFS}/${_jail}"
-
-	# Check that the _jail being destroyed/cloned has an origin (is a clone).
-	chk_valid_zfs "$_jailzfs" && [ "$(zfs list -Ho origin $_jailzfs)" = "-" ] \
-		&& get_msg $_qz -m _e32 -- "$_jail" && eval $_R1
-
-	# Parallel starts create race conditions for zfs snapshot access/comparison. This deconflicts it.
-	# Use _tmpsnaps if avail. Else, find/create latest rootenv snapshot.
-	[ -e "$_tmpsnaps" ] \
-		&& _rootsnap=$(grep -Eo "^${R_ZFS}/${_rootenv}@.*" $_tmpsnaps) \
-		|| { ! _rootsnap=$(select_snapshot) && get_msg $_qz $_V -m '' && eval $_R1 ;}
-
-   # Destroy the dataset and reclone it
-	zfs destroy -rRf "${_jailzfs}" > /dev/null 2>&1
-	zfs clone "${_rootsnap}" ${_jailzfs}
-
-	eval $_R0
-}
-
-reclone_zusr() {
-	# Destroys the existing zusr clone of <_jail>, and replaces it
-	# Detects changes since the last snapshot, creates a new snapshot if necessary,
-	# and destroys old snapshots when no longer needed.
-	local _fn="reclone_zusr" ; local _fn_orig="$_FN" ; _FN="$_FN -> $_fn"
-
-	# Variables definitions
-	local _jail="$1"
-	local _jailzfs="$U_ZFS/$_jail"
-	local _template="$2"
-	local _date=$(date +%s)
-	local _ttl=$(( _date + 30 ))
-
-	# Basic checks, and do not attempt this on a running container
-	[ -z "$_jail" ] && get_msg $_qr -m _e0 -- "jail" && eval $_R1
-	[ -z "$_template" ] && get_msg $_qr -m _e0 -- "template" && eval $_R1
-	! chk_valid_zfs "$U_ZFS/$_template" && get_msg $_qr -m _e0 -- "template" && eval $_R1
-	chk_isrunning "$_jail" && get_msg $_qr -m _e35 && -- "$_jail" eval $_R1
-
-	# Destroy the existing zusr dataset. Suppress error in case the dataset doesnt exist
-	zfs destroy -rRf "${_jailzfs}" > /dev/null 2>&1
-
-	# There is no `clone recursive`. Must find all the children and clone them one by one
-	local _datasets=$(zfs list -Hro name "$U_ZFS/$_template")
-	for _templzfs in $_datasets ; do
-		_newsnap="${_templzfs}@${_date}"                                  # Potential temporary snapshot
-		_presnap=$(zfs list -t snapshot -Ho name ${_templzfs} | tail -1)  # Latest snapshot
-
-		# Use "written" to detect any changes to the dataset since last snapshot
-		if [ $(zfs list -Ho written "$_templzfs") -eq 0 ] ; then
-			_source_snap="$_presnap"          # No changes, use the old snapshot
-		else
-			# Changes detected, create a new, short-lived snapshot
-			_source_snap="$_newsnap"
-			zfs snapshot -o qb:ttl="$_ttl" "$_newsnap"
-		fi
-
-		# Substitute the jail/vm name for the template name
-		_newclone=$(echo $_templzfs | sed -E "s|/${_template}|/${_jail}|")
-		zfs clone $_source_snap $_newclone
-	done
-
-	# Dispjails need to adjust pw after cloning the template
-	if chk_isvm ${_jail} ; then
-		set_dispvm_pw
-	else
-		local prefix="${M_ZUSR}/${_jail}/rw"
-		set_freebsd_pw
-	fi
-
-	eval $_R0
-}
 
 set_dispvm_pw() {
 	local persist="$_jailzfs/persist"
@@ -470,23 +555,3 @@ create_popup() {
 	fi
 }
 
-probe_ppt() {
-    local _fn="probe_ppt" _val
-    assert_args_set 1 "$1" && _val="$1" || eval $(THROW $?)
-
-    # Check all listed PPT devices from QCONF
-    for _ppt in $_val ; do
-        # Detach device, examine the error message
-        _dtchmsg=$(devctl detach "$_pcidev" 2>&1)
-        [ -n "${_dtchmsg##*not configured}" ] && eval $(THROW 1 _e22_1 _e22) ##################################
-
-        # Switch based on status of the device after being detached
-        if pciconf -l $_pcidev | grep -Eqs "^none" ; then
-           # If the device is 'none' then set the driver to ppt (it attaches automatically).
-           devctl set driver "$_pcidev" ppt || $(THROW 1 _e22_2 _e22) ##################################
-        else
-           # Else the devie was already ppt. Attach it, or error if unable
-           devctl attach "$_pcidev" || eval $(THROW 1 _e22_3 _e22) ####################################
-        fi
-    done
-}

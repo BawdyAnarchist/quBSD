@@ -14,7 +14,6 @@ exec 9>&1
 . $QLIB/validate.sh
 . $QLIB/compose.sh
 . $QLIB/lifecycle.sh
-. $QLIB/bhyve.sh
 
 # Verify Environment
 [ -d "$D_CELLS" ] || mkdir -p $D_CELLS
