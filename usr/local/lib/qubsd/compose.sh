@@ -264,8 +264,7 @@ compose_vif_cmds() {
 # Full composition of the network stack commands for a single cell, and between its gw and clients.
 # Dynamically scoped variables are used with _resolve_cl/gw_context() to avoid drilling.
 compose_network_construction_cmds() {
-    local _fn="compose_network_construction_cmds" _cell="$1" _pfx="$2"
-    local _caller _clients _gw _clients
+    local _fn="compose_network_construction_cmds" _cell="$1" _pfx="$2" _clients _client
 
     # Dynamically scoped variables defined in `_resolve_gw/cl_context`, for local sibling functions
     local __cl __cl_cut __cl_type __cl_ipv4 __cl_mtu __cl_gw __cl_extif __cl_isgw
