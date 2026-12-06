@@ -57,7 +57,7 @@ main() {
 
 	if [ "$_CMD" = "up" ] ; then
 		# Start gateway, modify pf
-		is_cell_running "$GATEWAY" || echo jail -c "$GATEWAY" # || get_msg2 -Em _e3
+        is_cell_running "$GATEWAY" || life_start_cell "$GATEWAY"
 		pfctl -f $PF_PASS
 		# Loop until specified timeout, then revert connection
 		revert_connection &

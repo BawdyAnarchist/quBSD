@@ -228,7 +228,7 @@ main() {
 	if [ "$_NORUN" ] ; then
 		get_msg2 -m _m1
 		if chk_isvm "$_JAIL" ; then
-			start_jail -n "$_JAIL" || get_msg2 -m _e6
+			env DRY_RUN=true $QLEXEC/exec.bhyve "$_JAIL"
 		else
 			echo "jexec -l -U $_USER $_JAIL $_SHELL -c '$_CMD'" $_REDIRECT
 		fi
@@ -238,12 +238,12 @@ main() {
 	# Ephemeral jails live for a short timeframe, then die when stopped or window is closed
 	[ -n "$_EPHM" ] && create_ephmjail
 
-	# Make sure the jail is running
+	# Make sure the CELL is running
+    is_cell_running $_JAIL || life_start_cell "$_JAIL"
+
 	if chk_isvm "$_JAIL" ; then
-        is_cell_running $_JAIL || start_jail "$_JAIL" || get_msg2 -Epm _enone
 		connect_vm_session
 	else
-        is_cell_running $_JAIL || jail -c $_JAIL || return 1
 		run_jail_command
 	fi
 }
