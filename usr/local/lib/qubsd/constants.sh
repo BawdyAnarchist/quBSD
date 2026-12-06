@@ -29,7 +29,7 @@ readonly D_QTMP="$QRUN/tmp"
 readonly BASENAME="$(basename $0)"
 readonly ERR="$D_QERR/$BASENAME.$$.err"
 readonly MESSAGES="$D_QMSG/lib*.msg $D_QMSG/$BASENAME.msg"
-readonly TRAP="rm -f $ERR"
+TRAP="rm -f $ERR"  # Cannot be read only
 readonly TRAP_SIGS="HUP INT TERM QUIT EXIT"
 readonly DEBUG_PATH="/root/debug"
 readonly LOG_PATH="/root/loglog"
@@ -66,7 +66,7 @@ readonly OV_GP_L="$OVETC/group.local"
 # Runtime invariant lists. "CONTROL" is in the framework, but not added here. Uncertain about it's future.
 readonly PARAMS_BASE="AUTOSTART,AUTOSNAP,BACKUP,CLASS,ENVSYNC,GATEWAY,IPV4,MTU,NO_DESTROY,P_ZFS,R_ZFS,ROOTENV,TEMPLATE"
 readonly PARAMS_JAIL="CPUSET,DEVFS_RULE,MAXMEM,SCHG,SECLVL"
-readonly PARAMS_VM="BHYVEOPTS,BHYVE_CUSTM,MEMSIZE,PPT,TAPS,TMUX,VCPUS,VNC,WIREMEM"
+readonly PARAMS_VM="BHYVEOPTS,BHYVE_CUSTM,CPUPIN,MEMSIZE,PPT,TAPS,TMUX,VCPUS,VNC,WIREMEM"
 readonly PARAMS_ALL="$PARAMS_BASE,$PARAMS_JAIL,$PARAMS_VM"
 readonly PARAMS_HOST="AUTOSNAP,CLASS,GATEWAY,IPV4,MTU"  # Only modifiable params for "cell" `host'
 readonly PARAMS_EXCL_DEFAULT="CLASS,PPT,TEMPLATE"
@@ -88,8 +88,8 @@ readonly SNAP_PROPS="name,written,creation,qb:ttl,clones"
 # Function tracing. Used with `eval` to track logic flow for exception messages
 # Temporary Overrides and error definitions for overhaul/migration. Will be deleted later
 
-readonly JCONF="$QETC/jail.conf.d/jails"
-readonly QCONF="$QETC/qubsd.conf"
+JCONF="$QETC/jail.conf.d/jails"  # In contention depending on whether we're taking legacy code path vs new framework. Cannot be readonly
+QCONF="$QETC/qubsd.conf"         # In contention depending on whether we're taking legacy code path vs new framework. Cannot be readonly
 readonly QLOG="/var/log/qubsd/quBSD.log"
 readonly VMTAPS="$QRUN/vm_taps"
 
