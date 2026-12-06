@@ -105,6 +105,10 @@ Require: Integer greater than 0
 < %s > is an invalid time format. Must be: <integer><s|m|H|D|W|Y>. eg: '30m or 6H or 30D'
 /END/
 
+:assert_varname:
+< %s > is an invalid variable proposition
+/END/
+
 :assert_vcpus:
 Require: Integer greater than 0
 /END/

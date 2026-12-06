@@ -63,7 +63,7 @@ is_cell_running() {
     return 200
 }
 
-# For the few places where logic (not just execution) must change when nothing i    s really run
+# For the few places where logic (not just execution) must change when nothing is really run
 is_dry_run() {
     case $DRY_RUN in true|TRUE|True) return 0 ;; esac
     return 1

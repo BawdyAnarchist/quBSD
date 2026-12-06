@@ -24,7 +24,7 @@ ctx_unset() {
 
     # Resolve passed variables and unset them
     _pfx="$1" && unset $_pfx   # Unset cellname inside _pfx
-    : ${_params="$PARAMS_ALL,$CONTEXT"}
+    : ${_params:="$PARAMS_ALL,$CONTEXT"}
     unset $(echo "$_params" | sed "s/,/ /g; s/^/$_pfx/; s/ / $_pfx/g")
 
     return 0
