@@ -70,7 +70,7 @@ main() {
 
 	# Turn off all jails before applying changes
 	for _jail in $JAIL $OFFJAILS ; do
-		stop_jail "$_jail"
+		life_stop_cell "$_jail"
 	done
 
 	# Destroy datasets

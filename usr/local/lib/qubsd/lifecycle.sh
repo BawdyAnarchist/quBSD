@@ -435,7 +435,7 @@ monitor_ephmjail() {
 	done
 
 	# Destroy sequence
-	stop_jail "$_JAIL" > /dev/null 2>&1
+	life_stop_cell "$_JAIL" > /dev/null 2>&1
 	zfs destroy -rRf ${R_ZFS}/$_JAIL > /dev/null 2>&1
 	zfs destroy -rRf ${U_ZFS}/$_JAIL > /dev/null 2>&1
 	sed -i '' -E "/^${_JAIL}[[:blank:]]/d" $QCONF
