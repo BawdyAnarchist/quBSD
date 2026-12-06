@@ -395,7 +395,7 @@ EOF
 			echo "$_socks" | grep -qs "$_vncport" && _vncport=$(( _vncport + 1 )) || break
 		done
 
-		_FBUF="-s 29,fbuf,tcp=0.0.0.0:${_vncport},w=${_w},h=${_h}"
+		_FBUF="-s 29,fbuf,tcp=127.0.0.1:${_vncport},w=${_w},h=${_h}"
 		_TAB="-s 30,xhci,tablet"
 	fi
 
@@ -493,42 +493,6 @@ mount_persistent_zvol() {
 		*) # Other filetypes arent supported. INSERT msg here
 			;;
 	esac
-}
-
-monitor_vm_stop() {
-	# Loops until VM stops, or timeout (20 seconds)
-	local _fn="monitor_vm_stop" ; local _fn_orig="$_FN" ; _FN="$_FN -> $_fn"
-
-	while getopts qV _opts ; do case $_opts in
-		q) local _qms='-q' ;;
-		V) local _V="-V" ;;
-	esac ; done ; shift $(( OPTIND - 1))
-
-	local _jail="$1"
-		[ -z "$_jail" ] && eval $_R1
-	local _timeout="$2"
-		: ${_timeout:=20}
-	local _count=1
-
-	# Get message about waiting
-	get_msg $_qms -m _m4 -- "$_jail" "$_timeout"
-
-	# Check for when VM shuts down.
-	while [ "$_count" -le "$_timeout" ] ; do
-		sleep 1
-
-		if ! pgrep -xqf "bhyve: $_jail" ; then
-			# If we _count was being shown, put an extra line before returning
-			[ -z "$_qms" ] && echo ''
-			eval $_R0
-		fi
-
-		_count=$(( _count + 1 ))
-		[ "$_qms" ] || printf "%b" " .. ${_count}"
-	done
-
-	# Fail for timeout
-	eval $_R1
 }
 
 launch_bhyve_vm() {

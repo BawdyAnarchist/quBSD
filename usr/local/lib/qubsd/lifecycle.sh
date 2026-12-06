@@ -55,9 +55,21 @@ exec_cmd() {
 ##################################  PRIMARY LIFECYCLE FUNCTIONS  ##################################
 ###################################################################################################
 
+life_bhyve_prepare() {
 
+}
 
+life_bhyve_prestart() {
+}
 
+life_bhyve_created() {
+}
+
+life_bhyve_prestop() {
+}
+
+life_bhyve_release() {
+}
 
 
 ########################################################################################
@@ -108,8 +120,6 @@ stop_jail() {
 
 	if chk_isvm "$_jail" ; then
 		bhyvectl --vm="$_jail" --destroy
-		# If optioned, wait for the VM to stop
-		[ "$_wait" ] && ! monitor_vm_stop "$_jail" && eval $_R1
 
 	# Attempt normal removal [-r]. If failure, then remove forcibly [-R].
 	elif ! jail -vr "$_jail" 2>&1 ; then
