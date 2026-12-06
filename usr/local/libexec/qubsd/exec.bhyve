@@ -1,0 +1,18 @@
+#!/bin/sh
+
+# Top level coordinator for a bhyve VMs full lifecycle. It invokes similarly named functions as the
+# exec.scripts for jail, which intends to maintain a similarity/familiarty of structure as `jail`
+
+. /usr/local/lib/qubsd/common.sh
+
+CELL=$1
+OPT=$2
+RT_CTX=$D_RUNTM/$CELL/ctx.conf
+trap_init
+
+main() {
+    local _fn="main"
+}
+
+main || FATAL
+exit 0
