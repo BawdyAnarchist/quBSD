@@ -27,7 +27,7 @@ _resolve_gw_context() {
     __gw_type=$(ctx_get ${_pfx}TYPE)
     __gw_mtu=$(ctx_get ${_pfx}MTU)
     # A gw-VM should have RT_CTX with INTIF="cell1_tapX,cell2_tapY,..."
-    __gw_intif=$(ctx_get ${_pfx}INT_IF | sed -E "s/(^|.*,)${__cl}_(tap[0-9]+)(,|\$)/\2/")
+    __gw_intif=$(ctx_get ${_pfx}INT_IF | sed -nE "s/(^|.*,)${__cl}_(tap[0-9]+)(,.*|\$)/\2/p")
 }
 
 # Finds an unused ipv4 address and assigns it to "$1" with eval. We use eval here because the
