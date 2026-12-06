@@ -236,8 +236,8 @@ compose_vif_cmds() {
                     _resolve_available_ipv4 _gw_ip $_ip1 1 30 true  # Assign $_gw_ip, update RT_IPS
                     _cl_grp="group DHCLIENT $_cl_grp"
                 ;;
-                * ) # Enforce the gw/cl .1/.2 IP ending at the most basic level
-                    _gw_ip=${__cl_ipv4%.*/*}.1/${_cl_ipv4#*/}
+                * ) # Enforce the gw .1 IP ending at the most basic level
+                    _gw_ip=${__cl_ipv4%.*/*}.1/${__cl_ipv4#*/}
                     _cl_ip=$__cl_ipv4
                     _cl_rt=${_gw_ip%/*}  # Default gateway
                 ;;
