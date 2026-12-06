@@ -196,7 +196,10 @@ compose_vif_cmds() {
             case $__cl_ipv4 in
                 ''|none) : ;;  # Nothing to do
                 auto|DHCP) _cl_grp="group DHCLIENT $_cl_grp" ;;
-                *) _cl_ip=$__cl_ipv4 ;;
+                *)  # Enforce the VM gateway IP convention of .1 at the most basic level
+                    _cl_ip=$__cl_ipv4
+                    _cl_rt=${__cl_ipv4%.*/*}.1
+                ;;
             esac
         ;;
         VM:JAIL)  # Assign the parameters relevant for __gw being a jail
