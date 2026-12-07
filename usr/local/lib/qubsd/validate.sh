@@ -65,7 +65,7 @@ validate_param_devfs_rule() {
     assert_devfs_rule $_value || eval $(THROW $? _invalid "$_param" "$_value")
     [ "$_level" -le 1 ] && return 0
 
-    grep -Eqs "^\[.*=$_value\]" $DEVFS || eval $(THROW 171 $_fn "$_param" "$_value" $DEVFS)
+    grep -Eqs "^\[.*=$_value\]" $DEVFS || eval $(THROW 171 $_fn "$_param" "$_value" "$DEVFS")
 
     return 0
 }
@@ -307,7 +307,7 @@ validate_cellname() {
     assert_cellname "$_value" || eval $(THROW $?)
     [ "$_level" -le 1 ] && return 0
 
-    is_path_exist -f $D_CELLS/$_value || eval $(THROW 181 $_fn "$_value" $D_CELLS)
+    is_path_exist -f $D_CELLS/$_value || eval $(THROW 181 $_fn "$_value" "$D_CELLS")
 }
 
 # Validates that proposed cellname does not collide with existing cells, files, or datasets
