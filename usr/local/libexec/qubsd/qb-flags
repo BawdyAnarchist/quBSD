@@ -2,68 +2,55 @@
 
 . $QCOMMON
 
-get_options() {
-    while getopts dhru opts ; do case $opts in
-        d) DOWN="true" ;;
-        h) get_msg2 -eu ;;
-        u) UP="true" ;;
-        r) RESTORE="true" ;;
-        *) exit 1 ;;
-   esac  ;  done  ;  shift $(( OPTIND - 1 ))
+parse_args() {
+    local _fn="parse_args" _opt OPTIND OPTARG _level=2
+    while getopts dhru _opt ; do case $_opt in
+        d) ACTION="down" ;;
+        h) eval $(WARN usage) ; cat $ERR ; exit 0 ;;
+        u) [ -z "$ACTION" ] && ACTION="up"     || eval $(THROW $? mut_excl_opts '[-d|-u|-r]') ;;
+        r) [ -z "$ACTION" ] && ACTION="revert" || eval $(THROW $? mut_excl_opts '[-d|-u|-r]') ;;
+        *) exit 1 ;;  # getopts handles the warning
+    esac  ;  done  ;  shift $(( OPTIND - 1 ))
 
-    JAIL="$1"
+    CELL="$1"
+    case $ACTION in down|up|revert) : ;; *) eval $(THROW 4 missing_opt '[-d|-r|-u]') ;; esac
 }
 
-checks() {
-    if [ -z "${DOWN}${UP}${RESTORE}" ] ; then
-        # User didn't specify an action
-        get_msg2 -Eum _e1
-
-    elif echo "${DOWN}${UP}${RESTORE}" | grep -Eqs "truetrue" ; then
-        # Can't specify multiple actions
-        get_msg2 -Eum _e2
-
-    elif [ -z "$JAIL" ] ; then
-        # Must have a jail to operate on
-        get_msg2 -Eum _e3
-
-    fi
-
-    # Check for valid jail, exit if invalid
-# Actually, maybe this doesnt matter. No jail ops, just file ops
-#    chk_valid_jail -- "$JAIL" || get_msg2 -Eu
+compose_commands() {
+    local _fn="compose_commands" _dir
+    case $ACTION in
+        down)
+            [ -e "$R_MNT" ] && append _CMDS "chflags -R noschg $R_MNT"
+            [ -e "$P_MNT" ] && append _CMDS "chflags -R noschg $P_MNT"
+        ;;
+        up) # Bring flags up for all available directories, not just what's indicated in QCONF
+            [ -e "$P_MNT" ] && append _CMDS "chflags -R schg $P_MNT"
+            [ -e "$R_MNT" ] || return 0  # Root mountpoint might not exist if jail is off
+            for _dir in /bin /sbin /boot /etc /home /lib /libexec /root /rw /usr ; do
+                append _CMDS "chflags -R schg $R_MNT$_dir"
+            done
+        ;;
+        revert) # First bring flags down (normal jail release), then if jail is on, run poststart
+            [ -e "$R_MNT" ] && append _CMDS "chflags -R noschg $R_MNT"
+            [ -e "$P_MNT" ] && append _CMDS "chflags -R noschg $P_MNT"
+            is_cell_running $CELL && append _CMDS "${QLEXEC}/exec.poststart $CELL $QCOMMON"
+        ;;
+    esac
 }
 
 main() {
-    if [ "$DOWN" ] ; then
-        chflags -R noschg ${M_QROOT}/$JAIL
-        [ -e ${M_ZUSR}/$JAIL ] && chflags -R noschg ${M_ZUSR}/$JAIL
+    local _fn="main"
 
-    elif [ "$UP" ] ; then
+    parse_args "$@"
 
-        # Avoid errors by trying to set schg on /dev and other invalid locations
-        jdir="/bin /sbin /boot /etc /home /lib /libexec /root /rw /usr"
+    ctx_bootstrap_cell $CELL  || eval $(THROW $?)  # Bootstrap provides the root/persist mountpoints
 
-        # Cycle through directories above and recursively schg
-       for _dir in $jdir; do
-            chflags -fR schg "${M_QROOT}/${JAIL}/${_dir}"
-    done
+    compose_commands
 
-    elif [ "$RESTORE" ] ; then
-        # Jails might have different chflag settings if started or stopped
-        chk_isrunning "$JAIL" \
-            && ${QLEXEC}/exec.poststart $JAIL $QCOMMON \
-            || ${QLEXEC}/exec.release $JAIL $QCOMMON
-    fi
+    execute_commands "$_CMDS" || eval $(THROW $?)
 }
 
-
-get_global_variables
-
-get_options "$@"
-
-checks
-
-main
+main "$@" || FATAL
+exit 0
 
 
