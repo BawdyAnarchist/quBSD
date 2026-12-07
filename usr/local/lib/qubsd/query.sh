@@ -91,8 +91,8 @@ is_needpop() {
 
 # Query the user for continuation. Optional $1='-s' to require a hard-type `yes' to continue
 query_user_continue() {
-    local _fn="query_user_response" _response
-    [ "$1" ] && [ ! "$1" = '-s' ] && eval $(THROW _internal2 $1 $_fn)
+    local _fn="query_user_continue" _response
+    [ "$1" ] && [ ! "$1" = '-s' ] && eval $(THROW _internal2 "$1" $_fn)
 
     printf "%b" "    CONTINUE? (Y/n): "
     read _response
