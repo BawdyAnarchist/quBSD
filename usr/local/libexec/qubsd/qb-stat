@@ -2,153 +2,286 @@
 
 . $QCOMMON
 
-get_options() {
-	while getopts c:h opts ; do case $opts in
-		c) COL="$OPTARG" ;;
-		h) get_msg2 -eu  ;;
-   esac  ;  done  ;  shift $(( OPTIND - 1 ))
+trap_init
 
-	# Temp files for building the status report
-	TMP1=$(mktemp ${QRUN}/qb-stat1.XXXX)
-	TMP2=$(mktemp ${QRUN}/qb-stat2.XXXX)
-	COL="${COL:=6,6}"
+# trap_init alone would run the cleanup, and then resume the loop. A signal must end the script
+# instead. The EXIT trap still performs the cleanup of $ERR and the temp files
+trap 'exit 0' HUP INT TERM QUIT
 
-	# Error files are undesired for this script. Remove them (reduce clutter)
-	rm_errfiles
+parse_args() {
+    local _fn="parse_args" _opt OPTIND OPTARG _conf="$QETC/qb-stat.conf" _col _func _key _i=0
+    while getopts c:h _opt ; do case $_opt in
+        c) COLM="$OPTARG" ; assert_optarg || eval $(THROW $?) ;;
+        h) WARN usage ; cat $ERR ; exit 0 ;;
+        *) exit 1 ;;  # getopts handles the warning
+    esac  ;  done  ;  shift $(( OPTIND - 1 ))
 
-	# Trap to remove TMP files when exiting
-	trap 'rm $TMP1 $TMP2 > /dev/null 2>&1 ; exit 0' INT TERM HUP QUIT EXIT
+    # NOTE: Color is only applied after `column` has aligned the table (see print_data).
+    # Escapes inside of the cells would be counted as text, and skew the columns
+    C_OFF='\033[0m'       # Turn off color
+    C_NORM='\033[0;39m'   # Default terminal settings
+    C_GRN='\033[1;7;32m'  # Green, inverted, for active window alert
+    C_RED='\033[1;31m'    # Bold Red
+    CB_RED='\033[1;5;31m' # Blinking bold red, for hostnet connection alert
+    C_BLU='\033[0;34m'    # Blue - server jails
+    C_GRY='\033[0;90m'    # Gray - system, templates, host, VMs, misc jails
+    C_YLW='\033[0;33m'    # Yellow - net jails
+    C_HI='\033[7;39m'     # Highlighted top line
+
+    # Columns to include in the output, which double as the header. Named COLS, because COLUMNS
+    # is the terminal width for `column` and `ps`. Commas, newlines, and lowercase are all fine
+    COLS=$(hush sed "s/#.*//" $_conf | tr -s ',[:space:]' ' ' | sed "s/^ //; s/ \$//")
+    COLS=$(conv_to_upper "$COLS")
+    is_blank "$COLS" && COLS="CELL PID GATEWAY CLASS ROOTENV DISK SNAP RAM CPU"  # No conf file
+
+    # Resolve the source of each column just once, instead of at every cell of every refresh.
+    # PARAMS are read from the cell context. Anything else must have a _retrieve_stat_<column>
+    for _col in $COLS ; do
+        if echo_grep -qd , "$PARAMS_BASE" "$_col" ; then
+            GETTERS="$GETTERS $_col"
+        else
+            _func="_retrieve_stat_$(conv_to_lower $_col)"
+            quiet type $_func || eval $(THROW 4 bad_column "$_col" "$_conf" "$PARAMS_BASE")
+            GETTERS="$GETTERS $_func"
+        fi
+    done
+
+    # [-c] is the name of a displayed column, or its position. Default is the first column
+    COLM=$(conv_to_upper "${COLM:-1}")
+    for _col in $COLS ; do
+        _i=$(( _i + 1 ))
+        { [ "$COLM" = "$_col" ] || [ "$COLM" = "$_i" ] ;} && _key=$_i && break
+    done
+    [ "$_key" ] || eval $(THROW 4 bad_sort "$COLM" "$COLS")
+
+    # Measured columns are numbers, most useful with the largest on top. The rest sort as text.
+    # [-h] understands the K/M/G suffixes. [-s] keeps cells with equal values in name order
+    case $_col in
+        PID|DISK|SNAP|RAM|CPU) SORT="-s -b -hr -k $_key,$_key" ;;
+        *)                     SORT="-s -b -f -k $_key,$_key"  ;;
+    esac
+
+    # Define the lines and colors ahead of time. These variables make printing much easier later on
+    HI_ON=$(printf "%b" "$C_HI")
+    HI_OFF=$(printf "%b" "$C_OFF")
+    RED_LINE=$(printf "%b" "${C_RED}####################################################################${C_OFF}")
+    CAM=$(printf "%b"      "${C_RED}##             W E B C A M   D A E M O N   I S   O N  !!          ##${C_OFF}")
+    MIC=$(printf "%b"      "${C_RED}##         M I C R O P H O N E   D A E M O N  I S  O N  !!        ##${C_OFF}")
+    NET=$(printf "%b"      "${C_RED}##${CB_RED}        H O S T  I S  N E T W O R K  C O N N E C T E D !!       ${C_OFF}${C_RED}##${C_OFF}")
+    XWIN=$(printf "%b"     "${C_GRN}-------------------------  ACTIVE WINDOW: %s  ---------------------------${C_OFF}")
+
+    # Temp files for building the status report
+    make_tmp TMP1   # Rows of the table. One line for each cell
+    make_tmp TMP2   # The finished frame, so that it can be printed all at once
+    return 0
 }
 
-define_colors() {
-	# NOTE: printf counts ANSI color escapes with \tabs in alignment
-	# As a result, any color used for jails/VMs must have same length escapes
-	COL_OFF='\033[0m'	       # Turn off color
-	 NORMAL='\033[0;39m'     # Default terminal settings
-     GREEN='\033[1;7;32m'   # Green, inverted, for active window alert
-       RED='\033[1;31m'     # Bold Red
-      BRED='\033[1;5;31m'   # Blinking bold red, for hostnet connection alert
-      BLUE='\033[0;34m'     # Blue - server jails
-      GRAY='\033[0;90m'     # Gray - system, templates, host, VMs, misc jails
-    YELLOW='\033[0;33m'     # Yellow - net jails
-     HILIT='\033[7;39m'     # Highlighted top line
+
+########################################  CACHED QUERIES  ##########################################
+
+# These are reset at every refresh, and then pulled only if one of the columns asks for them.
+
+# One `ps` covers the whole machine, instead of a `jexec ps` into every jail. The processes of
+# a jail are identified by their JID, and a VM by the PID of its bhyve
+query_procs() {
+    local _fn="query_procs"
+    [ "$PROCS" ] && return 0  # No need to re-query
+    PROCS=$(LC_ALL=C ps -axww -o jid= -o pid= -o %cpu= -o rss= -o comm= 2>/dev/null)
+    return 0
 }
 
-get_stat_variables() {
-	#Jails data
-	JAILS=$(sed -En "s/^([^[:blank:]]+)[[:blank:]]+CLASS.*/\1/p" $QCONF)
-
-	# Jailname of the active window is assigned to: $_XJAIL
-	get_info _XJAIL && echo "$_XJAIL  " > ${QRUN}/active_window
-
-	# Input devices status
-	cam=$(service webcamd onestatus | grep -o "webcamd is running")
-	mic=$(service virtual_oss onestatus | grep -o "virtual_oss is running")
-
-	# Host connected
-	pfctl -s rules | grep -Eqs "anchor.*ntp_only" && unset hostnet || hostnet=true
+# Usage of every dataset under a parent (R_ZFS/P_ZFS), with one zfs call for each parent,
+# instead of two for each cell. Same idea as query_zfs_recursive_defaults()
+query_zfs_usage() {
+    local _fn="query_zfs_usage" _parent="$1"
+    case " $ZPARENTS " in *" $_parent "*) return 0 ;; esac  # No need to re-query
+    ZPARENTS="$ZPARENTS $_parent"
+    ZUSAGE=$(echo "$ZUSAGE" ; hush zfs list -Hpr -o name,used,usedbysnapshots $_parent)
+    return 0
 }
 
-get_jails_loop() {
-	# Get key variables
-	class=$(get_jail_parameter -eqs CLASS "$_jail")
-	gateway=$(get_jail_parameter -deqs GATEWAY "$_jail")
-	rootenv=$(sed -En "s/^${_jail}[[:blank:]]+ROOTENV.*[[:blank:]]+//p" $QCONF)
-	rootenv="${rootenv:=-}"
 
-	if [ "$class" = "host" ] ; then
-		jid='-'
-		cpu=$(ps -axo %cpu -o comm | grep -v idle | awk '{sum+=$1;} END {print sum;}')
-		ram=$(ps -axo %mem -o comm | grep -v idle | awk '{sum+=$1;} END {print sum;}')
-	elif chk_isrunning "$_jail" ; then
-		if chk_isvm "$_jail" ; then
-			jid=$(pgrep -xf "bhyve: $_jail")
-			cpu=$(ps -p $jid -o %cpu | awk '{sum+=$1;} END {print sum;}')
-			ram=$(ps -p $jid -o %mem | awk '{sum+=$1;} END {print sum;}')
-		else
-			jid=$(jls -j $_jail -n jid | sed "s/jid=//")
-			cpu=$(jexec $_jail ps ax -o %cpu= | awk '{sum+=$1;} END {print sum;}')
-			ram=$(jexec $_jail ps ax -o %mem= | awk '{sum+=$1;} END {print sum;}')
-		fi
-	else
-		jid='-' ;  cpu='-' ;  ram='-'
-	fi
+#######################################  SPECIAL COLUMNS  ##########################################
 
-	# Get ZFS disk size
-	[ -z "${class##root*}" ] && _zfs="${R_ZFS}" || _zfs="${U_ZFS}"
-	chk_valid_zfs "${_zfs}/${_jail}" && disk=$(zfs list -Ho used "${_zfs}/${_jail}")
+# Every column that isnt a PARAM, gets a function here: _retrieve_stat_<column>. They assign
+# _stat instead of echoing it, because a subshell would lose the caches that they populate.
+# Downward scoped from retrieve_data: _cell _pfx _type _class _pid. A blank _stat prints as `-`
 
-	# This is for ordering purposes
-	case "${_jail}_${class}" in
-		serv-*)       sub="2" ;;
-		net-*)        sub="3" ;;
-		[[:digit:]]*app*)  sub="4" ;;
-		[[:digit:]]*root*) sub="5" ;;
-		host*|*cjail) sub="6" ;;
-		*)		        sub="1" ;;
-	esac
+# Sum a column of PROCS, across all processes of the cell.
+# $1: PROCS column to sum ; $2: divisor ; $3: printf format
+_sum_procs() {
+    local _fn="_sum_procs" _key
 
-	case $sub in
-		1) TEMPCOL=${NORMAL} ;;
-		2) TEMPCOL=${BLUE} ;;
-		3) TEMPCOL=${YELLOW} ;;
-		4) TEMPCOL=${GRAY} ;;
-		5) TEMPCOL=${GRAY} ;;
-		6) TEMPCOL=${GRAY} ;;
-	esac
+    case $_type in
+        JAIL) _key=1 ;;  # All processes with the JID of the jail
+        VM)   _key=2 ;;  # Just the bhyve process
+        HOST) _key=0 ;;  # Whole machine: host, plus every jail and VM. Only idle is left out
+        *) return 0 ;;
+    esac
+    [ "$_pid" ] || [ "$_type" = "HOST" ] || return 0  # Cell isnt running
 
-	# Print the line for jail in TMP1
-	printf "%b" "${TEMPCOL}$_jail\t" "$jid\t" "$gateway\t" "$class\t" "$rootenv\t" "$sub\t" "$disk\t" "$ram\t" "${cpu}${COL_OFF}\n" >> $TMP1
+    query_procs
+    _stat=$(echo "$PROCS" | awk -v key="$_key" -v id="$_pid" -v col="$1" -v div="$2" -v fmt="$3" '
+        (key ? ($key == id) : ($5 != "idle")) { sum += $col }
+        END { printf fmt, sum / div }')
 }
 
-print_alerts() {
-	printf "%b" "${GREEN}----------------------   ACTIVE WINDOW:  $_XJAIL ---------------------${COL_OFF}\n"
+# Report a column of ZUSAGE for the dataset that holds the data of the cell.
+# $1: ZUSAGE column to report. 2 (used), or 3 (usedbysnapshots)
+_lookup_zfs_usage() {
+    local _fn="_lookup_zfs_usage" _parent _dset
 
-	if [ "$cam" -o "$mic" -o "$hostnet" ] ; then
-		echo -e "${RED}####################################################################"
-		[ "$cam" ] \
-		&& echo -e "##             W E B C A M   D A E M O N   I S   O N  !!           ##"
-		[ "$mic" ] \
-		&& echo -e "##         M I C R O P H O N E   D A E M O N  I S  O N  !!         ##"
-		[ "$hostnet" ] \
-		&& echo -e "##${BRED}        H O S T  I S  N E T W O R K  C O N N E C T E D !!       ${COL_OFF}${RED}##"
-		echo -e "####################################################################${COL_OFF}"
-	fi
+    # Root dataset for a rootenv. Anything else is a disposable clone of one: report its persist
+    case $_class in
+        ''|host) return 0 ;;
+        root*) _parent=$(ctx_get ${_pfx}R_ZFS) ; _dset=$(ctx_get ${_pfx}R_DSET) ;;
+        *)     _parent=$(ctx_get ${_pfx}P_ZFS) ; _dset=$(ctx_get ${_pfx}P_DSET) ;;
+    esac
+    [ "$_parent" ] || return 0
+
+    # `used` already includes the children of a dataset, but `usedbysnapshots` doesnt. Those
+    # are summed, or else VM persist would read as empty (its zvols are children). The total
+    # is printed like zfs would: 3 significant digits. Nothing is printed for a missing dataset
+    query_zfs_usage $_parent
+    _stat=$(echo "$ZUSAGE" | awk -v dset="$_dset" -v col="$1" '
+        function human(b,    u, fmt) {
+            for (u = 0 ; b >= 1024 && u < 5 ; u++) b /= 1024
+            if (u == 0) return sprintf("%d", b)
+            fmt = (b < 9.995) ? "%.2f%s" : (b < 99.95) ? "%.1f%s" : "%.0f%s"
+            return sprintf(fmt, b, substr("KMGTP", u, 1))
+        }
+        $1 == dset || (col == 3 && index($1, dset "/") == 1) { sum += $col ; found = 1 }
+        END { if (found) print human(sum) }')
+}
+
+_retrieve_stat_cell() {
+    local _fn="_retrieve_stat_cell"
+    _stat=$_cell
+}
+
+# JID for a jail, and PID of bhyve for a VM
+_retrieve_stat_pid() {
+    local _fn="_retrieve_stat_pid"
+    _stat=$_pid
+}
+
+_retrieve_stat_disk() {
+    local _fn="_retrieve_stat_disk"
+    _lookup_zfs_usage 2
+}
+
+_retrieve_stat_snap() {
+    local _fn="_retrieve_stat_snap"
+    _lookup_zfs_usage 3
+}
+
+# Resident memory in GB. `ps` reports rss in KB
+_retrieve_stat_ram() {
+    local _fn="_retrieve_stat_ram"
+    _sum_procs 4 1048576 "%.2fG"
+}
+
+# Percent of a single core, same as `ps` and `top`
+_retrieve_stat_cpu() {
+    local _fn="_retrieve_stat_cpu"
+    _sum_procs 3 1 "%.1f"
+}
+
+
+##########################################  MAIN LOGIC  ############################################
+
+retrieve_data() {
+    local _fn="retrieve_data" _pfx="st_" _cell _type _class _pid _get _stat _line
+
+    # Each refresh starts over. Nothing stale on screen, and $ERR cant grow for as long as we run
+    clear_err
+    unset CELLS CELLS_QPATHS PROCS ZUSAGE ZPARENTS host_stats
+    query_qconf_cells_and_paths   # Sets global CELLS. Host isnt a part of it
+    : > $TMP1
+
+    # Assemble the full stats of all cells
+    for _cell in $CELLS host ; do
+
+        # Config is reloaded every time, so that edits and new cells show up right away. Same
+        # as ctx_bootstrap_cell, minus the mountpoints: unneeded here, and they cost a zfs call.
+        # A failure means its not a real cell: stray file in $D_CELLS, or an invalid CLASS
+        ctx_unset $_pfx
+        ctx_load_params $_cell $_pfx || continue
+        _type=$(ctx_get ${_pfx}TYPE)
+        _class=$(ctx_get ${_pfx}CLASS)
+
+        # JID of a jail, or PID of bhyve for a VM. Certain columns need it to find the processes
+        # of the cell, so pull it regardless. The lookup doubles as the running test: blank if off
+        case $_type in
+            JAIL) _pid=$(hush jls -j $_cell jid) ;;
+            VM)   _pid=$(hush pgrep -xf "bhyve: $_cell") ;;
+            *)    _pid="" ;;
+        esac
+        _pid=${_pid%%[!0-9]*}   # Never more than a single number
+
+        _line=""
+        for _get in $GETTERS ; do
+            _stat=""
+            case $_get in
+                _retrieve_stat_*) $_get ;;                # Special column. Assigns _stat
+                *) _stat=$(ctx_get ${_pfx}$_get) ;;       # PARAM
+            esac
+
+            # Whitespace inside of a value would shift every column that comes after it
+            case $_stat in
+                *[[:space:]]*) _stat=$(printf "%s" "$_stat" | tr -s '[:space:]' ',') ;;
+            esac
+            _line="${_line:+$_line }${_stat:--}"
+        done
+
+        # Host isnt sorted with the cells. It's kept apart, for the bottom of the table
+        [ "$_cell" = "host" ] && host_stats="$_line" || echo "$_line" >> $TMP1
+    done
+
+    # Host status (active window, network, cam, mic)
+    xwin=$(query_xwin_cellname) || xwin=""
+    pfctl -s rules | grep -Eqs "anchor.*ntp_only" && net="" || net=true
+    service webcamd onestatus | grep -Eqs "webcamd is running" && cam=true || cam=""
+    service virtual_oss onestatus | grep -Eqs "virtual_oss is running" && mic=true || mic=""
+    return 0
+}
+
+print_data() {
+    local _fn="print_data"
+
+    # Assemble the whole frame beforehand, so that the terminal is only blank for an instant
+    {
+        # Sort -b ignores leading spaces, -f ignores case. Header is highlighted after alignment
+        { echo "$COLS" ; sort $SORT $TMP1 ; [ "$host_stats" ] && echo "$host_stats" ;} \
+            | column -t | sed "1s/.*/${HI_ON}&${HI_OFF}/"
+
+        printf "$XWIN\n" "${xwin:--}"   # Print name of the active X window
+
+        # Print any alerts, if there are any
+        if [ "$cam" ] || [ "$mic" ] || [ "$net" ] ; then
+            printf "%b" "$RED_LINE\n"
+            [ "$cam" ] && printf "%b" "$CAM\n"
+            [ "$mic" ] && printf "%b" "$MIC\n"
+            [ "$net" ] && printf "%b" "$NET\n"
+            printf "%b" "$RED_LINE\n"
+        fi
+    } > $TMP2
+
+    clear       # Clear terminal at the last moment
+    cat $TMP2
 }
 
 main() {
-	while : ; do
-		# Reset the TMP files
-		printf "%b" \
-			"${HILIT}CONTAINER\tPID\tGATEWAY\tCLASS\tROOT\tDISK\t%RAM\t%CPU${COL_OFF}\n" > $TMP1
-		echo '' > $TMP2
+    local _fn="main"
 
-		# Get the general status variables
-		get_stat_variables
+    parse_args "$@" || eval $(THROW $?)
 
-		# Assemble the full stats of all jails. Redirect to prevent errors from flashing
-		for _jail in $JAILS ; do
-			get_jails_loop > /dev/null 2>&1
-		done
-
-		# Sort -b ignores leadings spaces, -f ignores case ; grep remove #defaults from QCONF
-		(head -n 1 $TMP1 && tail -n +2 $TMP1 | sort -fbk $COL | cut -f 1,2,3,4,5,7,8,9 \
-				| grep -Ev '#default') >> $TMP2
-
-		# Clear at the last moment; re-print the new file in nice columns; plus any alerts
-		clear
-		column -t $TMP2
-		print_alerts
-
-		sleep 1
-	done
+    while : ; do
+        quiet retrieve_data   # Quiet, to prevent errors from flashing onscreen between frames
+        print_data
+        sleep 1
+    done
 }
 
-get_global_variables
-
-get_options "$@"
-
-define_colors
-
-main
-
+main "$@" || FATAL
+exit 0
