@@ -2,6 +2,10 @@
 %s
 /END/
 
+:invalid_opt:
+Option < %s > is invalid
+/END/
+
 :missing_opt:
 Must specify an option: %s
 /END/
