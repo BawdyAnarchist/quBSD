@@ -76,8 +76,11 @@ WARN() {
     fi
 
     # Include the trace, print to $ERR, and indicate [0] (no error)
-    { [ -z "${TRACE##TRUE}" ] || [ -z "${TRACE##true}" ] ;} && _msg="[$_fn][0]: $_msg"
-    [ "$_msg" ] && printf "$_msg\n" "$@" | sed "s/^/  /" >> $ERR
+    case $TRACE in true|TRUE|True) _msg="[$_fn][0]: $_msg" ;; esac
+
+    # Don't indent the :usage: message. Otherwise, yes indent to align to other potential WARN and THROW
+    [ "$_msg" ] && [ ! "$_msg_code" = "usage" ] && _msg=$(printf "$_msg\n" "$@" | sed "s/^/  /")
+    [ "$_msg" ] && echo "$_msg" >> $ERR
 }
 
 # Means of ignoring specific error codes. Simultaneous [-c] clear_err $ERR, if desired.
@@ -168,6 +171,12 @@ DEBUG() {
 	 exec > $DEBUG_PATH 2>&1
 }
 
+# Redirect the command output to a file
 LOG() {
     "$@" >> $LOG_PATH
+}
+
+# The command output will appear on stdout, even if run inside a subshell
+PROBE() {
+    "$@" >&9
 }
