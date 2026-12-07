@@ -5,7 +5,7 @@
 trap_init
 
 parse_args() {
-    local _fn="parse_args" _opt OPTIND OPTARG _pos1 _pos2 _level
+    local _fn="parse_args" _opt OPTIND OPTARG _pos1 _pos2 _level=2
     while getopts c:hp:sz _opt ; do case $_opt in
         c) CELL="$OPTARG" ; assert_optarg || eval $(THROW $?) ;;
         h) WARN usage ; cat $ERR ; exit 0 ;;
@@ -40,7 +40,7 @@ parse_args() {
     { [ "$snaps" ] || [ "$zfs" ] ;} && [ -z "$CELL" ] && eval $(THROW 4 blank_cell)
 
     # Validate CELL and/or PARAM
-    [ "$CELL" ] && { _level=2 validate_cellname $CELL || eval $(THROW $?) ;}
+    [ "$CELL" ] && { validate_cellname $CELL || eval $(THROW $?) ;}
     [ "$PARAM" ] && { assert_param $PARAM || eval $(THROW $?) ;}
     return 0
 }
