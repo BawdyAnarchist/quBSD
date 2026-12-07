@@ -95,7 +95,7 @@ EOF
 }
 
 compose_zfs_commands() {
-    local _fn="compose_zfs_commands" _suffix _autosnaps _r_dset _p_dset _class _r_snaps _p_snaps _pfx="t_"
+    local _fn="compose_zfs_commands" _suffix _autosnaps _r_dset _p_dset _class _r_snaps _p_snaps _cell _pfx="t_"
 
     query_qconf_cells_and_paths     # Populate globals: $CELLS and $CELLS_QPATHS
     query_zfs_recursive_defaults    # Sets global DATASETS. Prevents repeat/excess zfs calls
