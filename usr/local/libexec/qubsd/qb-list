@@ -5,8 +5,8 @@
 trap_init
 
 parse_args() {
-    local _fn="parse_args" _opts OPTIND OPTARG _pos1 _pos2 _level
-    while getopts c:hp:sz _opts ; do case $_opts in
+    local _fn="parse_args" _opt OPTIND OPTARG _pos1 _pos2 _level
+    while getopts c:hp:sz _opt ; do case $_opt in
         c) CELL="$OPTARG" ; assert_optarg || eval $(THROW $?) ;;
         h) WARN usage ; cat $ERR ; exit 0 ;;
         p) PARAM="$OPTARG" ; assert_optarg || eval $(THROW $?) ;;

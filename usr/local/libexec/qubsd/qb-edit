@@ -8,8 +8,8 @@
 trap_init
 
 parse_args() {
-    local _fn="parse_args" _opts OPTIND OPTARG
-    while getopts c:d:DFhp:qV _opts ; do case $_opts in
+    local _fn="parse_args" _opt OPTIND OPTARG
+    while getopts c:d:DFhp:qV _opt ; do case $_opt in
         c) CELL="$OPTARG" ; assert_optarg || eval $(THROW $?) ;;
         d) DEFAULT="$OPTARG" ; assert_optarg || eval $(THROW $?) ;;
         D) DELETE="true" ;;
@@ -18,7 +18,7 @@ parse_args() {
         p) PARAM="$OPTARG" ; assert_optarg || eval $(THROW $?) ;;
         q) QUIET=true ;;
         V) TRACE=true ;;
-        *) eval $(THROW 8 _generic "Invalid option") ;;
+        *) eval $(THROW 8 invalid_opt $_opt) ;;
     esac ; done ; shift $(( OPTIND - 1 ))
 
     # Resolve user input assignments. Continuously shift so the next assignment is always in $1

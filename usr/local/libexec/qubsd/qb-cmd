@@ -5,7 +5,7 @@
 . $QCOMMON
 
 get_options() {
-	while getopts d:ehHlL:Npqrs:tu:yxX opts ; do case $opts in
+	while getopts d:ehHlL:Npqrs:tu:yxX _opt ; do case $_opt in
 		d) _DPI="${OPTARG}" ;;
 		e) _EPHM="true" ;;
 		h) get_msg2 -eu ;;
