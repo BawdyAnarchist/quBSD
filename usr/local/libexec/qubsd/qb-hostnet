@@ -8,12 +8,12 @@
 trap_init
 
 parse_args() {
-    local _fn="parse_args" _opts OPTIND OPTARG
-	while getopts dht:u _opts ; do case $_opts in
+    local _fn="parse_args" _opt OPTIND OPTARG
+	while getopts dht:u _opt ; do case $_opt in
         d) ACTION=down ;;
         h) WARN usage ; cat $ERR ; exit 0 ;;
         t) TIMEOUT="$OPTARG" ;;
-        u) [ -z "$ACTION" ] && ACTION="up" || eval $(THROW $? mut_excl_opts) ;;
+        u) [ -z "$ACTION" ] && ACTION="up" || eval $(THROW $? mut_excl_opts '[-d|-u]') ;;
         *) exit 1 ;;
     esac  ;  done  ;  shift $(( OPTIND - 1 ))
 
@@ -22,7 +22,7 @@ parse_args() {
     PF_BLOCK="$QETC/pf.conf"
 
 	# Sanitize options/inputs
-    case "$ACTION" in up|down) : ;; *) eval $(THROW 4 bad_opts) ;; esac
+    case "$ACTION" in up|down) : ;; *) eval $(THROW 4 missing_opt '[-u|-d]') ;; esac
     assert_int_comparison -g 0 $TIMEOUT || eval $(THROW $?)
     [ "$TIMEOUT" -eq 0 ] && eval $(WARN no_timeout)
 
@@ -46,7 +46,7 @@ compose_commands() {
     local _fn="compose_commands"
 
     # Kill any potentially conflicting process of qb-hostnet
-	hush pgrep -f "/bin/sh $0" && append _CMDS "pkill -f '/bin/sh $0'"
+	quiet pgrep -f "/bin/sh $0" && append _CMDS "pkill -f '/bin/sh $0'"
 
     case $ACTION in
         up)
