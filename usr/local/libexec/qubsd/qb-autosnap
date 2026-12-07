@@ -5,7 +5,7 @@
 trap_init
 
 parse_args() {
-    local _fn="parse_args" _opts OPTARG OPTIND
+    local _fn="parse_args" _opts OPTIND OPTARG
     while getopts dhs: _opts ; do case $_opts in
         d) DESTROY=true ;;
         h) WARN usage ; cat $ERR ; exit 0 ;;
