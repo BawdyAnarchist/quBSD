@@ -1,12 +1,4 @@
 
-:mut_excl_opts:
-Options [-d|-u] are mutually exclusive. Chose one.
-/END/
-
-:bad_opts:
-Must specify an action [-d|-u]
-/END/
-
 :gateway:
 Gateway: < %s > failed to start.
 /END/
