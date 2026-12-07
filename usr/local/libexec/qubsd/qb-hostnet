@@ -14,7 +14,7 @@ parse_args() {
         h) WARN usage ; cat $ERR ; exit 0 ;;
         t) TIMEOUT="$OPTARG" ;;
         u) [ -z "$ACTION" ] && ACTION="up" || eval $(THROW $? mut_excl_opts '[-d|-u]') ;;
-        *) exit 1 ;;
+        *) exit 1 ;;  # getopts handles the warning
     esac  ;  done  ;  shift $(( OPTIND - 1 ))
 
     TIMEOUT="${TIMEOUT:=300}"
