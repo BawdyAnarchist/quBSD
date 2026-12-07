@@ -58,7 +58,7 @@ assert_cellname() {
     local _fn="assert_cellname" _val="$1"
     # Jail must start with :alnum: and afterwards, have only _ or - as special chars
     echo "$_val" | grep -E -- '^[[:alnum:]]([-_[:alnum:]])*[[:alnum:]]$' \
-        | grep -Eqv '(--|-_|_-|__)' || eval $(THROW 16 $_fn)
+        | grep -Eqv '(--|-_|_-|__)' || eval $(THROW 16 $_fn $_val)
 
     case $_val in
         none|qubsd) eval $(THROW 16 ${_fn}_2) ;;
