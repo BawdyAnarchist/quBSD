@@ -58,7 +58,7 @@ assert_cellname() {
     local _fn="assert_cellname" _val="$1"
     # Jail must start with :alnum: and afterwards, have only _ or - as special chars
     echo "$_val" | grep -E -- '^[[:alnum:]]([-_[:alnum:]])*[[:alnum:]]$' \
-        | grep -Eqv '(--|-_|_-|__)' || eval $(THROW 16 $_fn $_val)
+        | grep -Eqv '(--|-_|_-|__)' || eval $(THROW 16 $_fn "$_val")
 
     case $_val in
         none|qubsd) eval $(THROW 16 ${_fn}_2) ;;
@@ -175,7 +175,7 @@ assert_optarg() {
 # Ensures that $1 is part of the static PARAMS_ALL list
 assert_param() {
     local _fn="assert_param"
-    echo_grep -qd , "$PARAMS_ALL" "$1" || eval $(THROW 10 $_fn $1)
+    echo_grep -qd , "$PARAMS_ALL" "$1" || eval $(THROW 10 $_fn "$1")
 }
 
 assert_params() {
@@ -236,7 +236,7 @@ assert_time_format() {
 assert_varname() {
     local _fn="assert_varname" _varname="$1"
     assert_args_set 1 "$1" || eval $(THROW $?)
-    echo "$_varname" | grep -Eqs '^[a-zA-Z_][a-zA-Z0-9_]*$' || eval $(THROW 5 _internal5 $_varname)
+    echo "$_varname" | grep -Eqs '^[a-zA-Z_][a-zA-Z0-9_]*$' || eval $(THROW 5 _internal5 "$_varname")
     return 0
 }
 
