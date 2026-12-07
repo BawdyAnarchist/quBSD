@@ -91,7 +91,7 @@ _CMD_jconf_mod() {
 }
 
 compose_delete() {
-    local _fn="compose_delete" _old_val _def_type _badcells _err_msg _pfx=old_
+    local _fn="compose_delete" _old_val _def_type _badcells _err_msg _cell _pfx=old_
     [ -z "$DELETE" ] && return 0   # No [-D] option, skip
 
     # Relevant, or potentially relevant variables
