@@ -73,8 +73,8 @@ op_wait_vm_disks() {
 # disp persist is a clone of its template: rename the template user/home to the disp cell.
 # $4 is the overlay dir under P_MNT: `rw` for jails, `overlay` for VMs. Quietly does nothing
 # if the paths arent there (a VM persist that host couldnt mount)
-op_rename_disp_user() {
-    local _fn="op_rename_disp_user" _cell _templ _p_mnt _etc
+op_rename_user() {
+    local _fn="op_rename_user" _cell _templ _p_mnt _etc
     assert_args_set 4 "$1" "$2" "$3" "$4" && _cell="$1" _templ="$2" _p_mnt="$3" || eval $(THROW $?)
     _etc=$_p_mnt/$4/etc
 

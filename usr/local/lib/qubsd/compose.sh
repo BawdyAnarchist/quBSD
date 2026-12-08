@@ -478,7 +478,7 @@ compose_reclone_persist_cmds() {
         eval ${_pfx}P_MNT=$_p_mnt   # Update the globals with P_MNT since it will be created in _CMDS
     fi
     append _CMDS "zfs clone $_snap $_p_dset"  # Final clone op can now be added to the cmd stack
-    append _CMDS "op_rename_disp_user $_cell $_template $_p_mnt $OV"
+    append _CMDS "op_rename_user $_cell $_template $_p_mnt $OV"
 }
 
 
@@ -868,7 +868,7 @@ compose_bhyve_dataset_cmds() {
         compose_reclone_persist_vm_cmds $_cell $_pfx || eval $(THROW $?)
         if [ "$_has" ] ; then
             append _CMDS "op_mount_vm_persist $_persist $(ctx_get ${_pfx}P_MNT)"
-            append _CMDS "op_rename_disp_user $_cell $_template $(ctx_get ${_pfx}P_MNT) $OV_VM"
+            append _CMDS "op_rename_user $_cell $_template $(ctx_get ${_pfx}P_MNT) $OV_VM"
             [ "$_state" = "online" ] && append _CMDS "op_umount_vm_persist $_persist"
         fi
     elif [ "$_has" ] && [ "$_state" = "offline" ] ; then
