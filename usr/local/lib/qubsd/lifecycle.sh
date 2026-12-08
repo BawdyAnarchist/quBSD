@@ -28,7 +28,7 @@ execute_commands() {
         && echo "DRY_RUN must be <true|false>" && exit 1
     : ${VERBOSE:=false}  # [true|false] Print commands to console before running them
     ! echo_grep -q "$VERBOSE" '(true|TRUE|True|false|FALSE|False)' \
-        && echo "DRY_RUN must be <true|false>" && exit 1
+        && echo "VERBOSE must be <true|false>" && exit 1
 
     # Use index to execute lines. `while read` creates a subshell, which borks tty on user input
     _lines=$(printf '%s\n' "$_commands" | wc -l)
@@ -75,6 +75,9 @@ life_stop_cell() {
     local _fn="life_stop_cell" _cell="$1" _type
     assert_cellname "$_cell" || eval $(THROW $?)
     _type=$(query_cell_type $_cell) || eval $(THROW $?)
+
+    # Do not attempt to stop a cell that's already off
+    is_cell_running $_cell || return 0
 
     case $_type in
         JAIL) jail -r $_cell || eval $(THROW $?) ;;
