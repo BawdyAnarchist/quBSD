@@ -13,6 +13,7 @@ exec 9>&1
 . $QLIB/assert.sh
 . $QLIB/validate.sh
 . $QLIB/compose.sh
+. $QLIB/ops.sh
 . $QLIB/lifecycle.sh
 
 # Verify Environment

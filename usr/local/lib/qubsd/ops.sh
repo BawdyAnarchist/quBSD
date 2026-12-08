@@ -1,0 +1,334 @@
+#!/bin/sh
+
+# Hand the persist zvol back to the VM. dev volmode hides guest partitions/labels from host
+umount_vm_persist() {
+    local _fn="umount_vm_persist" _dset _dev _count=0
+    assert_args_set 1 "$1" && _dset="$1" || eval $(THROW $?)
+    _dev=/dev/zvol/$_dset
+
+    # umount fails if something on host is still using the mountpoint. That must stop a launch
+    if mount | grep -qs "^$_dev " ; then
+        umount $_dev || eval $(THROW 246 $_fn $_dev)
+    fi
+
+    zfs set volmode=dev $_dset || eval $(THROW 120)
+
+    # The device node is replaced asynchronously. No blind sleep: wait for geom to let go, and
+    # the plain cdev to exist. (zfs can wait 10 secs on a busy zvol. The limit must exceed that)
+    until [ -c "$_dev" ] && ! sysctl -n kern.geom.conftxt | grep -qs " zvol/$_dset " ; do
+        [ $_count -lt 150 ] || eval $(THROW 245 ${_fn}_2 $_dev)
+        sleep .1 ; _count=$(( _count + 1 ))
+    done
+}
+
+# Mount the persist zvol of a VM on host: the resting state of any VM that's off. Mounting
+# requires geom volmode, and the provider only appears a moment after the property changes
+mount_vm_persist() {
+    local _fn="mount_vm_persist" _dset _mnt _dev _count=0
+    assert_args_set 2 "$1" "$2" && _dset="$1" _mnt="$2" || eval $(THROW $?)
+    _dev=/dev/zvol/$_dset
+
+    mount | grep -qs "^$_dev " && return 0   # Already mounted. Release must be repeatable
+
+    zfs set volmode=geom $_dset || eval $(THROW 120)
+
+    # Poll for the provider and its device node, instead of a blind sleep. If it never shows,
+    # carry on anyways after 3 secs. The mount attempt below is what really decides
+    until [ -c "$_dev" ] && sysctl -n kern.geom.conftxt | grep -qs " zvol/$_dset " ; do
+        [ $_count -lt 30 ] || break
+        sleep .1 ; _count=$(( _count + 1 ))
+    done
+
+    # Only filesystems that host is able to mount. Anything else is left alone, for the VM
+    case $(hush fstyp $_dev) in
+        ufs)  hush mount -o rw $_dev $_mnt && return 0 ;;
+        ext*) kldstat -qn ext2fs || kldload -n ext2fs
+              hush mount -t ext2fs -o rw $_dev $_mnt && return 0 ;;
+    esac
+
+    # Not mounted. That's normal for a filesystem that `bhyvectl --destroy` left dirty (the VM
+    # will fsck it at next boot), or one that host doesnt know. Not an error. Back to dev
+    zfs set volmode=dev $_dset
+    return 0
+}
+
+# zvol device nodes appear asynchronously (after a clone, or a volmode change). bhyve fails
+# without them, and it cant tell us why. Verify at the last moment before launch
+wait_vm_disks() {
+    local _fn="wait_vm_disks" _dev _count=0
+
+    for _dev in "$@" ; do
+        until [ -c "$_dev" ] ; do
+            [ $_count -lt 50 ] || eval $(THROW 245 $_fn $_dev)
+            sleep .1 ; _count=$(( _count + 1 ))
+        done
+    done
+}
+
+# dispVM persist is a clone of its template: rename the template user/home to the dispVM. Same
+# as fix_freebsd_pw, but a VM overlay is at /overlay. Quietly does nothing if $3 isnt mounted
+fix_bsdvm_pw() {
+    local _fn="fix_bsdvm_pw" _cell _templ _p_mnt _etc_local _pwd_local _grp_local
+    assert_args_set 3 "$1" "$2" "$3" && _cell="$1" _templ="$2" _p_mnt="$3" || eval $(THROW $?)
+
+    # Convenience variables
+    _etc_local=$_p_mnt/overlay/etc
+    _pwd_local=$_etc_local/master.passwd.local
+    _grp_local=$_etc_local/group.local
+
+    # Drop the flags for the home directory and rename it from template to dispVM name
+    hush chflags -R noschg $_p_mnt/home
+    hush mv $_p_mnt/home/$_templ $_p_mnt/home/$_cell
+
+    # Change the local pwd from template name to dispVM name
+    hush chflags -R noschg $_etc_local
+    hush sed -i '' -E "s|^$_templ:|$_cell:|g" $_pwd_local
+    hush sed -i '' -E "s|/home/$_templ:|/home/$_cell:|g" $_pwd_local
+    hush sed -i '' -E "s/(^|:|,)$_templ(:|,|[[:blank:]]|\$)/\1$_cell\2/g" $_grp_local
+    return 0
+}
+
+
+
+
+########################################################################################
+##################  OLD  FUNCTIONS  ####################################################
+########################################################################################
+### NEW NOTE ON REWRITE:  Thes all need their names changed, but might otherwise remain largely intact/similar to their purpose
+
+fix_freebsd_pw() {
+    local _fn="set_freebsd_pw" _cell _templ _p_mnt _etc_local _pwd_local _grp_local
+    assert_args_set 3 "$1" "$2" "$3" && _cell="$1" _templ="$2" _p_mnt="$3"
+
+    # Convenienc variables
+    _etc_local=$_p_mnt/$OVETC
+    _pwd_local=$_p_mnt/$OV_PW_L
+    _grp_local=$_p_mnt/$OV_GP_L
+
+    # Drop the flags for the home directory and rename it from template to dispjail name
+    hush chflags -R noschg $_p_mnt/home
+    hush mv $_p_mnt/home/$_templ $_p_mnt/home/$_cell
+
+    # Change the local pwd from template name to dispjail name
+    hush chflags -R noschg $_etc_local
+    hush sed -i '' -E "s|^$_templ:|$_cell:|g" $_pwd_local
+    hush sed -i '' -E "s|/home/$_templ:|/home/$_cell:|g" $_pwd_local
+    hush sed -i '' -E "s/(^|:|,)$_templ(:|,|[[:blank:]]|\$)/\1$_cell\2/g" $_grp_local
+    return 0
+}
+
+set_xauthority() {
+	_jail="$1"
+	_file="${M_ZUSR}/${_jail}/home/${_jail}/.Xauthority"
+	_xauth=$(xauth list | grep -Eo ":0.*")
+	[ -e "$_file" ] && rm $_file
+	touch $_file && chown 1001:1001 $_file
+	eval "jexec -l -U $_jail $_jail /usr/local/bin/xauth add $_xauth"
+	chmod 400 $_file
+}
+
+
+create_popup() {
+	# Handles popus to send messages, receive inputs, and pass commands
+	# _h should be as a percentage of the primary screen height (between 0 and 1)
+	# _w is a multiplication factor for _h
+	local _fn="create_popup" _cmd _wh _input _popfile _h _w _fs _popmsg _i3mod
+
+	while getopts c:f:h:im:qVw: opts ; do case $opts in
+			c) _cmd="$OPTARG" ;;
+			i) _input="true" ;;
+			f) _popfile="$OPTARG" ;;
+			h) _h="$OPTARG" ;;
+			m) _popmsg="$OPTARG" ;;
+			w) [ "$_h" ] && _wh="$_h $OPTARG" ;;
+			*) get_msg -m _e9 ;;
+	esac  ;  done  ;  shift $(( OPTIND - 1 ))
+
+	# Discern if it's i3, and modify with center/floating options
+	ps c | grep -qs 'i3' && local _i3mod="i3-msg -q floating enable, move position center,"
+
+	# If a file was passed, set the msg equal to the contents of the file
+	[ "$_popfile" ] && local _popmsg=$(cat $_popfile)
+
+	# Might've been launched from quick-key or without an environment. Get the host DISPLAY
+	[ -z "$DISPLAY" ] && export DISPLAY=$(pgrep -fl Xorg | grep -Eo ":[0-9]+")
+
+	# Equalizes popup size and fonts between systems of different resolution and DPI settings.
+	[ "$_wh" ] || _wh=$(_resolve_popup_dimensions)
+   _fs=$(_resolve_popup_fontsize)
+   _i3mod="$_i3mod, resize set $_wh"
+
+	# Execute popup depending on if input is needed or not
+	if [ "$_cmd" ] ; then
+	echo $DISPLAY >> /root/temp
+		xterm -fa Monospace -fs $_fs -e /bin/sh -c "eval \"$_i3mod\" ; eval \"$_cmd\" ; "
+	elif [ -z "$_input" ] ; then
+		# Simply print a message, and return 0
+		xterm -fa Monospace -fs $_fs -e /bin/sh -c \
+			"eval \"$_i3mod\" ; echo \"$_popmsg\" ; echo \"{Enter} to close\" ; read _INPUT ;"
+		eval $_R0
+	else
+		# Need to collect a variable, and use a tmp file to pull it from the subshell, to a variable.
+		local _poptmp=$(mktemp ${QRUN}/popup.XXXX)
+		xterm -fa Monospace -fs $_fs -e /bin/sh -c \
+			"eval \"$_i3mod\"; printf \"%b\" \"$_popmsg\"; read _INPUT; echo \"\$_INPUT\" > $_poptmp"
+
+		# Retreive the user input, remove tmp, and echo the value back to the caller
+		_input=$(cat $_poptmp)
+		rm $_poptmp > /dev/null 2>&1
+		echo "$_input"
+	fi
+}
+
+#############################################################
+### LEGACY HOLDOVERS FOR FUTURE WORK IN SETTING UP NEW VMS
+
+rootstrap_bsdvm() {
+	# Prepares a new rootVM with qubsd specific files and init
+	local _fn="rootstrap_bsdvm" _fn_orig="$_FN" _FN="$_FN -> $_fn"
+	while getopts qV _opts ; do case $_opts in
+		q) local _q='-q' ;;
+		V) local _V="-V" ;;
+	esac ; done ; shift $(( OPTIND - 1))
+
+	# Positional and local variables
+	local _VM="$1" volsize="$2" vm_zroot zvol distdir bsdvm tmp_zpool alt_mnt
+
+	# Interim variables
+	local vm_zroot="zroot/qubsd/$_VM"
+	local zvol="/dev/zvol/zroot/qubsd/$_VM"
+	local distdir="$QSHARE/freebsd-dist"
+	local release=$(freebsd-version -u | cut -d- -f1)
+	local arch=$(uname -m)
+	local bsdvm="$QSHARE/templates/0bsdvm/rootstrap"
+	local tmp_zpool="zrootvm"
+	local alt_mnt="/mnt/$tmp_zpool"
+	local timeout=5
+
+   # Variables checks
+	[ -z "$_VM" ] && get_msg $_q -m _e0 "VM name" && eval $_R1
+
+	[ -z "$volsize" ] && get_msg $_q -m _e0 "zvol volume size" && eval $_R1
+   ! echo "$volsize" | grep -Eqs "^[[:digit:]]+(T|t|G|g|M|m|K|k)\$" \
+			&& get_msg $_q -m _e1 -- "$volsize" "zvol size" && eval $_R1
+
+	# Check network connection, inform if missing, give option to procede or exit
+	if ping -ot $timeout freebsd.org > /dev/null 2>&1 ; then
+		network=true
+	else
+		get_msg -Vm _w6 && ! get_user_response && get_msg2 -E
+	fi
+
+	# Download the dist files if necessary.
+	mkdir -p $distdir
+	export DISTRIBUTIONS="GITBRANCH base.txz kernel.txz"
+	export BSDINSTALL_DISTSITE="https://download.freebsd.org/ftp/releases/$arch/${release}-RELEASE/"
+	export BSDINSTALL_DISTDIR=$distdir
+	export BSDINSTALL_CHROOT=$alt_mnt
+	[ "$(grep -o "[[:digit:]].*" $distdir/GITBRANCH)" = "$release" ] || bsdinstall distfetch
+
+	# Create the zvol and partitions
+	zfs create -V $volsize -o volmode=geom $vm_zroot
+	gpart create -s gpt "$zvol"
+	gpart add -t efi -s 200M -l efiboot "$zvol"
+	gpart add -t freebsd-zfs -l rootfs "$zvol"
+	newfs_msdos -L EFIBOOT "${zvol}p1"
+
+	# zpool -t deconflicts host zroot with the vm's 'zroot'. No cachefile created (not really necessary for VM)
+	sysctl vfs.zfs.vol.recursive=1    # zpool create WILL NOT WORK without this
+	zpool create -f -o altroot="$alt_mnt" -O mountpoint=/zroot -O atime=off -t ${tmp_zpool} zroot ${zvol}p2
+	sysctl vfs.zfs.vol.recursive=0    # recursive is deadlock prone. Set it back to default
+	zfs create -o atime=off -o mountpoint=none ${tmp_zpool}/ROOT
+	zfs create -o atime=off -o mountpoint=/ ${tmp_zpool}/ROOT/default
+	zpool set bootfs=$tmp_zpool/ROOT/default $tmp_zpool
+
+	# Extract the distribution to the VM root
+	export DISTRIBUTIONS="base.txz kernel.txz"   # Have to remove GITBRANCH or the extraction will fail
+	bsdinstall distextract
+
+	# Create the boot files
+	mkdir -p $alt_mnt/boot/efi
+	mount -t msdosfs ${zvol}p1 $alt_mnt/boot/efi
+	mkdir -p $alt_mnt/boot/efi/EFI/BOOT
+	cp $alt_mnt/boot/loader.efi $alt_mnt/boot/efi/EFI/BOOT/BOOTX64.EFI
+	umount "$alt_mnt/boot/efi"
+
+	# Files and directories to prepare for a running system
+	mkdir -p $alt_mnt/home
+	mkdir -p $alt_mnt/usr/local/bin
+	mkdir -p $alt_mnt/usr/local/etc/rc.d
+	mkdir -p $alt_mnt/xfer && chmod -R 777 $alt_mnt/xfer    # For virtio-9p file sharing between host/VM
+	cp -a $bsdvm/fstab       $alt_mnt/etc/fstab
+	cp -a $bsdvm/loader.conf $alt_mnt/boot/loader.conf
+	cp -a $bsdvm/qubsd-dhcp  $alt_mnt/usr/local/bin/qubsd-dhcp
+	cp -a $bsdvm/qubsd-dhcpd $alt_mnt/usr/local/etc/rc.d/qubsd-dhcpd
+	cp -a $bsdvm/qubsd-init  $alt_mnt/usr/local/etc/rc.d
+	cp -a $bsdvm/rc.conf     $alt_mnt/etc/rc.conf
+	cp -a $bsdvm/sysctl.conf $alt_mnt/etc/sysctl.conf
+	cp -a /etc/localtime     $alt_mnt/etc/localtime
+	sysrc -f $bsdvm/rc.conf hostname="$_VM"
+
+	if [ "$network" ] ; then
+		# Update the container
+		freebsd-update --not-running-from-cron -b $alt_mnt/ -d /var/db/freebsd-update fetch install
+
+		# pkg and installs are more complete/correct with chroot, but requires devfs, resolv, and ldconfig
+		mount -t devfs devfs $alt_mnt/dev
+		cp /etc/resolv.conf $alt_mnt/etc
+		chroot $alt_mnt /etc/rc.d/ldconfig forcerestart
+		pkg -c $alt_mnt bootstrap -yf
+		pkg -c $alt_mnt install -y vim tmux automount fusefs-exfat fusefs-ext2 fusefs-ifuse fusefs-jmtpfs
+		umount $alt_mnt/dev
+	fi
+
+	# Unmount, export, and set the volmode correctly
+	umount $alt_mnt/zroot
+	umount $alt_mnt
+	rm -r $alt_mnt
+	zpool export $tmp_zpool
+	zfs set volmode=dev $vm_zroot
+
+	[ "$network" ] && get_msg -m _m11 "$_VM" || get_msg -m _m12 "$_VM"
+}
+
+configure_bsdvm_zusr() {
+	# Rough function for VM reconfiguration. Will eventually be made more robust for installer and qb-create
+	# Creates the zusr zvol, and configures it
+	local _fn="configure_vm_zusr" _fn_orig="$_FN" _FN="$_FN -> $_fn"
+	while getopts d:qV _opts ; do case $_opts in
+		d) local _dircopy="$OPTARG" ;;
+		q) local _q='-q' ;;
+		V) local _V="-V" ;;
+	esac ; done ; shift $(( OPTIND - 1))
+
+	# Positional and local variables and checks
+	local _VM="$1" volsize="$2" vm_zusr zvol tmp_zpool alt_mnt
+	[ -z "$_VM" ] && get_msg $_q -m _e0 "VM name" && eval $_R1
+
+	[ -z "$volsize" ] && get_msg $_q -m _e0 "zvol volume size" && eval $_R1
+   ! echo "$volsize" | grep -Eqs "^[[:digit:]]+(T|t|G|g|M|m|K|k)\$" \
+			&& get_msg $_q -m _e1 -- "$volsize" "zvol size" && eval $_R1
+
+	# Interim variables
+	local vm_zusr="zusr/$_VM/persist"
+	local zvol="/dev/zvol/$vm_zusr"
+	local mnt="/mnt/$_VM"
+
+	# Create the zvol, filesystem, and mount it
+	zfs create -o atime=off $U_ZFS/$_VM
+	zfs create -V $volsize -o volmode=geom $vm_zusr
+	newfs -L zusr $zvol	  # Creates a label used in qubsd-init to identify the primary persistence drive
+	mkdir -p $mnt
+	mount $zvol $mnt
+
+	# Files and directories to prepare for a running system
+	if [ "$_dircopy" ] ; then            # Preference user specified directory
+		cp -a $_dircopy/ $mnt
+	elif [ -e "$QSHARE/templates/$_VM" ] ; then   # Fallback - If VM name matches a template, use it
+		cp -a $QSHARE/templates/$_VM/ $mnt
+	fi
+
+	umount $mnt
+	rm -r $mnt
+	zfs set volmode=dev $vm_zusr
+}
