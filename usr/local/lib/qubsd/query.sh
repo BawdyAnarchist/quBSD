@@ -107,6 +107,14 @@ query_user_continue() {
 ####################################################################################################
 #####################################  CELL AND PARAM CONFIG  ######################################
 
+# All cells in the qconf. Newline delimited
+query_qconf_cells_and_paths() {
+    local _fn="query_qconf_filepaths"
+    [ "$CELLS" ] && [ "$CELLS_QPATHS" ] && return 0  # No need to re-query
+    CELLS="$(ls -1 $D_CELLS | grep -v "^host\$")"
+    CELLS_QPATHS="$(ls -1 $D_CELLS | sed "s|^|$D_CELLS/|; s| | $D_CELLS/|g")"
+}
+
 # Returns the value associated with a particular input key ($1 passed to the function)
 query_file_keyval() {
     local _fn="query_file_keyval" _param _file _val
@@ -115,24 +123,6 @@ query_file_keyval() {
     _val=$(sed -En "s/^[ \t]*$_param=\"(.*)\"[ \t]*/\1/p" $_file)
     [ "$_val" ] && echo $_val && return 0
     return 1
-}
-
-# Returns the value of a cell parameter, including the resolution of values in defaults files
-query_cell_param() {
-    local _fn="query_cell_param" _cell _param _val _type _def_type
-    assert_args_set 2 "$1" "$2" && _cell="$1" _param="$2" || eval $(THROW $?)
-
-    # Happy path -> parameter found immediately in the cell conf
-    query_file_keyval $_param $D_CELLS/$_cell && return 0
-
-    # Backup path -> check the defaults. type defaults prioritized over base defaults
-    _type=$(query_cell_type $_cell) || eval $(THROW $?)
-    eval _def_type=\${DEF_${_type}}
-    query_file_keyval $_param $_def_type && return 0
-    query_file_keyval $_param $DEF_BASE && return 0
-
-    # Failed to find a value for the parameter
-    eval $(THROW 131 ${_fn} "$_param" "$_cell")
 }
 
 # Return [JAIL|VM] based on $1 CLASS. Bootstraps parameter sourcing
@@ -153,6 +143,24 @@ query_cell_type() {
     return 0
 }
 
+# Returns the value of a cell parameter, including the resolution of values in defaults files
+query_cell_param() {
+    local _fn="query_cell_param" _cell _param _val _type _def_type
+    assert_args_set 2 "$1" "$2" && _cell="$1" _param="$2" || eval $(THROW $?)
+
+    # Happy path -> parameter found immediately in the cell conf
+    query_file_keyval $_param $D_CELLS/$_cell && return 0
+
+    # Backup path -> check the defaults. type defaults prioritized over base defaults
+    _type=$(query_cell_type $_cell) || eval $(THROW $?)
+    eval _def_type=\${DEF_${_type}}
+    query_file_keyval $_param $_def_type && return 0
+    query_file_keyval $_param $DEF_BASE && return 0
+
+    # Failed to find a value for the parameter
+    eval $(THROW 131 ${_fn} "$_param" "$_cell")
+}
+
 # Require $1 (PARAM), returns: base|jail|vm. Base takes precedence, followed by type (jail vs VM)
 query_param_type() {
     local _fn="query_param_type"
@@ -161,72 +169,6 @@ query_param_type() {
     echo_grep -qd , "$PARAMS_JAIL" "$1" && echo "jail" && return 0
     echo_grep -qd , "$PARAMS_VM"   "$1" && echo "vm"   && return 0
     return 132
-}
-
-# All clients that a gateway serves
-query_gw_clients() {
-    local _fn="query_gw_clients" _val
-    assert_args_set 1 "$1" || eval $(THROW $?)
-    _val=$(query_cells_by_param GATEWAY "$1")
-    [ "$_val" ] && echo $_val && return 0 || return 133  # Not quoted -> returns single-line list
-}
-
-# Return the filenames of all the qubsd configs of a particular gateway
-query_gw_client_configs() {
-    local _fn="query_gw_client_configs" _val
-    assert_args_set 1 "$1" || eval $(THROW $?)
-    _val=$(query_cells_by_param GATEWAY "$1" | sed "s|^|$D_CELLS/|; s| | $D_CELLS/|g")
-    [ "$_val" ] && echo $_val && return 0 || return 133  # Not quoted -> returns single-line list
-}
-
-# Return the names of cells who are cloned from a rootenv (whether currently running or not)
-query_root_children() {
-    local _fn="query_root_children" _root _val
-    assert_args_set 1 "$1" && _root="$1" || eval $(THROW $?)
-
-    # A rootenv lists itself as ROOTENV, but isnt its own child
-    _val=$(query_cells_by_param ROOTENV "$_root" | tr ' ' '\n' | grep -Fxv "$_root")
-    [ "$_val" ] && echo $_val && return 0 || return 134  # Not quoted -> returns single-line list
-}
-
-# Return the names of cells who's persistent dataset is cloned from a template
-query_template_children() {
-    local _fn="query_template_children" _template _disps _val
-    assert_args_set 1 "$1" && _template="$1" || eval $(THROW $?)
-
-    # Only disp cells reclone persist from TEMPLATE. For every other CLASS, the param is inert
-    query_qconf_cells_and_paths
-    _disps=$(grep -El "^CLASS=\"disp" $CELLS_QPATHS | sed -E "s|^$D_CELLS/||")
-    [ "$_disps" ] || return 135
-
-    _val=$(query_cells_by_param TEMPLATE "$_template" | tr ' ' '\n' | grep -Fx "$_disps")
-    [ "$_val" ] && echo $_val && return 0 || return 135  # Not quoted -> returns single-line list
-}
-
-# Provide either the explicit cell shell from /overlay, or use the 0env default
-query_cell_shell() {
-    local _fn="query_cell_shell" _cell _user _val
-    assert_args_set 2 "$1" "$2" && _cell="$1" _user="$2" || eval $(THROW $?)
-
-    # First check $_user at the source
-    if [ "$_user" = "root" ] ; then
-        _val=$(pw -V $R_MNT/$_cell/etc usershow -n root | awk -F':' '{print $10}')
-    else
-        _val=$(awk -F':' '{print $10}' $P_MNT/$_cell/$PW_LOC)
-    fi
-
-    # Fallback to the 0env default, or if not found, use hardcoded
-    [ -z "$_val" ] && _val=$(awk -F':' '{print $10}' $P_MNT/0env/$PW_LOC)
-    [ -z "$_val" ] && _val="/bin/csh"
-    echo "$_val" && return 0
-}
-
-# All cells in the qconf. Newline delimited
-query_qconf_cells_and_paths() {
-    local _fn="query_qconf_filepaths"
-    [ "$CELLS" ] && [ "$CELLS_QPATHS" ] && return 0  # No need to re-query
-    CELLS="$(ls -1 $D_CELLS | grep -v "^host\$")"
-    CELLS_QPATHS="$(ls -1 $D_CELLS | sed "s|^|$D_CELLS/|; s| | $D_CELLS/|g")"
 }
 
 # List the $1 (PARAM) value for all cells in $D_CELLS, with individual default-value resolution
@@ -277,6 +219,64 @@ query_cells_by_param() {
     _vals=$(query_param_values $_param) || eval $(THROW $?)
     _val=$(echo "$_vals" | awk -v val="$_match" '$3 == val {print $1}')
     [ "$_val" ] && echo $_val && return 0 || return 136  # Not quoted -> returns single-line list
+}
+
+# All clients that a gateway serves
+query_gw_clients() {
+    local _fn="query_gw_clients" _val
+    assert_args_set 1 "$1" || eval $(THROW $?)
+    _val=$(query_cells_by_param GATEWAY "$1")
+    [ "$_val" ] && echo $_val && return 0 || return 133  # Not quoted -> returns single-line list
+}
+
+# Return the filenames of all the qubsd configs of a particular gateway
+query_gw_client_configs() {
+    local _fn="query_gw_client_configs" _val
+    assert_args_set 1 "$1" || eval $(THROW $?)
+    _val=$(query_cells_by_param GATEWAY "$1" | sed "s|^|$D_CELLS/|; s| | $D_CELLS/|g")
+    [ "$_val" ] && echo $_val && return 0 || return 133  # Not quoted -> returns single-line list
+}
+
+# Return the names of cells who are cloned from a rootenv (whether currently running or not)
+query_rootenv_children() {
+    local _fn="query_root_children" _root _val
+    assert_args_set 1 "$1" && _root="$1" || eval $(THROW $?)
+
+    # A rootenv lists itself as ROOTENV, but isnt its own child
+    _val=$(query_cells_by_param ROOTENV "$_root" | tr ' ' '\n' | grep -Fxv "$_root")
+    [ "$_val" ] && echo $_val && return 0 || return 134  # Not quoted -> returns single-line list
+}
+
+# Return the names of cells who's persistent dataset is cloned from a template
+query_template_children() {
+    local _fn="query_template_children" _template _disps _val
+    assert_args_set 1 "$1" && _template="$1" || eval $(THROW $?)
+
+    # Only disp cells reclone persist from TEMPLATE. For every other CLASS, the param is inert
+    query_qconf_cells_and_paths
+    _disps=$(grep -El "^CLASS=\"disp" $CELLS_QPATHS | sed -E "s|^$D_CELLS/||")
+    [ "$_disps" ] || return 135
+
+    _val=$(query_cells_by_param TEMPLATE "$_template" | tr ' ' '\n' | grep -Fx "$_disps")
+    [ "$_val" ] && echo $_val && return 0 || return 135  # Not quoted -> returns single-line list
+}
+
+# Provide either the explicit cell shell from /overlay, or use the 0env default
+query_cell_shell() {
+    local _fn="query_cell_shell" _cell _user _val
+    assert_args_set 2 "$1" "$2" && _cell="$1" _user="$2" || eval $(THROW $?)
+
+    # First check $_user at the source
+    if [ "$_user" = "root" ] ; then
+        _val=$(pw -V $R_MNT/$_cell/etc usershow -n root | awk -F':' '{print $10}')
+    else
+        _val=$(awk -F':' '{print $10}' $P_MNT/$_cell/$PW_LOC)
+    fi
+
+    # Fallback to the 0env default, or if not found, use hardcoded
+    [ -z "$_val" ] && _val=$(awk -F':' '{print $10}' $P_MNT/0env/$PW_LOC)
+    [ -z "$_val" ] && _val="/bin/csh"
+    echo "$_val" && return 0
 }
 
 
