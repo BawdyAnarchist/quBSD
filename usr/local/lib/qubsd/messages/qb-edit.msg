@@ -74,7 +74,6 @@ The change was completed, but be advised of the following warnings:
 /END/
 
 :usage:
-
 qb edit: Edit the parameters of a cell, or defaults files
 
 Usage:
