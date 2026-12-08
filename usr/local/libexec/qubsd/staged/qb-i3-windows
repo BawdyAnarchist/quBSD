@@ -1,0 +1,62 @@
+#!/bin/sh
+
+. $QCOMMON
+
+parse_args() {
+    local _fn="parse_args" _opt OPTIND OPTARG
+
+    while getopts ch _opt ; do case $_opt in
+        c) ACTION=close ; exit 0 ;;
+        h) eval $(WARN usage) ; cat $ERR ; exit 0 ;;
+        *) exit 1 ;;
+    esac  ;  done  ;  shift $(( OPTIND - 1 ))
+
+    CELL="$1"
+}
+
+# Two passes are programmed. First attempts graceful TERM signal.
+# Second sends KILL, if the process didn't stop.
+compose_close_windows_commands() {
+    local _fn="compose_close_windows_commands" _windows _win
+
+    # Get a list of all open windows
+    _windows=$(xprop -root _NET_CLIENT_LIST | sed -nE "s/.*window id # //p" | sed "s/,//g")
+
+    # Cycle through windows and kill them
+    for _win in $_windows; do
+        _pid=$(xprop -id $_win _NET_WM_PID | grep -Eo "[[:alnum:]]+\$")
+        append _CMDS "kill -15 $_pid"
+    done
+}
+
+compose_list_windows_commands() {
+    local _fn="compose_list_windows_commands" _list
+
+    # get_tree from i3wm, and parse the important bits.
+    # Not the cleanest implementation, but paring JSON without a parser is cumbersome.
+    _list=$(i3-msg -t get_tree \
+        | grep -Eo '(\"num\":[[:digit:]]+|\"machine\":\"[^\"]+|\"class\":\"[^\"]+)' \
+        | grep -v i3bar | sed 's/"num":/WORKSPACE: /g' | column -t | sed 's/"class":"/     /g' \
+        | sed 's/"machine":"/\tJail: /g' | sed 's/Jail: quBSD/Host/g' | sed "/WORKSPACE/ i\\
+
+#")
+    _list=$(echo "$_list" | sed 'N;s/\n/ /' | sed 's/WORKSPACE:[[:blank:]]*/WORKSPACE: /g')
+    [ "$CELL" ] && _list=$(echo "$_list"  | grep -B1 $CELL)
+
+#    append _CMDS "echo $_list"
+}
+
+main() {
+    local _fn="main"
+
+    case $ACTION in
+        close) compose_close_windows_commands ;;
+        *) compose_list_windows_commands ;;
+    esac
+
+#    execute_commands "$_CMDS" || eval $(THROW $?)
+}
+
+main "$@" || FATAL
+exit 0
+

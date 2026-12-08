@@ -1,0 +1,224 @@
+#!/bin/sh
+
+# Starting jails in parallel comes with race-condition problems.
+	# Overlapping starts of a shared gateway can lock the system
+	# auto IP assignments will likely overlap unless managed ahead of time
+	# Epair race conditions and mishandling between gateway/client
+# This script deconflicts these, starting jails in serial when necessary, parallel if possible
+
+. $QCOMMON
+
+get_options() {
+	while getopts aAeE:hf:t: opts ; do case $opts in
+		a) _SOURCE="auto" ;;
+		A) [ "$_SOURCE" ]  && get_msg2 -Epum _e1 || _SOURCE="all" ;;
+		e) _EXCLUDE="true" ;;
+		E) [ "$_EXCLUDE" ] && get_msg2 -Epum _e2 || _EXFILE="$OPTARG" ;;
+		f) [ "$_SOURCE" ]  && get_msg2 -Epum _e1 || _SOURCE="$OPTARG" ;;
+		h) get_msg2 -eu ;;
+		t) _TIMEOUT="$OPTARG" ;;
+		*) exit 1 ;;
+	esac  ;  done  ;  shift $(( OPTIND - 1 ))
+
+	# This makes it so that _POSPARAMS has one parameter per line
+	_POSPARAMS=$(printf '%s\n' "$@" | uniq)
+
+	# Trap function important for keeping the lock, timeout, and coordination files clean
+	trap "cleanup_trapped ; rm_errfiles" INT HUP TERM QUIT EXIT
+
+	# Temp files for locking, timeouts, and IP resolution
+	_TMP_LOCK="${QRUN}/.qb-startstop_lock"
+	_TMP_TIME="${QRUN}/.qb-startstop_timeout"
+	_TMP_IP="${QRUN}/.qb-start_temp_ip"
+	_TMP_SNAPS="${QRUN}/.tmpsnaps"
+}
+
+checks() {
+	# Check validity of TIMEOUT
+	[ "$_TIMEOUT" ] && ! chk_integer2 -g 5 -l 600 -q -- "$_TIMEOUT" \
+																		&& get_msg2 -Epm _e5
+	# Ping check if qb-start may continue, get placed in queue, or exit if timeout happens
+	monitor_startstop -p || get_msg2 -Epm _e0
+}
+
+echo_grep() {
+	# Too many echo | greps looks dirty. Put into a function
+	echo "$1" | grep -Eqs "(^|[[:blank:]]+)${2}([[:blank:]]+|\$)" && return 0 || return 1
+}
+
+climb_hierarchy() {
+	# Trickiest part is calulating the number of hierarchy levels that need to start. The full
+	# hierarchy path is resolved recursively, and as it unwinds at the end, _starts are tallied
+
+	# Prevent infinite loop. Unlikely to be 10 gateways; more likely circular reference
+	[ "$_depth" -gt 10 ] && get_msg2 -Epm _e3
+	_depth=$(( _depth + 1 ))
+
+	# JAIL gateway path was already handled. Skip further checks.
+	local _JAIL="$1"
+	echo_grep "$_CLIMBED" "$_JAIL" && return 0
+
+	# JAIL has not been handled yet. Add count to starts; add to FULLIST, and CLIMBED
+	_CLIMBED=$(printf "%b" "${_JAIL}\n${_CLIMBED}")
+	_FULLIST=$(printf "%b" "${_FULLIST}\n${_JAIL}")
+
+	# Disposition JAIL based on _gateway, and also identify its control jail for ordered start
+	local _gateway=$(get_jail_parameter -deqsz GATEWAY "$_JAIL")
+#	local _control=$(get_jail_parameter -deqsz CONTROL $_JAIL)
+#	_CJAILS="$(printf "%b" "${_control}\n${_CJAILS}")"
+
+	if [ "$_gateway" = "none" ] || [ -z "$_gateway" ] ; then
+		# JAIL is an endpoint. Either has no network, or is top of hierarchy.
+		_HIERTOP=$(printf "%b" "${_JAIL}\n${_HIERTOP}")
+	else
+		# If _gw was already climbed, then we'll exit here, but need to add its _starts to _JAIL
+		if _gw_st=$(echo "$_CLIMBED" | grep -E "^$_gateway " | grep -Eo ' [[:digit:]]+$') ; then
+			_starts=$_gw_st
+			_CLIMBED=$(echo "$_CLIMBED" | sed -E "s/^($_JAIL ).*/\1${_starts}/")
+		else
+			# Continue recursively until hiearchy top is reached
+			climb_hierarchy "$_gateway"
+	fi fi
+
+	# As the recursive loop unwinds now, count up how many of the hierarchy levels must start
+	! chk_isrunning "$_JAIL" && _starts=$(( _starts + 1 ))
+	_CLIMBED=$(echo "$_CLIMBED" | sed -E "s/^(${_JAIL})\$/\1 ${_starts}/")
+}
+
+ips_and_xpra() {
+	# Only get IP addrs and Xpra sockets for off jails
+	if ! chk_isrunning "$_jail" ; then
+		# IP calculations for 0control SSH connections
+		printf "%b" "$_jail CJ_SSH $(discover_open_ipv4 -t CJ_SSH $_jail)\n" >> $_TMP_IP
+
+		# For networking, skip hierarchy tops.
+		! echo_grep "$_HIERTOP" "$_jail" \
+			&& printf "%b" "$_jail NET $(discover_open_ipv4 -t EXT_IF $_jail)\n" >> $_TMP_IP
+
+		# Check if operating on jail, and check if it has xpra installed 
+		! chk_isvm "$_jail" && [ -e "${M_QROOT}/${_rootenv}$QLEXEC/xpra" ] \
+			&& printf "%b" "$_jail XPRA $(discover_xpra_socket "$_jail")\n" >> $_TMP_IP
+	fi
+}
+
+begin_waterfall() {
+	_JAILS="$1"
+	for _JAIL in $_JAILS; do
+		# Only continue the waterfall if jail started successfully
+		start_jail -q "$_JAIL" 2>&1 || get_msg2 -Epm _e4
+
+		# Determine ENDPOINTS and SUBGATEWAYS (reset the values for each waterfall recursion)
+		_SUBGATEWAYS='' ; _ENDPOINTS=''
+		for _client in $(get_info -e _CLIENTS $_JAIL); do
+
+			# Check that _client is on the FULLIST (save time)
+			if echo_grep "$_FULLIST" "$_client" ; then
+				# If the _client has no further clients, it returns 1, and is an ENDPOINT
+				get_info _CLIENTS "$_client" \
+					&& _SUBGATEWAYS="$_SUBGATEWAYS $_client" \
+					|| _ENDPOINTS="$_ENDPOINTS $_client"
+			fi
+		done
+
+		# Start each endpoint
+		for _end in $_ENDPOINTS ; do
+			# Maintain a small stagger between parallel starts. Helps prevent conflicts
+			sleep .1
+			start_jail -q $_end 2>&1 &
+			_SJ_PIDS="$_SJ_PIDS $!"
+		done
+
+		# Subgateways need their own waterfall
+		for _subgateway in $_SUBGATEWAYS ; do
+			begin_waterfall "$_subgateway" &
+			_SW_PIDS="$_SW_PIDS $!"
+		done
+	done
+
+	# Wait for all of the start_jail sent to background to finish
+	ps -p "$_SJ_PIDS $_SW_PIDS" > /dev/null 2>&1 && wait $_SJ_PIDS $_SW_PIDS
+	return 0
+}
+
+cleanup_trapped() {
+	# Immediately kill the monitoring PID, to help prevent any races for cleanup
+	ps -p $_MONITOR_PID > /dev/null 2>&1 && kill -9 $_MONITOR_PID
+
+	if [ -e "$_TMP_LOCK" ] ; then
+		# Remove PID from the lock file. If it's empty remove the file
+		sed -i '' -E "/^$$\$/ d" $_TMP_LOCK
+		[ ! -s "$_TMP_LOCK" ] && rm $_TMP_LOCK
+	fi
+
+	# Other TMP files should all be removed immediately
+	rm $_TMP_IP $_TMP_TIME $_TMP_SNAPS > /dev/null 2>&1
+}
+
+main() {
+	# Returns $_JLIST, from options and positional arguments. Func shared with qb-start.
+	compile_jlist || exit 1
+
+	# Find gateway hierarchy top for each jail. Returns global vars: _CJAILS _HIERTOP _FULLIST
+	for _jlist in $_JLIST ; do
+		# Function is recursive, so _depth tracks # of recursions to prevent infinite loop
+		_depth=0 ; _starts=0
+		climb_hierarchy "$_jlist"
+	done
+
+	# Set and/or cleanup variables from the climb_hierarcy loop
+	_HIERTOP=$(echo "$_HIERTOP" | sort | uniq)
+	_FULLIST=$(echo "$_FULLIST" | sort | uniq)
+	_STARTS=$(echo "$_CLIMBED" | awk 'NR == 1 || $2 > max { max = $2 } END { print max }')
+
+	# Pull XPRA info once, instead of pulling it each time in the next for loop.
+	get_info _XPRA_SOCKETS
+	_socket=100
+
+	# Things that need to be checked/coordinated for each jail that must be started
+	for _jail in $_FULLIST ; do
+		# Coordinate ROOTENV and TEMPLATE snapshots to avoid races during reclone functions
+		_rootenv=$(get_jail_parameter -eq ROOTENV $_jail)
+		! echo_grep "$_ROOTENVS" "$_rootenv" && _ROOTENVS="$_ROOTENVS $_rootenv"
+
+		# IP and xpra sockets are mapped ahead of time to prevent overlaps with parallel starts
+		ips_and_xpra
+	done
+
+	# Record the coordinated snapshot for each ROOTENV to tmpsnaps
+	for _rootenv in $_ROOTENVS ; do
+		select_snapshot >> $_TMP_SNAPS
+	done
+
+	# Control jails must be started first
+	for _cjail in $(echo "$_CJAILS" | sort | uniq) ; do
+#		start_jail $_cjail
+	done
+
+	# Start the hierarchy tops, then their clients, until all of FULLIST is started
+	for _jail in $_HIERTOP ; do
+		# Each hierarchy top is independent of each other, and can be started in parallel.
+		begin_waterfall $_jail &
+		_WF_PIDS="$_WF_PIDS $!"
+	done
+
+	# STARTS keeps track of the number of hierchy levels. If 0, there was nothing to start
+	[ "$_STARTS" = 0 ] && get_msg2 -epm _m0
+
+	# User specified timeout, or use 5 seconds for every hierarchy level
+	monitor_startstop "${_TIMEOUT:=$(( _STARTS * 10))}" &
+	_MONITOR_PID="$!"
+
+	# Wait for starts to finish. If TIMEOUT, monitor_startstop will kill -15 this script
+	ps -p $_WF_PIDS > /dev/null 2>&1 && wait $_WF_PIDS
+	get_msg2 -m _m1
+
+	exit 0
+}
+
+get_global_variables
+
+get_options "$@"
+
+checks
+
+main

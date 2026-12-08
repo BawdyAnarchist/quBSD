@@ -12,7 +12,7 @@ get_options() {
 	while getopts c:eEGhi:p:r:t:v:yz:Z _opts ; do case $_opts in
 		c) CLASS="$OPTARG" ;;
 		e) get_msg2 -em _examples ;;
-		E) _ZCRYPT="-o encryption=on -o keyformat=passphrase -o pbkdf2iters=1000000"
+		E) _ZCRYPT1="-o encryption=on -o keyformat=passphrase -o pbkdf2iters=1000000"
 			_ZCRYPT2="$_ZCRYPT -o keylocation=file:///${QRUN}/qb-create_tempkey"
 			;;
 		G) GUIDED="true" ;;
@@ -71,7 +71,7 @@ checks_master() {
 	# to attempting to optimistically "fill in the blanks" for users that dont specify all params
 
 	# Check that proposed name is available and valid
-	chk_avail_jailname -- "$NEWJAIL" || exit 1
+	validate_cellname "$NEWJAIL" $R_ZFS/$NEWNAME $U_ZFS/$NEWNAME || exit 1
 
 	# TEMPLATE must have a not-null value for get_jail_parameter to function without an error
 	[ -z "$TEMPLATE" ] && TEMPLATE="none"
@@ -446,32 +446,6 @@ change_datasets() {
 			if [ "$_ZCRYPT1" ] ; then
 				# Create the new encrypted dataset, and mount it
 				zfs create $_ATIME $_ASNAP $_ZCRYPT1 ${U_ZFS}/${NEWJAIL}
-				zfs mount -l "${U_ZFS}/${NEWJAIL}"
-			else
-				# Create the empty dataset
-				zfs create $_ATIME $_ASNAP ${U_ZFS}/${NEWJAIL}
-			fi
-
-			# Create the directory mapping of the template
-			for _dir in $(find "${M_ZUSR}/${TEMPLATE}" -type d) ; do
-			   _newdir=$(echo $_dir | sed -e "s#/${TEMPLATE}#/${NEWJAIL}#g")
-				mkdir -p "$_newdir" > /dev/null 2>&1
-			done
-
-			# Handle control jail keys
-			CONTROL=$(sed -En "s/.* CONTROL[[:blank:]]+//p" $_TMP_PARAMS)
-			[ ! -d "${M_ZUSR}/${NEWJAIL}/home/${NEWJAIL}/.ssh" ] \
-				&& mkdir -p ${M_ZUSR}/${NEWJAIL}/home/${NEWJAIL}/.ssh
-			chmod 700 ${M_ZUSR}/${NEWJAIL}/home/${NEWJAIL}/.ssh
-			chown -R 1001:1001 ${M_ZUSR}/${NEWJAIL}/home/${NEWJAIL}/.ssh
-			cp -a ${M_ZUSR}/${CONTROL}/rw/root/.ssh/id_rsa.pub \
-					${M_ZUSR}/${NEWJAIL}/home/${NEWJAIL}/.ssh/authorized_keys
-		;;
-
-		empty) # Create the empty dataset/volume
-			# If VM, create a volume instead
-			chk_isvm -c "$CLASS" && _VOLmod="-V ${VOLSIZE} -o volmode=dev" && _ATIME=''
-			zfs create $_ATIME $_ASNAP $_VOLmod $_ZCRYPT1 ${U_ZFS}/${NEWJAIL}
 
 			# VMs with zfs volumes dont get any file-level modifications later in this function
 			[ "$_VOLmod" ] && return 0

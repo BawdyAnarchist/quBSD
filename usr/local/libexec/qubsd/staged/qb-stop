@@ -32,7 +32,7 @@ get_options() {
 
 checks() {
 	# Check validity of TIMEOUT
-	[ "$_TIMEOUT" ] && ! chk_integer -g 5 -l 600 -q -- "$_TIMEOUT" && get_msg2 -Epm _e5
+	[ "$_TIMEOUT" ] && ! chk_integer2 -g 5 -l 600 -q -- "$_TIMEOUT" && get_msg2 -Epm _e5
 
    # Ping check if qb-stop may continue, get placed in queue, or exit if timeout happens
 	monitor_startstop -p || get_msg2 -Epm _e0

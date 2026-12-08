@@ -1,0 +1,27 @@
+#!/bin/sh
+
+. $QCOMMON
+
+trap_init
+
+parse_args() {
+    local _fn="parse_args" _opts OPTARG OPTIND
+    while getopts h _opts ; do case $_opts in
+        h) WARN usage ; cat $ERR ; exit 0 ;;
+        *) exit 1 ;;
+    esac ; done ; shift $(( OPTIND - 1 ))
+
+    return 0
+}
+
+main() {
+    local _fn="main"
+
+    parse_args "$@" || eval $(THROW $?)
+    life_generate_rtctx disp3
+    BASENAME=exec.prepare
+    echo ${BASENAME%%[.-]*}
+}
+
+main "$@" || FATAL
+exit 0
