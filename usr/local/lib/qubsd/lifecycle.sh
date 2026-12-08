@@ -123,7 +123,7 @@ life_bhyve_prepare() {
             ctx_validate_params -l 3 -p 169,170 $_cell $_pfx \
                 || eval $(THROW $? _generic "Cell validation failed")
         else
-            ctx_bootstrap_runtime -l 3 -p 169,170 $_cell $_pfx || eval $(THROW $?)
+            ctx_bootstrap_cell -l 3 -p 169,170 -r $_cell $_pfx || eval $(THROW $?)
         fi
     fi
 

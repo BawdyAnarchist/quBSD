@@ -137,9 +137,7 @@ ctx_validate_params() {
     # Guarantee sanitary inputs
     [ "$_cell" ] && ! assert_cellname "$_cell" && eval $(THROW $?)
     assert_pfx "$_pfx" || eval $(THROW $?)
-    assert_int_comparison -g 0 -l 3 -- "$_level" || eval $(THROW $?)
-
-    [ "$_level" = "0" ] && return 0  # No validation. Helps `ctx_bootstrap_cell` be more versatile
+    assert_int_comparison -g 1 -l 3 -- "$_level" || eval $(THROW $?)
 
     # If no PARAMS were passed, use the appropriate TYPE set and supplemental context globals
     : ${_params:="$(ctx_get ${_pfx}PARAMS_TYPE),$CTX_VALIDATE"}
@@ -225,45 +223,43 @@ ctx_runtime_upsert() {
 }
 
 
-#####################################  BOOTSTRAP ENTRY POINTS  #####################################
+#####################################  BOOTSTRAP ENTRY POINT  ######################################
 
 # qb/exec scripts should use these entry points. The lib framework is designed for lazy-loading.
 # Return codes combined with PASS() allow for versatile load/validation turning by main callers.
 # If running multiple cells use: query_datasets_recursive_defaults to preload recursive $DATASETS.
 # Execution times:
-    # bootstrap_cell: ~19ms.  ~17ms with $DATASETS
-    # bootstrap_runtime: ~60-100ms.  ~50-75ms with $DATASETS (validation is long)
+    # Pure read (no validation/write):  ~19ms.     ~17ms with $DATASETS
+    # Full validation + write_runtime:  ~60-100ms. ~50-75ms with $DATASETS (validation is long)
 
-# Load a new cell context. The only THROWS here are absolutely non-negotiable, fatal for bootstrap
-# Sanitization doesn't need to occur here, it's just an aggregation of functions that do sanitize
+# [-l] validation level (default 0: none) ; [-p] error codes to PASS ;
+# [-P] PARAMS to validate (and write) ; [-r] write RT_CTX after validation
+# Single entry point for functions, where validation may be skipped, and runtime write is optional
 ctx_bootstrap_cell() {
-    local _fn="ctx_bootstrap_cell" _cell="$1" _pfx="$2"
+    local _fn="ctx_bootstrap_cell" _opt OPTIND OPTARG _cell _pfx
+    local _level=0 _levelopt= _passopt= _paramsopt= _rt=  # Must not inherit from validating parent
 
-    [ "$_pfx" ] && ctx_unset $_pfx    # Start from blank slate. (No pfx would THROW into $ERR)
-    ctx_load_params "$_cell" $_pfx || eval $(THROW $? $_fn "$_cell")
-    ctx_load_mountpoints "$_cell" $_pfx
-    return 0
-}
-
-# Load the cell context, validate the parameters based on options, and write the RT_CTX
-# Sanitization doesn't need to occur here, it's just an aggregation of functions that do sanitize
-# [-l] Validation level to perform ; [-p] error codes to PASS (not fail) ; [-P] PARAMS to validate
-ctx_bootstrap_runtime() {
-    local _fn="ctx_bootstrap_runtime" _opt OPTIND OPTARG _cell _pfx _levelopt _passopt _paramsopt
-
-    while getopts :l:p:P: _opt ; do case $_opt in
-        l)  _levelopt="-l $OPTARG" ;;
+    while getopts :l:p:P:r _opt ; do case $_opt in
+        l)  _levelopt="-l $OPTARG" ; _level=$OPTARG ;;
         p)  _passopt="-p $OPTARG" ;;
         P)  _paramsopt="-P $OPTARG" ;;
+        r)  _rt="true" ;;
         *)  eval $(THROW 8 _internal1) ;;
     esac ; done ; shift $(( OPTIND - 1 ))
-    _cell="$1" _pfx="$2"
 
-    # Validation and CTX can tolerate the missing datasets without throwing
-    ctx_bootstrap_cell $_cell $_pfx || eval $(THROW $? _generic "Cell < $_cell > bootstrap failed")
-    ctx_validate_params $_levelopt $_passopt $_paramsopt $_cell $_pfx \
-        || eval $(THROW $? _generic "Cell validation failed")
-    ctx_write_runtime $_paramsopt $_cell $_pfx \
-        || eval $(THROW $? _generic "Failed to write runtime context")
+    _cell="$1" _pfx="$2"
+    [ "$_pfx" ] && ctx_unset $_pfx    # Start from blank slate
+
+    # Load the relevant data into the global namespace
+    ctx_load_params "$_cell" $_pfx || eval $(THROW $? $_fn "$_cell")
+    ctx_load_mountpoints "$_cell" $_pfx
+
+    # Optional validation and write runtime
+    [ "$_level" != "0" ] && { ctx_validate_params $_levelopt $_passopt $_paramsopt $_cell $_pfx \
+        || eval $(THROW $? _generic "Cell validation failed") ;}
+
+    [ "$_rt" ] && { ctx_write_runtime $_paramsopt $_cell $_pfx \
+        || eval $(THROW $? _generic "Failed to write runtime context") ;}
+
     return 0
 }
