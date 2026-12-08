@@ -1,8 +1,8 @@
 #!/bin/sh
 
 # Hand the persist zvol back to the VM. dev volmode hides guest partitions/labels from host
-umount_vm_persist() {
-    local _fn="umount_vm_persist" _dset _dev _count=0
+op_umount_vm_persist() {
+    local _fn="op_umount_vm_persist" _dset _dev _count=0
     assert_args_set 1 "$1" && _dset="$1" || eval $(THROW $?)
     _dev=/dev/zvol/$_dset
 
@@ -23,8 +23,8 @@ umount_vm_persist() {
 
 # Mount the persist zvol of a VM on host: the resting state of any VM that's off. Mounting
 # requires geom volmode, and the provider only appears a moment after the property changes
-mount_vm_persist() {
-    local _fn="mount_vm_persist" _dset _mnt _dev _count=0
+op_mount_vm_persist() {
+    local _fn="op_mount_vm_persist" _dset _mnt _dev _count=0
     assert_args_set 2 "$1" "$2" && _dset="$1" _mnt="$2" || eval $(THROW $?)
     _dev=/dev/zvol/$_dset
 
@@ -54,8 +54,8 @@ mount_vm_persist() {
 
 # zvol device nodes appear asynchronously (after a clone, or a volmode change). bhyve fails
 # without them, and it cant tell us why. Verify at the last moment before launch
-wait_vm_disks() {
-    local _fn="wait_vm_disks" _dev _count=0
+op_wait_vm_disks() {
+    local _fn="op_wait_vm_disks" _dev _count=0
 
     for _dev in "$@" ; do
         until [ -c "$_dev" ] ; do

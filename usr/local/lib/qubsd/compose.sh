@@ -657,7 +657,7 @@ compose_bhyve_launch_cmds() {
 
     # Prerequisites of the launch itself
     append _CMDS "hush mkdir -p $D_XFER/$_cell"   # 9p directory must exist, or bhyve will fail
-    append _CMDS "wait_vm_disks $__bhy_devs"      # zvol device nodes appear asynchronously
+    append _CMDS "op_wait_vm_disks $__bhy_devs"      # zvol device nodes appear asynchronously
 
     # Assemble the full command. `tr` squeezes the gaps left by options that resolved to nothing
     _BHYVE="$__bhy_tmux /usr/sbin/bhyve $__bhy_cpu $__bhy_pin $__bhy_mem $_bhopts $__bhy_wire"
@@ -854,7 +854,7 @@ compose_bhyve_dataset_cmds() {
 
     # Host must let go of the zvol before bhyve can have it, and before a disp can destroy it
     if [ "$_now" ] && { [ "$_state" = "online" ] || [ "$_class" = "dispVM" ] ;} ; then
-        append _CMDS "umount_vm_persist $_persist"
+        append _CMDS "op_umount_vm_persist $_persist"
     fi
 
     # Only clone/reclone for non-rootVMs. Otherwise we'll destroy the rootVM
@@ -867,12 +867,12 @@ compose_bhyve_dataset_cmds() {
     if [ "$_class" = "dispVM" ] ; then
         compose_reclone_persist_vm_cmds $_cell $_pfx || eval $(THROW $?)
         if [ "$_has" ] ; then
-            append _CMDS "mount_vm_persist $_persist $(ctx_get ${_pfx}P_MNT)"
+            append _CMDS "op_mount_vm_persist $_persist $(ctx_get ${_pfx}P_MNT)"
             append _CMDS "op_rename_disp_user $_cell $_template $(ctx_get ${_pfx}P_MNT) $OV_VM"
-            [ "$_state" = "online" ] && append _CMDS "umount_vm_persist $_persist"
+            [ "$_state" = "online" ] && append _CMDS "op_umount_vm_persist $_persist"
         fi
     elif [ "$_has" ] && [ "$_state" = "offline" ] ; then
-        append _CMDS "mount_vm_persist $_persist $(ctx_get ${_pfx}P_MNT)"
+        append _CMDS "op_mount_vm_persist $_persist $(ctx_get ${_pfx}P_MNT)"
     fi
     return 0
 }
