@@ -118,10 +118,8 @@ life_bhyve_prepare() {
         # p_dsets are cloned from rootenv, disps from their template. They might not yet exist
         if is_dry_run ; then
             # DRY_RUN must never write. Bootstrap and validate in memory, leave RT_CTX alone
-            ctx_bootstrap_cell $_cell $_pfx \
+            ctx_bootstrap_cell -l 3 -p 169,170 $_cell $_pfx \
                 || eval $(THROW $? _generic "Cell < $_cell > bootstrap failed")
-            ctx_validate_params -l 3 -p 169,170 $_cell $_pfx \
-                || eval $(THROW $? _generic "Cell validation failed")
         else
             ctx_bootstrap_cell -l 3 -p 169,170 -r $_cell $_pfx || eval $(THROW $?)
         fi

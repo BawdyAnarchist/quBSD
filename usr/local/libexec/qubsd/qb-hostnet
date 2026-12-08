@@ -50,9 +50,8 @@ compose_commands() {
 
     case $ACTION in
         up)
-            # Make sure the GATEWAY is running
-            ctx_load_params host
-            ctx_validate_params -P GATEWAY -l 3
+            # Make sure the GATEWAY is running (bootstrap loads dset & mounts, but is harmless here)
+            ctx_bootstrap_cell -P GATEWAY -l 3 host
             is_cell_running "$GATEWAY" || life_start_cell "$GATEWAY" || eval $(THROW $? gateway)
 
             # Ports 21 22 53 80 123 443 (FTP SSH DNS HTTP NTP HTTPS)
