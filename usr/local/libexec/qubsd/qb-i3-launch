@@ -19,7 +19,7 @@ trap_func() {
 
 parse_config() {
 	# Check TIMEOUT, if it was specified
-	[ "$_TIMEOUT" ] && { chk_integer -g 5 -l 600 -q -- "$_TIMEOUT" \
+	[ "$_TIMEOUT" ] && { chk_integer2 -g 5 -l 600 -q -- "$_TIMEOUT" \
 									&& _TIMEOUT="-t $_TIMEOUT" || get_msg2 -Em _e2 ;}
 
 	# Assign default file if one wasn't optioned
@@ -42,7 +42,7 @@ WORKSPACE")
 qb_start_jails() {
 
 	# Create a popup so user can monitor jail starts, then remove it later
-	create_popup -h .9 -w .8 -c "$QLEXEC/qb-stat" &
+	op_create_popup -h .9 -w .8 -c "$QLEXEC/qb-stat" &
 	_pid_stat="$!"
 
 	# Remove host and NO_WINDOW lines, and save to tmp file
@@ -78,14 +78,14 @@ wait_for_window() {
 	_loop=1
 	while : ; do
 		# Wait a moment for window to launch
-		sleep .2
+		sleep .1
 
 		# Jailname of window is same as the command. Func converts `hostname` to 'host'
 		if [ "$(get_info -e _XJAIL)" = "$_LOC" ] ; then
 
 			# The i3launch $_cmd might be slightly different than xprop or ps, so check both.
-			ps $(get_info -e _XPID) | grep -Eiq "$_cmd" && sleep 1 && break
-			get_info -e _XNAME      | grep -Eiq "$_cmd" && sleep 1 && break
+			ps $(get_info -e _XPID) | grep -Eiq "$_cmd" && sleep .2 && break
+			get_info -e _XNAME      | grep -Eiq "$_cmd" && sleep .2 && break
 		fi
 
 		# If it gets stuck waiting longer than about 6 seconds, just move on

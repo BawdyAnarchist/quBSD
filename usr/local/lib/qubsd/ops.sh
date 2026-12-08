@@ -94,11 +94,11 @@ set_xauthority() {
 }
 
 
-create_popup() {
+op_create_popup() {
 	# Handles popus to send messages, receive inputs, and pass commands
 	# _h should be as a percentage of the primary screen height (between 0 and 1)
 	# _w is a multiplication factor for _h
-	local _fn="create_popup" _cmd _wh _input _popfile _h _w _fs _popmsg _i3mod
+	local _fn="op_create_popup" _cmd _wh _input _popfile _h _w _fs _popmsg _i3mod
 
 	while getopts c:f:h:im:qVw: opts ; do case $opts in
 			c) _cmd="$OPTARG" ;;

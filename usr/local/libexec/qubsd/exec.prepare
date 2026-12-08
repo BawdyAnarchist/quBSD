@@ -36,7 +36,7 @@ compose_prepare_cmds() {
         # Handles both mount and encryption password
         if [ ! "$_mounted" = "yes" ] ; then
             is_needpop \
-                && append _CMDS "create_popup -c \"zfs mount -l $P_DSET\"" \
+                && append _CMDS "op_create_popup -c \"zfs mount -l $P_DSET\"" \
                 || append _CMDS "zfs mount -l $P_DSET"
         fi
     fi

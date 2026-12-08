@@ -42,7 +42,7 @@ parse_jail_vars() {
 
 	# If [-p] popup was passed, create the popup and get the _CMD to be run
 	[ "$_POPUP" ] \
-		&& _CMD=$(create_popup -im "Enter command for $_JAIL\\\n${_USER}@${_JAIL}: # ")
+		&& _CMD=$(op_create_popup -im "Enter command for $_JAIL\\\n${_USER}@${_JAIL}: # ")
 
 	# Handle linux compat mods
 	if [ -n "$_COMPAT" ] ; then
