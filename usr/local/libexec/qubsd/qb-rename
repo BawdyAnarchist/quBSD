@@ -2,123 +2,127 @@
 
 . $QCOMMON
 
-get_options() {
-	while getopts fhn opts ; do case $opts in
+parse_args() {
+    local _fn="parse_args" _opt OPTIND OPTARG _return
+	while getopts fhn _opt ; do case $_opt in
 		f) FORCE="true" ;;
-		h) get_msg2 -eu ;;
+        h) eval $(WARN usage) ; cat $ERR ; exit 0 ;;
 		n) NOUPDATE="true" ;;
 		*) exit 1 ;;
    esac  ;  done  ;  shift $(( OPTIND - 1 ))
 
-	JAIL="$1"
+	CELL="$1"
 	NEWNAME="$2"
+
+    if ! ctx_bootstrap_cell -l 2 $CELL ; then
+        _return=$?
+        [ "$_return" -lt 50 ] && eval $(THROW $?)
+        eval $(THROW $? invalid "$CELL")
+    fi
+
+    validate_cellname_new $NEWNAME || eval $(THROW $?)
+
+    R_DSET_NEW=$R_ZFS/$NEWNAME
+    P_DSET_NEW=$P_ZFS/$NEWNAME
+    R_MNT_NEW=${R_MNT%/$CELL}/$NEWNAME
+    P_MNT_NEW=${P_MNT%/$CELL}/$NEWNAME
+    JCONF_OLD=$D_JCONF/cells/$CELL
+    JCONF_OLD=$D_JCONF/cells/$NEWNAME
 }
 
-checks_and_variables() {
-	# Check that JAIL was specified, and valid
-	! chk_valid_jail -q -- "$JAIL" && [ -z "$FORCE" ] && get_msg2 -Eum _e0
-
-	# Check that the new jailname is available and has no conflicts
-	chk_avail_jailname -- "$NEWNAME" || get_msg2 -Eu
-
-	# Variables change if it's a VM or not
-	get_jail_parameter -qs ROOTENV $JAIL
+retreive_data() {
+    local _fn="retreive_data" _cell
 
 	# Finds jails dependent on the jail to be renamed
-	get_info _CLIENTS $JAIL
-
-	ROOT_FOR=$(sed -En "/ROOTENV[[:blank:]]+${JAIL}\$/s/^([^[:blank:]]+).*/\1/p" $QCONF)
-	TEMPL_FOR=$(sed -En "/TEMPLATE[[:blank:]]+${JAIL}\$/s/^([^[:blank:]]).*/\1/p" $QCONF)
+    clients=$(query_gw_clients $CELL) || eval $(THROW $?)
+    root_for=$(query_rootenv_children $CELL) || eval $(THROW $?)
+    tmpl_for=$(query_template_children $CELL) || eval $(THROW $?)
 
 	# Figure out which jails should be restarted
-	for _jail in $JAIL $_CLIENTS $ROOT_FOR $TEMPL_FOR ; do
-		chk_isrunning "$_jail" && _RESTARTS="$_jail $_RESTARTS"
+	for _cell in $CELL $clients $root_for $tmpl_for ; do
+		is_cell_running "$_cell" && restarts="$_cell $restarts"
 	done
 
-	if ! chk_isblank "$ROOT_FOR $TEMPL_FOR $_CLIENTS" ; then
-		get_msg2 -m _m1
-		get_user_response || get_msg2 -em _m2
+	if [ "$root_for" ] || [ "$tmpl_for" ] || [ "$clients" ] ; then
+        eval $(WARN onjails  "$root_for $tmpl_for $clients")
+        cat $ERR && clear_err
+        query_user_continue || eval $(THROW exiting)
 	fi
-}
-
-rename_common() {
-	# Stop all jails before renaming. Rename should not happen if stops fails
-#	$QLEXEC/qb-stop "$JAIL $_RESTARTS" > /dev/null 2>&1 || get_msg2 -Em _e1
-
-	# Modify qconf. Roojails should update their own rootjail to self
-	sed -i '' -E "s/^${JAIL}[[:blank:]]/${NEWNAME}  /g" $QCONF
-	[ "$JAIL" = "$ROOTENV" ] && $QLEXEC/qb-edit -fq ${NEWNAME} ${ROOTENV} ${NEWNAME}
-
-	# Rename associated zfs datasets
-	chk_valid_zfs ${U_ZFS}/${JAIL} \
-			&& zfs rename -f ${U_ZFS}/${JAIL} ${U_ZFS}/${NEWNAME} \
-			&& ! chk_isvm -- $NEWNAME && zfs inherit mountpoint ${U_ZFS}/${NEWNAME}
-
-	chk_valid_zfs ${R_ZFS}/${JAIL} \
-			&& zfs rename -f ${R_ZFS}/${JAIL} ${R_ZFS}/${NEWNAME} \
-			&& ! chk_isvm -- $NEWNAME && zfs inherit mountpoint ${R_ZFS}/${NEWNAME}
-}
-
-rename_jail() {
-	# Create NEWJAIL JCONF Careful to only replace the opening stanza
-	sed -E "s/^[[:blank:]]*${JAIL}[[:blank:]]*\{/${NEWNAME} \{/" ${JCONF}/${JAIL} \
-		> ${JCONF}/${NEWNAME}
-	rm ${JCONF}/${JAIL}
-
-	# Flags down to modify directory names and fstab (if they exist)
-	chflags -fR noschg ${M_ZUSR}/${JAIL}
-
-	# Modify fstab (appjails/dispjails only)
-	[ -e "${M_ZUSR}/${NEWNAME}/rw/etc/fstab" ] \
-		&& sed -i '' -E "s/${JAIL}/${NEWNAME}/g" ${M_ZUSR}/${NEWNAME}/rw/etc/fstab
-
-	# Change home directory if present
-	[ -e ${M_ZUSR}/${NEWNAME}/home/${JAIL} ] \
-		&& mv ${M_ZUSR}/${NEWNAME}/home/${JAIL} ${M_ZUSR}/${NEWNAME}/home/${NEWNAME}
-
-	# Jails don't necessarily have custom pw; but modify if so
-	pw -V ${M_ZUSR}/${NEWNAME}/rw/etc/ usermod -n ${JAIL} -l ${NEWNAME} -d \
-															/home/${NEWNAME} > /dev/null 2>&1
 }
 
 update_dependencies() {
 
-	for _jail in $ROOT_FOR ; do
-		[ "$_jail" = "$JAIL" ] || $QLEXEC/qb-edit -fq $_jail $ROOTENV $NEWNAME
+	for _cell in $root_for ; do
+		[ "$_cell" = "$CELL" ] || $QLEXEC/qb-edit -fq $_cell $ROOTENV $NEWNAME
 	done
 
-	for _jail in $TEMPL_FOR ; do
-		$QLEXEC/qb-edit -fq $_jail TEMPLATE $NEWNAME
+	for _cell in $tmpl_for ; do
+		$QLEXEC/qb-edit -fq $_cell TEMPLATE $NEWNAME
 	done
 
-	for _jail in $_CLIENTS ; do
-		$QLEXEC/qb-edit -fq $_jail GATEWAY $NEWNAME
+	for _cell in $clients ; do
+		$QLEXEC/qb-edit -fq $_cell GATEWAY $NEWNAME
 	done
 }
 
+compose_commands() {
+    local _fn="compose_commands"
+
+    for _cell in $CELL $restarts ; do
+        compose_stop_cell_cmds $_cell
+    done
+
+    append _CMDS "sleep 1"  # Wait a moment for life_bhyve_release reclone operations to complete
+
+    # Modify qconf and jconf. Rootenvs use self for their own ROOTENV entry
+    append _CMDS "mv $D_QCONF/$CELL $D_QCONF/$NEWNAME"
+    append _CMDS "quiet $QLEXEC/qb-edit -c $CELL -p ROOTENV $NEWNAME"
+    [ -e "$JCONF_OLD" ] && append _CMDS "mv $JCONF_OLD $JCONF_NEW"
+
+    # Modify datasets
+    is_zfs_exist $R_DSET && append _CMDS "zfs rename -f $R_DSET $R_DSET_NEW" \
+        && [ "$TYPE" = "VM" ] && append _CMDS "zfs inherit mountpoint $R_DSET_NEW"
+    is_zfs_exist $P_DSET && append _CMDS "zfs rename -f $P_DSET $P_DSET_NEW" \
+        && [ "$TYPE" = "VM" ] && append _CMDS "zfs inherit mountpoint $P_DSET_NEW"
+
+	# Flags down to modify directory names and fstab (if they exist)
+	[ -e "$P_MNT_NEW" ] && append _CMDS "chflags -fR noschg $P_MNT_NEW"
+
+	# Update the home directory if present
+	[ -e "$P_MNT_NEW/home/$CELL" ] && append _CMDS "mv $P_MNT_NEW/home/${CELL} $P_MNT_NEW/$NEWNAME"
+
+
+	[ -e "$P_MNT_NEW/rw/etc/groups.local" ] && append _CMDS "mv $P_MNT_NEW/home/${CELL} $P_MNT_NEW/$NEWNAME"
+
+}
+
 main() {
+    local _fn="main"
+
+    parse_args "$@" || eval $(THROW $?)
+
 	# A number of variables are needed. Integrate this into checks
-	checks_and_variables
+    retreive_data || eval $(THROW $?)
+
+    compose_commands
 
 	# Rename things that VMs and jails share in common
 	rename_common
 
 	# Rename things specific to jails
-	! chk_isvm -- "$JAIL" && rename_jail
+	! chk_isvm -- "$CELL" && rename_cell
 
-	# Update _CLIENTS , ROOTENV , and TEMPLATE dependencies
+	# Update clients , ROOTENV , and TEMPLATE dependencies
 	[ -z "$NOUPDATE" ] && update_dependencies
 
 	# Inform rename is complete
-	get_msg2 _m3
+    eval $(WARN complete)
 
 	# Restart all jails that were stopped. Have to change the RESTART list with NEWNAME
 	[ -n "$_RESTARTS" ] && get_msg2 _m4 && $QLEXEC/qb-start \
-		"$(echo $_RESTARTS | sed "s/${JAIL}[[:blank:]]*\$/${NEWNAME}/")"
+		"$(echo $_RESTARTS | sed "s/${CELL}[[:blank:]]*\$/${NEWNAME}/")"
 }
 
-get_global_variables
 
-get_options "$@"
-
-main
+main "$@" || FATAL
+exit 0

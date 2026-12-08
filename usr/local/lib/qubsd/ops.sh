@@ -1,5 +1,10 @@
 #!/bin/sh
 
+# These are operations which don't fit cleanly into composition, or any other steps. Often they're
+# gating kinds of events that live in a detached/daemoned supervision loop. Hypothetically some
+# could theoretically live compositionally, but their complexity in _CMDS is prohibitive.
+
+
 # Hand the persist zvol back to the VM. dev volmode hides guest partitions/labels from host
 op_umount_vm_persist() {
     local _fn="op_umount_vm_persist" _dset _dev _count=0
@@ -83,21 +88,10 @@ op_rename_disp_user() {
     return 0
 }
 
-set_xauthority() {
-	_jail="$1"
-	_file="${M_ZUSR}/${_jail}/home/${_jail}/.Xauthority"
-	_xauth=$(xauth list | grep -Eo ":0.*")
-	[ -e "$_file" ] && rm $_file
-	touch $_file && chown 1001:1001 $_file
-	eval "jexec -l -U $_jail $_jail /usr/local/bin/xauth add $_xauth"
-	chmod 400 $_file
-}
-
-
+# Handles popus to send messages, receive inputs, and pass commands
+# _h should be as a percentage of the primary screen height (between 0 and 1)
+# _w is a multiplication factor for _h
 op_create_popup() {
-	# Handles popus to send messages, receive inputs, and pass commands
-	# _h should be as a percentage of the primary screen height (between 0 and 1)
-	# _w is a multiplication factor for _h
 	local _fn="op_create_popup" _cmd _wh _input _popfile _h _w _fs _popmsg _i3mod
 
 	while getopts c:f:h:im:qVw: opts ; do case $opts in
@@ -146,8 +140,9 @@ op_create_popup() {
 	fi
 }
 
+
 #############################################################
-### LEGACY HOLDOVERS FOR FUTURE WORK IN SETTING UP NEW VMS
+### HOLDOVERS FOR FUTURE WORK IN SETTING UP NEW VMS
 
 rootstrap_bsdvm() {
 	# Prepares a new rootVM with qubsd specific files and init
