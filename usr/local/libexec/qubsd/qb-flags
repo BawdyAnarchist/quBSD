@@ -2,6 +2,8 @@
 
 . $QCOMMON
 
+trap_init
+
 parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG _level=2
     while getopts dhru _opt ; do case $_opt in
