@@ -2,3 +2,5 @@
 c_code/xephyr-xclip
 c_code/qubsd_xclip
 docs/Future_Development.md
+usr/local/libexec/qubsd/deprecated/*
+usr/local/libexec/qubsd/exec.testing
