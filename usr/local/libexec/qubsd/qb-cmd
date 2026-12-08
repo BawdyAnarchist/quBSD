@@ -92,7 +92,7 @@ create_ephmjail() {
 	daemon -t "Ephemeral: $_JAIL " -o /dev/null -- /bin/sh << 'EOF'
 		. $QCOMMON
 		get_global_variables
-		monitor_ephmjail
+		life_supervise_ephmjail
 EOF
 }
 
@@ -134,7 +134,7 @@ prepare_and_launch_xephyr() {
 	export QCOMMON _JAIL _USER _DPI display _xresources
 	daemon -t "Xephyr: $display, Jail: $_JAIL, Command: $_CMD, " -o /dev/null -- /bin/sh << 'EOF'
 		. $QCOMMON
-		launch_xephyr
+		life_supervise_xephyr
 EOF
 	sleep .2   # Give another moment for the env to load in Xephyr
 	return 0

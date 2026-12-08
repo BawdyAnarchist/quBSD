@@ -213,10 +213,12 @@ life_bhyve_release() {
 ########################################  MISC FUNCTIONS  #########################################
 ###################################################################################################
 
-launch_xephyr() {
-	# sysvshm cannot share Xephyr here. Some apps will fail if we dont disable it. XVideo prevents non-existent
-	# GPU overlay. We MUST stop GLX entirely (even iglx), as A) Xephyr implementation sucks (<1.4), and B) even
-	# if it didnt, Xephyr is launched from *host*, and the jail only sees an X socket, not the Xephyr process.
+# sysvshm cannot share Xephyr here. Some apps will fail if we dont disable it. XVideo prevents non-existent
+# GPU overlay. We MUST stop GLX entirely (even iglx), as A) Xephyr implementation sucks (<1.4), and B) even
+# if it didnt, Xephyr is launched from *host*, and the jail only sees an X socket, not the Xephyr process.
+life_supervise_xephyr() {
+    local _fn="life_supervise_xephyr"
+
 	Xephyr -extension MIT-SHM -extension XVideo -extension XVideo-MotionCompensation -extension GLX \
 		-resizeable -terminate -no-host-grab :$display > /dev/null 2>&1 &
 
@@ -254,7 +256,8 @@ launch_xephyr() {
 	exit 0
 }
 
-monitor_ephmjail() {
+life_supervise_ephmjail() {
+    local _fn="life_supervise_ephmjail"
 	# X11 windows can take a moment launch. Ineligant solution, but wait 3 secs before check-loop
 	sleep 5
 
