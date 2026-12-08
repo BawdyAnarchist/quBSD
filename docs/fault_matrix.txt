@@ -80,6 +80,9 @@ CODE  LEVEL      DESCRIPTION
 131   config     Parameter missing from QCONF
 132   config     Unable to determine TYPE from QCONF
 133   config     No networking clients found for proposed gateway
+134   config     No rootenv children found for the proposed rootenv
+135   config     No disp cells found for the proposed template
+136   config     No cells found with proposed PARAM value
 
 140   validate   <UNUSED>
 141   validate   autostart

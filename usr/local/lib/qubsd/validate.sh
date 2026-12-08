@@ -103,7 +103,7 @@ validate_param_ipv4() {
     # Jails only. Pull relevant gateway information required for config/runtime guarantees
     _gw=$(query_cell_param "$_cell" GATEWAY) || eval $(THROW 151 _invalid "$_param" "$_value")
     _gw_type=$(query_cell_type $_gw) || eval $(THROW 151 _invalid "$_param" "$_value")
-    _cli_confs=$(query_gw_client_configs $_gw | sed -E "s|$D_CELLS/$_cell||")
+    _cli_confs=$(query_gw_client_configs $_gw | sed -E "s#$D_CELLS/$_cell( |\$)##")
 
     # Static config checks
     [ "$_gw" = "none" ] && return 0   # Nothing further to check

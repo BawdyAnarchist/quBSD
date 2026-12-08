@@ -167,7 +167,7 @@ query_param_type() {
 query_gw_clients() {
     local _fn="query_gw_clients" _val
     assert_args_set 1 "$1" || eval $(THROW $?)
-    _val=$(grep -Eo "GATEWAY=\"$1\"" $D_CELLS/* | sed -En "s|$D_CELLS/(.*):.*|\1|p")
+    _val=$(query_cells_by_param GATEWAY "$1")
     [ "$_val" ] && echo $_val && return 0 || return 133  # Not quoted -> returns single-line list
 }
 
@@ -175,8 +175,32 @@ query_gw_clients() {
 query_gw_client_configs() {
     local _fn="query_gw_client_configs" _val
     assert_args_set 1 "$1" || eval $(THROW $?)
-    _val=$(grep -Eo "GATEWAY=\"$1\"" $D_CELLS/* | sed -En "s|^($D_CELLS/.*):.*|\1|p")
+    _val=$(query_cells_by_param GATEWAY "$1" | sed "s|^|$D_CELLS/|; s| | $D_CELLS/|g")
     [ "$_val" ] && echo $_val && return 0 || return 133  # Not quoted -> returns single-line list
+}
+
+# Return the names of cells who are cloned from a rootenv (whether currently running or not)
+query_root_children() {
+    local _fn="query_root_children" _root _val
+    assert_args_set 1 "$1" && _root="$1" || eval $(THROW $?)
+
+    # A rootenv lists itself as ROOTENV, but isnt its own child
+    _val=$(query_cells_by_param ROOTENV "$_root" | tr ' ' '\n' | grep -Fxv "$_root")
+    [ "$_val" ] && echo $_val && return 0 || return 134  # Not quoted -> returns single-line list
+}
+
+# Return the names of cells who's persistent dataset is cloned from a template
+query_template_children() {
+    local _fn="query_template_children" _template _disps _val
+    assert_args_set 1 "$1" && _template="$1" || eval $(THROW $?)
+
+    # Only disp cells reclone persist from TEMPLATE. For every other CLASS, the param is inert
+    query_qconf_cells_and_paths
+    _disps=$(grep -El "^CLASS=\"disp" $CELLS_QPATHS | sed -E "s|^$D_CELLS/||")
+    [ "$_disps" ] || return 135
+
+    _val=$(query_cells_by_param TEMPLATE "$_template" | tr ' ' '\n' | grep -Fx "$_disps")
+    [ "$_val" ] && echo $_val && return 0 || return 135  # Not quoted -> returns single-line list
 }
 
 # Provide either the explicit cell shell from /overlay, or use the 0env default
@@ -220,9 +244,10 @@ query_param_values() {
     _defval_vm=$(  sed -En "s|^$_param=\"(.*)\"|\1|p" $DEF_VM)
 
     # Cells without _param in qconf, need to be assigned to the default
+    # /dev/null guarantees grep prints the filename (lone file), and never reads stdin (no files)
     _nomatch=$(grep -EL "^$_param=" $CELLS_QPATHS)
-    _jails=$(grep -E "^CLASS=\".*jail" $_nomatch)
-    _vms=$(grep -E "^CLASS=\".*VM" $_nomatch)
+    _jails=$(grep -E "^CLASS=\".*jail" $_nomatch /dev/null)
+    _vms=$(grep -E "^CLASS=\".*VM" $_nomatch /dev/null)
 
     # Substitution priority: DEF_JAIL/VM -> DEF_BASE -> '#NULL'
     [ "$_jails" ]  && _sub=$_defval_jail
@@ -236,9 +261,22 @@ query_param_values() {
     _vms=$(echo "$_vms" | tr -d '"' | sed -E "s|^$D_CELLS/||; s|:CLASS=.*| $_param $_sub|")
 
     # Echo the results back to caller
-    grep -E "^$_param=" $CELLS_QPATHS | sed -E "s|^$D_CELLS/||; s|:$_param=| $_param |" | tr -d '"'
+    grep -E "^$_param=" $CELLS_QPATHS /dev/null \
+        | sed -E "s|^$D_CELLS/||; s|:$_param=| $_param |" | tr -d '"'
     [ "$_jails" ] && echo "$_jails"
     [ "$_vms" ]   && echo "$_vms"
+    return 0  # Otherwise an empty _vms makes this function return 1
+}
+
+# Return the names of cells whose resolved $1 (PARAM) equals $2 (value). Defaults are included.
+# Compares the first word of the value only, so multi-word values (PPT, BHYVE_CUSTM) wont match
+query_cells_by_param() {
+    local _fn="query_cells_by_param" _param _match _vals _val
+    assert_args_set 2 "$1" "$2" && _param="$1" _match="$2" || eval $(THROW $?)
+
+    _vals=$(query_param_values $_param) || eval $(THROW $?)
+    _val=$(echo "$_vals" | awk -v val="$_match" '$3 == val {print $1}')
+    [ "$_val" ] && echo $_val && return 0 || return 136  # Not quoted -> returns single-line list
 }
 
 
@@ -517,5 +555,4 @@ _resolve_popup_fontsize() {
     [ -z "$_val" ] && _val=15   # Last resort hard coded backup
     echo "$_val"
 }
-
 
