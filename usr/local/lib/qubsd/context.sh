@@ -10,9 +10,9 @@ ctx_get() {
 
 # Unset PARAMS based on optional prefix [-p] and PARAM_LIST [-P], or defaults to global constants
 ctx_unset() {
-    local _fn="ctx_unset" _opts OPTARG OPTIND _pfx _params=  # _params should not inherit parent val
+    local _fn="ctx_unset" _opt OPTARG OPTIND _pfx _params=  # _params should not inherit parent val
 
-    while getopts :P: _opts ; do case $_opts in
+    while getopts :P: _opt ; do case $_opt in
         P) _params="$OPTARG" ;;
         *) eval $(THROW 8 _internal1) ;;
     esac ; done ; shift $(( OPTIND - 1 ))
@@ -123,10 +123,10 @@ ctx_load_mountpoints() {
 # REQUIRE: [-l <level>] [1 -> assert ; 2 -> config ; 3 -> runtime].
 # Even _cell ($1) is optional, as most validations do not require _cell
 ctx_validate_params() {
-    local _fn="ctx_validate_params" _opts OPTIND OPTARG
+    local _fn="ctx_validate_params" _opt OPTIND OPTARG
     local _cell _pfx _level _pass _params _value _param _validation_function
 
-    while getopts :l:p:P: _opts ; do case $_opts in
+    while getopts :l:p:P: _opt ; do case $_opt in
         l) _level="$OPTARG"  ;;
         p) assert_pass   "$OPTARG" && _pass="$OPTARG"   || eval $(THROW $?) ;;
         P) assert_params "$OPTARG" && _params="$OPTARG" || eval $(THROW $?) ;;
@@ -171,10 +171,10 @@ ctx_load_runtime() {
 
 # Initializes a new cell runtime in /var/run. This will clobber any existing runtime file
 ctx_write_runtime() {
-    local _fn="ctx_write_runtime" _opts OPTIND OPTARG
+    local _fn="ctx_write_runtime" _opt OPTIND OPTARG
     local _cell="$1" _pfx="$2" _rt_ctx _params _val _line _ctx
 
-    while getopts P: _opts ; do case $_opts in
+    while getopts P: _opt ; do case $_opt in
         P) assert_params "$OPTARG" && _params="$OPTARG,$CONTEXT" || eval $(THROW $?) ;;
         *)  eval $(THROW 8 _internal1) ;;
     esac ; done ; shift $(( OPTIND - 1 ))
@@ -247,9 +247,9 @@ ctx_bootstrap_cell() {
 # Sanitization doesn't need to occur here, it's just an aggregation of functions that do sanitize
 # [-l] Validation level to perform ; [-p] error codes to PASS (not fail) ; [-P] PARAMS to validate
 ctx_bootstrap_runtime() {
-    local _fn="ctx_bootstrap_runtime" _opts OPTIND OPTARG _cell _pfx _levelopt _passopt _paramsopt
+    local _fn="ctx_bootstrap_runtime" _opt OPTIND OPTARG _cell _pfx _levelopt _passopt _paramsopt
 
-    while getopts :l:p:P: _opts ; do case $_opts in
+    while getopts :l:p:P: _opt ; do case $_opt in
         l)  _levelopt="-l $OPTARG" ;;
         p)  _passopt="-p $OPTARG" ;;
         P)  _paramsopt="-P $OPTARG" ;;
