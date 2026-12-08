@@ -306,54 +306,6 @@ fix_bsdvm_pw() {
 ########################################################################################
 ### NEW NOTE ON REWRITE:  Thes all need their names changed, but might otherwise remain largely intact/similar to their purpose
 
-
-set_dispvm_pw() {
-	local persist="$_jailzfs/persist"
-	local zvol="/dev/zvol/$persist"
-	local volmnt="/mnt/$persist"
-
-	zfs set volmode=geom $persist
-	fs_type=$(fstyp $zvol)
-	case "$fs_type" in
-		ufs)
-			mkdir -p $volmnt
-			mount -o rw $zvol $volmnt
-			local prefix="$volmnt/overlay"
-			set_freebsd_pw
-			;;
-		ext*)
-			kldstat -qn ext2fs || kldload -n ext2fs
-			mount -t ext2fs -o rw $zvol $volmnt
-			set_linux_pw
-			;;
-		*) # INSERT ERROR MESSAGE SYSTEM HERE
-			;;
-	esac
-
-	umount $volmnt
-	rm -r /mnt/$U_ZFS
-	zfs set volmode=dev $zvol
-}
-
-set_freebsd_pw() {
-	local jailhome="${prefix%/*}/home"   # Must remove /rw or /overlay to access /home
-	local etc_local="$prefix/etc"
-	local pwd_local="$prefix/etc/master.passwd.local"
-	local grp_local="$prefix/etc/group.local"
-
-	# Drop the flags for the home directory and rename it from template to dispjail name
-	[ -e "$jailhome/$_template" ] \
-		&& chflags noschg $jailhome/$_template \
-		&& mv $jailhome/$_template $jailhome/$_jail > /dev/null 2>&1
-
-	# Change the local pwd from template name to dispjail name
-	[ -e "$etc_local" ] && chflags -R noschg $etc_local
-	[ -e "$pwd_local" ] && sed -i '' -E "s|^$_template:|$_jail:|g" $pwd_local
-	[ -e "$pwd_local" ] && sed -i '' -E "s|/home/$_template:|/home/$_jail:|g" $pwd_local
-	[ -e "$grp_local" ] && sed -i '' -E "s/(:|,)$_template(,|[[:blank:]]|\$)/\1$_jail\2/g" $grp_local
-}
-
-
 fix_freebsd_pw() {
     local _fn="set_freebsd_pw" _cell _templ _p_mnt _etc_local _pwd_local _grp_local
     assert_args_set 3 "$1" "$2" "$3" && _cell="$1" _templ="$2" _p_mnt="$3"
@@ -443,65 +395,6 @@ monitor_ephmjail() {
 	rm ${JCONF}/${_JAIL}
 	rm_errfiles
 	exit 0
-}
-
-select_snapshot() {
-	# Generalized function to be shared across qb-start/stop, and reclone_zfs's
-	# Returns the best/latest snapshot for a given ROOTENV
-	local _fn="select_snapshot" ; local _fn_orig="$_FN" ; _FN="$_FN -> $_fn"
-	local _jlsdate  _rootsnaps  _snapdate  _newsnap
-	local _tmpsnaps="${QRUN}/.tmpsnaps"  _rootzfs="${R_ZFS}/${_rootenv}"
-
-	# For safety, running ROOTENV snapshot should be taken from before it was started
-	if chk_isrunning ${_rootenv} ; then
-		# Get epoch date of ROOTENV pid, and ROOTENV snapshots
-		if chk_isvm ${_rootenv} ; then
-			_jlsdate=$(ps -o lstart -p $(pgrep -f "bhyve: $_rootenv") | tail -1 \
-								| xargs -I@ date -j -f "%a %b %d %T %Y" @ +"%s")
-		else
-			_jlsdate=$(ps -o lstart -J $(jls -j $_rootenv jid) | tail -1 \
-								| xargs -I@ date -j -f "%a %b %d %T %Y" @ +"%s")
-		fi
-		_rootsnaps=$(zfs list -t snapshot -Ho name $_rootzfs)
-		_snapdate=$(echo "$_rootsnaps" | tail -1 | xargs -I@ zfs list -Ho creation @ \
-											| xargs -I@ date -j -f "%a %b %d %H:%M %Y" @ +"%s")
-
-		# Cycle from most-to-least recent until a snapshot older-than running ROOTENV pid, is found
-		while chk_integer2 -q -g $_jlsdate $(( _snapdate + 59 )) ; do
-			_rootsnaps=$(echo "$_rootsnaps" | sed '$ d')
-			[ -n "$_rootsnaps" ] \
-				&& _snapdate=$(echo "$_rootsnaps" | tail -1 | xargs -I@ zfs list -Ho creation @ \
-					| xargs -I@ date -j -f "%a %b %d %H:%M %Y" @ +"%s")
-		done
-
-		# If no _rootsnap older than the rootenv pid was found, return error
-		_rootsnap=$(echo "$_rootsnaps" | tail -1)
-		[ -z "$_rootsnap" ] && get_msg $_qz -m _e32_1 -- "$_jail" "$_rootenv" && eval $_R1
-
-	# Latest ROOTENV snapshot unimportant for stops, and prefer not to clutter ROOTENV snaps.
-	elif [ -z "${0##*exec.release}" ] || [ -z "${0##*qb-stop}" ] ; then
-		# The jail is running, meaning there's a ROOTENV snapshot available (no error/chks needed)
-		local _rootsnap=$(zfs list -t snapshot -Ho name $_rootzfs | tail -1)
-
-	# If ROOTENV is off, and jail is starting, make sure it has the absolute latest ROOTENV state
-	else
-		local _date=$(date +%s)
-		local _newsnap="${_rootzfs}@${_date}"
-		local _rootsnap=$(zfs list -t snapshot -Ho name $_rootzfs | tail -1)
-
-		# Perform the snapshot
-		zfs snapshot -o qb:ttl=1m "${_newsnap}"
-
-		# Use zfsprop 'written' to detect any new data. Destroy _newsnap if it has no new data.
-		if [ ! "$(zfs list -Ho written $_newsnap)" = "0" ] || [ -z "$_rootsnap" ] ; then
-			_rootsnap="$_newsnap"
-		else
-			zfs destroy $_newsnap
-		fi
-	fi
-
-	# Echo the final value and return 0
-	echo "$_rootsnap" && eval $_R0
 }
 
 create_popup() {
