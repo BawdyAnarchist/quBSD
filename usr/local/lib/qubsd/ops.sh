@@ -65,55 +65,21 @@ wait_vm_disks() {
     done
 }
 
-# dispVM persist is a clone of its template: rename the template user/home to the dispVM. Same
-# as fix_freebsd_pw, but a VM overlay is at /overlay. Quietly does nothing if $3 isnt mounted
-fix_bsdvm_pw() {
-    local _fn="fix_bsdvm_pw" _cell _templ _p_mnt _etc_local _pwd_local _grp_local
-    assert_args_set 3 "$1" "$2" "$3" && _cell="$1" _templ="$2" _p_mnt="$3" || eval $(THROW $?)
+# disp persist is a clone of its template: rename the template user/home to the disp cell.
+# $4 is the overlay dir under P_MNT: `rw` for jails, `overlay` for VMs. Quietly does nothing
+# if the paths arent there (a VM persist that host couldnt mount)
+op_rename_disp_user() {
+    local _fn="op_rename_disp_user" _cell _templ _p_mnt _etc
+    assert_args_set 4 "$1" "$2" "$3" "$4" && _cell="$1" _templ="$2" _p_mnt="$3" || eval $(THROW $?)
+    _etc=$_p_mnt/$4/etc
 
-    # Convenience variables
-    _etc_local=$_p_mnt/overlay/etc
-    _pwd_local=$_etc_local/master.passwd.local
-    _grp_local=$_etc_local/group.local
-
-    # Drop the flags for the home directory and rename it from template to dispVM name
-    hush chflags -R noschg $_p_mnt/home
+    # Drop the flags, then rename the home directory from template to disp name
+    hush chflags -R noschg $_p_mnt/home $_etc
     hush mv $_p_mnt/home/$_templ $_p_mnt/home/$_cell
 
-    # Change the local pwd from template name to dispVM name
-    hush chflags -R noschg $_etc_local
-    hush sed -i '' -E "s|^$_templ:|$_cell:|g" $_pwd_local
-    hush sed -i '' -E "s|/home/$_templ:|/home/$_cell:|g" $_pwd_local
-    hush sed -i '' -E "s/(^|:|,)$_templ(:|,|[[:blank:]]|\$)/\1$_cell\2/g" $_grp_local
-    return 0
-}
-
-
-
-
-########################################################################################
-##################  OLD  FUNCTIONS  ####################################################
-########################################################################################
-### NEW NOTE ON REWRITE:  Thes all need their names changed, but might otherwise remain largely intact/similar to their purpose
-
-fix_freebsd_pw() {
-    local _fn="set_freebsd_pw" _cell _templ _p_mnt _etc_local _pwd_local _grp_local
-    assert_args_set 3 "$1" "$2" "$3" && _cell="$1" _templ="$2" _p_mnt="$3"
-
-    # Convenienc variables
-    _etc_local=$_p_mnt/$OVETC
-    _pwd_local=$_p_mnt/$OV_PW_L
-    _grp_local=$_p_mnt/$OV_GP_L
-
-    # Drop the flags for the home directory and rename it from template to dispjail name
-    hush chflags -R noschg $_p_mnt/home
-    hush mv $_p_mnt/home/$_templ $_p_mnt/home/$_cell
-
-    # Change the local pwd from template name to dispjail name
-    hush chflags -R noschg $_etc_local
-    hush sed -i '' -E "s|^$_templ:|$_cell:|g" $_pwd_local
-    hush sed -i '' -E "s|/home/$_templ:|/home/$_cell:|g" $_pwd_local
-    hush sed -i '' -E "s/(^|:|,)$_templ(:|,|[[:blank:]]|\$)/\1$_cell\2/g" $_grp_local
+    # Change the local pwd and group from template name to disp name
+    hush sed -i '' -E "s|^$_templ:|$_cell:|g; s|/home/$_templ:|/home/$_cell:|g" $_etc/master.passwd.local
+    hush sed -i '' -E "s/(^|:|,)$_templ(:|,|[[:blank:]]|\$)/\1$_cell\2/g" $_etc/group.local
     return 0
 }
 
