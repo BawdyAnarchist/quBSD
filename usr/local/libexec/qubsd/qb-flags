@@ -5,15 +5,17 @@
 parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG _level=2
     while getopts dhru _opt ; do case $_opt in
-        d) ACTION="down" ;;
+        d) [ -z "$ACTION" ] && ACTION="down"   || eval $(THROW $? mut_excl_opts '[-d|-u|-r]') ;;
         h) eval $(WARN usage) ; cat $ERR ; exit 0 ;;
         u) [ -z "$ACTION" ] && ACTION="up"     || eval $(THROW $? mut_excl_opts '[-d|-u|-r]') ;;
         r) [ -z "$ACTION" ] && ACTION="revert" || eval $(THROW $? mut_excl_opts '[-d|-u|-r]') ;;
         *) exit 1 ;;  # getopts handles the warning
     esac  ;  done  ;  shift $(( OPTIND - 1 ))
 
+    case $ACTION in down|up|revert) : ;; *) eval $(THROW 4 missing_opt '[-d|-u|-r]') ;; esac
+
     CELL="$1"
-    case $ACTION in down|up|revert) : ;; *) eval $(THROW 4 missing_opt '[-d|-r|-u]') ;; esac
+    ctx_bootstrap_cell $CELL  || eval $(THROW $?)  # Bootstrap provides the root/persist mountpoints
 }
 
 compose_commands() {
@@ -41,9 +43,7 @@ compose_commands() {
 main() {
     local _fn="main"
 
-    parse_args "$@"
-
-    ctx_bootstrap_cell $CELL  || eval $(THROW $?)  # Bootstrap provides the root/persist mountpoints
+    parse_args "$@" || eval $(THROW $?)
 
     compose_commands
 
