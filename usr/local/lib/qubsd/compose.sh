@@ -30,7 +30,7 @@ compose_stop_cell_cmds() {
 
     case $_type in
         JAIL) append _CMDS "jail -r $_cell" ;;
-        VM)   append _CMDS "bhyvectl --vm=$_cell --destroy" ;;
+        VM)   append _CMDS "exec.bhyve $_cell stop" ;;
         *)    eval $(THROW 7 _generic "Cell < $_cell > is neither a jail nor a VM") ;;
     esac
     return 0
