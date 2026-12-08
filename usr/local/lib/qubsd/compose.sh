@@ -657,7 +657,7 @@ compose_bhyve_launch_cmds() {
 
     # Prerequisites of the launch itself
     append _CMDS "hush mkdir -p $D_XFER/$_cell"   # 9p directory must exist, or bhyve will fail
-    append _CMDS "op_wait_vm_disks $__bhy_devs"      # zvol device nodes appear asynchronously
+    append _CMDS "op_wait_vm_disks $__bhy_devs"   # zvol device nodes appear asynchronously
 
     # Assemble the full command. `tr` squeezes the gaps left by options that resolved to nothing
     _BHYVE="$__bhy_tmux /usr/sbin/bhyve $__bhy_cpu $__bhy_pin $__bhy_mem $_bhopts $__bhy_wire"
