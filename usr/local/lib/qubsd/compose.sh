@@ -438,7 +438,7 @@ compose_reclone_root_cmds() {
     else
         # Dataset does not exist, thus doesnt need a destroy _cmd. But the RT_CTX does need updated
         _r_mnt="$(query_zfs_mountpoint $_r_zfs)/$_cell"
-        append _CMDS "sed -i '' -E \"s|^(R_MNT=\\\")|\1$_r_mnt|\" $_rt_ctx"
+        append _CMDS "ctx_runtime_upsert $_cell R_MNT $_r_mnt"
     fi
 
     append _CMDS "zfs clone $_snap $_r_dset"  # Final clone op can now be added to the cmd stack
@@ -474,7 +474,7 @@ compose_reclone_persist_cmds() {
     else
         # Dataset does not exist, thus doesnt need a destroy _cmd. But the RT_CTX does need updated
         _p_mnt="$(query_zfs_mountpoint $_p_zfs)/$_cell"
-        append _CMDS "sed -i '' -E \"s|^(P_MNT=\\\")|\1$_p_mnt|\" $_rt_ctx"
+        append _CMDS "ctx_runtime_upsert $_cell P_MNT $_p_mnt"
         eval ${_pfx}P_MNT=$_p_mnt   # Update the globals with P_MNT since it will be created in _CMDS
     fi
     append _CMDS "zfs clone $_snap $_p_dset"  # Final clone op can now be added to the cmd stack
