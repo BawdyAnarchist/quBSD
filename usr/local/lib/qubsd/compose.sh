@@ -1,6 +1,44 @@
 #!/bin/sh
 
 ####################################################################################################
+########################################  CELL MANAGEMENT  #########################################
+
+compose_start_cell_cmds() {
+    local _fn="compose_start_cell_cmds" _cell="$1" _pfx="$2" _type
+    assert_cellname "$_cell" || eval $(THROW $?)
+    assert_pfx "$_pfx" || eval $(THROW $?)
+
+    _type=$(ctx_get ${_pfx}TYPE)
+    [ "$_type" ] || _type=$(query_cell_type $_cell) || eval $(THROW $?)
+
+    case $_type in
+        JAIL) append _CMDS "jail -c $_cell" ;;
+        VM)   append _CMDS "/bin/sh $QLEXEC/exec.bhyve $_cell" ;;
+        *)    eval $(THROW 7 _generic "Cell < $_cell > is neither a jail nor a VM") ;;
+    esac
+    return 0
+
+}
+
+compose_stop_cell_cmds() {
+    local _fn="compose_stop_cell_cmds" _cell="$1" _pfx="$2" _type=
+    assert_cellname "$_cell" || eval $(THROW $?)
+    assert_pfx "$_pfx" || eval $(THROW $?)
+
+    _type=$(ctx_get ${_pfx}TYPE)
+    [ "$_type" ] || _type=$(query_cell_type $_cell) || eval $(THROW $?)
+
+    case $_type in
+        JAIL) append _CMDS "jail -r $_cell" ;;
+        VM)   append _CMDS "bhyvectl --vm=$_cell --destroy" ;;
+        *)    eval $(THROW 7 _generic "Cell < $_cell > is neither a jail nor a VM") ;;
+    esac
+    return 0
+}
+
+
+
+####################################################################################################
 ###########################################  NETWORKING  ###########################################
 
 # These helpers are needed so that the primary cmd functions can used downward-scoped variables
