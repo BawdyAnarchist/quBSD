@@ -109,7 +109,7 @@ query_user_continue() {
 
 # All cells in the qconf. Newline delimited
 query_qconf_cells_and_paths() {
-    local _fn="query_qconf_filepaths"
+    local _fn="query_qconf_cells_and_paths"
     [ "$CELLS" ] && [ "$CELLS_QPATHS" ] && return 0  # No need to re-query
     CELLS="$(ls -1 $D_CELLS | grep -v "^host\$")"
     CELLS_QPATHS="$(ls -1 $D_CELLS | sed "s|^|$D_CELLS/|; s| | $D_CELLS/|g")"
@@ -239,7 +239,7 @@ query_gw_client_configs() {
 
 # Return the names of cells who are cloned from a rootenv (whether currently running or not)
 query_rootenv_children() {
-    local _fn="query_root_children" _root _val
+    local _fn="query_rootenv_children" _root _val
     assert_args_set 1 "$1" && _root="$1" || eval $(THROW $?)
 
     # A rootenv lists itself as ROOTENV, but isnt its own child
@@ -306,7 +306,7 @@ query_datasets() {
 # List recursive datasets of defaults parents. Will clobber old GLOBAL.
 # OPTIONAL $1 [-s]: Pull and populate recursive SNAPSHOTS instead of DATASETS
 query_zfs_recursive_defaults() {
-    local _fn="query_datasets_recursive_defaults" _dsets _snaps
+    local _fn="query_zfs_recursive_defaults" _dsets _snaps
     [ "$1" = "-s" ] && _snaps_only='true'
 
     _dsets=$(query_file_keyval R_ZFS $DEF_BASE \
@@ -395,7 +395,7 @@ query_sysmem() {
 }
 
 query_num_cpus() {
-    local _fn="query_ncpu"
+    local _fn="query_num_cpus"
     [ -z "$NCPU" ] && NCPU=$(sysctl -n hw.ncpu)
     [ -z "$NCPU" ] && eval $(THROW 222)
 }

@@ -61,7 +61,7 @@ validate_param_cpuset() {
 }
 
 validate_param_devfs_rule() {
-    local _fn="validate_devfs_rule"
+    local _fn="validate_param_devfs_rule"
     assert_devfs_rule $_value || eval $(THROW $? _invalid "$_param" "$_value")
     [ "$_level" -le 1 ] && return 0
 

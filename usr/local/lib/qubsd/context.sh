@@ -105,7 +105,7 @@ ctx_load_file() {
 # Actual mountpoints should always be sourced from zfs directly, not presumed.
 # Side effect of not-null R_MNT and P_MNT is the unequivocal attestation to dataset existence
 ctx_load_mountpoints() {
-    local _fn="ctx_add_zfs" _cell="$1" _pfx="$2" _r_dset _p_dset
+    local _fn="ctx_load_mountpoints" _cell="$1" _pfx="$2" _r_dset _p_dset
 
     # Guarantee sanitary inputs
     assert_cellname "$1" || eval $(THROW $?)
