@@ -137,7 +137,9 @@ ctx_validate_params() {
     # Guarantee sanitary inputs
     [ "$_cell" ] && ! assert_cellname "$_cell" && eval $(THROW $?)
     assert_pfx "$_pfx" || eval $(THROW $?)
-    assert_int_comparison -g 1 -l 3 -- "$_level" || eval $(THROW $?)
+    assert_int_comparison -g 0 -l 3 -- "$_level" || eval $(THROW $?)
+
+    [ "$_level" = "0" ] && return 0  # No validation. Helps `ctx_bootstrap_cell` be more versatile
 
     # If no PARAMS were passed, use the appropriate TYPE set and supplemental context globals
     : ${_params:="$(ctx_get ${_pfx}PARAMS_TYPE),$CTX_VALIDATE"}
