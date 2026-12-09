@@ -5,8 +5,9 @@ rename whatever pieces might exist, use [-f] (force).
 /END/
 
 :onjails:
-The following cells have a dependency on < %s >
+The cells below are started, and have a dependency on < %s >
 They will be stopped/updated. To prevent this, use [-n]
+%s
 /END/
 
 :exiting:

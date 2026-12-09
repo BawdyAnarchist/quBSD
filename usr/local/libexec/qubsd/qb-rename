@@ -5,7 +5,7 @@
 trap_init
 
 parse_args() {
-    local _fn="parse_args" _opt OPTIND OPTARG _return
+    local _fn="parse_args" _opt OPTIND OPTARG _return=0
     while getopts fhn _opt ; do case $_opt in
         f) FORCE="true" ;;
         h) WARN usage ; cat $ERR ; exit 0 ;;
@@ -25,8 +25,8 @@ parse_args() {
     R_MNT_NEW=${R_MNT%/$CELL}/$NEWNAME
     [ "$P_DSET" ] && P_DSET_NEW=$P_ZFS/$NEWNAME
     [ "$P_MNT" ] && P_MNT_NEW=${P_MNT%/$CELL}/$NEWNAME
-    JCONF_OLD=$D_JAILS/cells/$CELL
-    JCONF_NEW=$D_JAILS/cells/$NEWNAME
+    JCONF_OLD=$D_JAILS/$CELL
+    JCONF_NEW=$D_JAILS/$NEWNAME
 
     validate_cellname_new $NEWNAME $R_DSET_NEW $P_DSET_NEW || return $(THROW $?)
 
@@ -43,13 +43,14 @@ retreive_data() {
     # Figure out which jails should be restarted
     for _cell in $CELL $clients $root_for $tmpl_for ; do
         if is_cell_running "$_cell" ; then
-            [ "$_cell" = "$CELL" ] && restart="$_cell $restarts" && continue
+            [ "$_cell" = "$CELL" ] && restarts="$_cell $restarts" && continue
             [ "$NO_RESTART" ] || restarts="$restarts $_cell"
         fi
     done
 
     if [ "$restarts" ] ; then
-        WARN _generic "$(echo $restarts | tr ' ' '\n' | sort -u)"
+        restarts="$(echo $restarts | tr ' ' '\n' | sort -u)"
+        WARN onjails $CELL "$restarts"
         cat $ERR && clear_err
         query_user_continue || return $(THROW $? exiting)
     fi
@@ -64,6 +65,9 @@ compose_primary_commands() {
     done
 
     append _CMDS "sleep 1"  # Wait a moment for life_bhyve_release reclone operations to complete
+
+    # A VM at rest has its persist zvol mounted on host, right on top of P_MNT
+    [ "$TYPE" = "VM" ] && _ov=$OV_VM && is_zfs_exist $P_DSET/persist && _persist=true
 
     # Modify the datasets first, in case of zfs failure (only copy files after zfs success)
     is_zfs_exist $R_DSET && append _CMDS "zfs rename -f $R_DSET $R_DSET_NEW"
@@ -80,7 +84,7 @@ compose_primary_commands() {
 
     # Modify qconf. Rootenvs use self for their own ROOTENV entry
     [ -e "$D_CELLS/$CELL" ] && append _CMDS "mv $D_CELLS/$CELL $D_CELLS/$NEWNAME"
-    [ "$ROOTENV" = "$CELL" ] && append _CMDS "quiet $QLEXEC/qb-edit -F -c $CELL -p ROOTENV $NEWNAME"
+    [ "$ROOTENV" = "$CELL" ] && append _CMDS "quiet $QLEXEC/qb-edit -F -c $NEWNAME -p ROOTENV $NEWNAME"
 
     # Modify jail.conf
     if [ -e "$JCONF_OLD" ] ; then
@@ -88,9 +92,6 @@ compose_primary_commands() {
         append _CMDS "mv $JCONF_OLD $JCONF_NEW"
         append _CMDS "sed -i '' -E \"/^[[:blank:]]*$CELL[[:blank:]]*[{]/s/$CELL/$NEWNAME/\" $JCONF_NEW"
     fi
-
-    # A VM at rest has its persist zvol mounted on host, right on top of P_MNT
-    [ "$TYPE" = "VM" ] && _ov=$OV_VM && is_zfs_exist $P_DSET/persist && _persist=true
 }
 
 compose_update_dependency_commands() {
