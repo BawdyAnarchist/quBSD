@@ -1,8 +1,5 @@
 #!/bin/sh
 
-#######  REWRITE NOTES  ##########
-## THROWs are incomplete
-
 . $QCOMMON
 
 trap_init
@@ -24,7 +21,7 @@ parse_args() {
 	# Sanitize options/inputs
     case "$ACTION" in up|down) : ;; *) eval $(THROW 4 missing_opt '[-u|-d]') ;; esac
     assert_int_comparison -g 0 $TIMEOUT || eval $(THROW $?)
-    [ "$TIMEOUT" -eq 0 ] && eval $(WARN no_timeout)
+    [ "$TIMEOUT" -eq 0 ] && WARN no_timeout
 
     return 0
 }

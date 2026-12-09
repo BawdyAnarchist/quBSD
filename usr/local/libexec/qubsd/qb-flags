@@ -8,7 +8,7 @@ parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG _level=2
     while getopts dhru _opt ; do case $_opt in
         d) [ -z "$ACTION" ] && ACTION="down"   || eval $(THROW $? mut_excl_opts '[-d|-u|-r]') ;;
-        h) eval $(WARN usage) ; cat $ERR ; exit 0 ;;
+        h) WARN usage ; cat $ERR ; exit 0 ;;
         u) [ -z "$ACTION" ] && ACTION="up"     || eval $(THROW $? mut_excl_opts '[-d|-u|-r]') ;;
         r) [ -z "$ACTION" ] && ACTION="revert" || eval $(THROW $? mut_excl_opts '[-d|-u|-r]') ;;
         *) exit 1 ;;  # getopts handles the warning
