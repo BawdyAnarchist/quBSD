@@ -234,12 +234,12 @@ life_supervise_xephyr() {
 	done
 
 	# Launch a simple window manager for scaling/resizing to the full Xephyr size
-	jexec -l -U $_USER $_JAIL env DISPLAY=:$display bspwm -c /usr/local/etc/X11/bspwmrc &
+	jexec -l -U $_USER $CELL env DISPLAY=:$display bspwm -c /usr/local/etc/X11/bspwmrc &
 	bspwm_pid="$!"
 
 	# Link the sockets together
 	socat \
-		UNIX-LISTEN:${QRUN}/X11/${_JAIL}/.X11-unix/X${display},fork,unlink-close,mode=0666 \
+		UNIX-LISTEN:${QRUN}/X11/${CELL}/.X11-unix/X${display},fork,unlink-close,mode=0666 \
 		UNIX-CONNECT:/tmp/.X11-unix/X${display} &
 	socat_pid="$!"
 	trap "kill -15 $bspwm_pid $socat_pid $xephyr_pid" INT TERM HUP QUIT EXIT
@@ -251,7 +251,7 @@ life_supervise_xephyr() {
 	# Monitor both the window, and the existence of the jail,
 	while sleep 1 ; do
 		xprop -id "$window_id" | grep -Eqs ".*Xephyr.*:$display" || exit 0
-		jls | grep -Eqs "[ \t]${_JAIL}[ \t]" || exit 0
+		jls | grep -Eqs "[ \t]${CELL}[ \t]" || exit 0
 	done
 	exit 0
 }
@@ -263,15 +263,15 @@ life_supervise_ephmjail() {
 
 	# ps -o tt tty -> is associated with terminals/windows. Keepalive until all are gone
 	while sleep 1 ; do
-		ps -axJ ${_JAIL} -o tt -o command | tail -n +2 | grep -v 'dbus' | grep -qv ' -' || break
+		ps -axJ ${CELL} -o tt -o command | tail -n +2 | grep -v 'dbus' | grep -qv ' -' || break
 	done
 
 	# Destroy sequence
-	life_stop_cell "$_JAIL" > /dev/null 2>&1
-	zfs destroy -rRf ${R_ZFS}/$_JAIL > /dev/null 2>&1
-	zfs destroy -rRf ${U_ZFS}/$_JAIL > /dev/null 2>&1
-	sed -i '' -E "/^${_JAIL}[[:blank:]]/d" $QCONF
-	rm ${JCONF}/${_JAIL}
+	life_stop_cell "$CELL" > /dev/null 2>&1
+	zfs destroy -rRf ${R_ZFS}/$CELL > /dev/null 2>&1
+	zfs destroy -rRf ${U_ZFS}/$CELL > /dev/null 2>&1
+	sed -i '' -E "/^${CELL}[[:blank:]]/d" $QCONF
+	rm ${JCONF}/${CELL}
 	rm_errfiles
 	exit 0
 }
