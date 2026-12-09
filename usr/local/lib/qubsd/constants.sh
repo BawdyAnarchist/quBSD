@@ -84,19 +84,5 @@ readonly QUERY="ALL_TAPS,CELLS,CELLS_QPATHS,DATASETS,MOUNTS,NCPU,ONJAILS,ONVMS,P
 readonly DSET_PROPS="name,mountpoint,mounted,origin,encryption"
 readonly SNAP_PROPS="name,written,creation,qb:ttl,clones"
 
-#########################################   OLD  SYSTEM  CONSTANTS / OVERRIDES  ##########################################
-
-# Function tracing. Used with `eval` to track logic flow for exception messages
-# Temporary Overrides and error definitions for overhaul/migration. Will be deleted later
-
-# Not readonly. Both are also CONTEXT keys, reassigned by every unprefixed context load
-JCONF="$QETC/jail.conf.d/jails"
-QCONF="$QETC/qubsd.conf"
-readonly QLOG="/var/log/qubsd/quBSD.log"
-readonly VMTAPS="$QRUN/vm_taps"
-
-readonly _R0='_FN="$_fn_orig" ; return 0'
-readonly _R1='_FN="$_fn_orig" ; return 1'
-
 set +a
 
