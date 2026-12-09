@@ -3,43 +3,67 @@
 ####################################################################################################
 ########################################  CELL MANAGEMENT  #########################################
 
+# $1 is required. [-r] allows caller to defer is_cell_running to runtime, vs immediate
 compose_start_cell_cmds() {
-    local _fn="compose_start_cell_cmds" _cell="$1" _pfx="$2" _type
+    local _fn="compose_start_cell_cmds" _opt OPTIND OPTARG _rt= _cell _pfx _type
+
+    while getopts :r _opt ; do case $_opt in
+        r) _rt=true ;;
+        *) return $(THROW 8 _internal1) ;;
+    esac ; done ; shift $(( OPTIND - 1 ))
+
+    _cell="$1" _pfx="$2"
     assert_cellname "$_cell" || return $(THROW $?)
     assert_pfx "$_pfx" || return $(THROW $?)
-
-    is_cell_running "$_cell" && return 0  # Don't start an already started cell
 
     _type=$(ctx_get ${_pfx}TYPE)
     [ "$_type" ] || _type=$(query_cell_type $_cell) || return $(THROW $?)
 
+    if [ "$_rt" ] ; then
+        _rt="unset ONJAILS ONVMS ; is_cell_running $_cell || "
+    else
+        is_cell_running $_cell && return 0
+    fi
+
     case $_type in
-        JAIL) append _CMDS "jail -c $_cell" ;;
-        VM)   append _CMDS "/bin/sh $QLEXEC/exec.bhyve $_cell" ;;
+        JAIL) append _CMDS "${_rt}jail -c $_cell" ;;
+        VM)   append _CMDS "${_rt}/bin/sh $QLEXEC/exec.bhyve $_cell" ;;
         *)    return $(THROW 7 _generic "Cell < $_cell > is neither a jail nor a VM") ;;
     esac
     return 0
 
 }
 
+# $1 is required. [-r] allows caller to defer is_cell_running to runtime, vs immediate
 compose_stop_cell_cmds() {
-    local _fn="compose_stop_cell_cmds" _cell="$1" _pfx="$2" _type=
+    local _fn="compose_stop_cell_cmds" _opt OPTIND OPTARG _rt= _cell _pfx _type
+
+    while getopts :r _opt ; do case $_opt in
+        r) _rt=true ;;
+        *) return $(THROW 8 _internal1) ;;
+    esac ; done ; shift $(( OPTIND - 1 ))
+
+    _cell="$1" _pfx="$2"
     assert_cellname "$_cell" || return $(THROW $?)
     assert_pfx "$_pfx" || return $(THROW $?)
-
-    is_cell_running "$_cell" || return 0  # Don't stop an already stopped cell
 
     _type=$(ctx_get ${_pfx}TYPE)
     [ "$_type" ] || _type=$(query_cell_type $_cell) || return $(THROW $?)
 
+    if [ "$_rt" ] ; then
+        _rt="unset ONJAILS ONVMS ; is_cell_running $_cell && "
+    else
+        is_cell_running $_cell || return 0
+    fi
+
     case $_type in
-        JAIL) append _CMDS "jail -r $_cell" ;;
-        VM)   append _CMDS "/bin/sh $QLEXEC/exec.bhyve $_cell stop" ;;
+        JAIL) append _CMDS "${_rt}jail -r $_cell" ;;
+        VM)   append _CMDS "${_rt}/bin/sh $QLEXEC/exec.bhyve $_cell stop" ;;
         *)    return $(THROW 7 _generic "Cell < $_cell > is neither a jail nor a VM") ;;
     esac
     return 0
-}
 
+}
 
 
 ####################################################################################################
