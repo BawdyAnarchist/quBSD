@@ -13,32 +13,23 @@ rcvar="${name}_enable"
 start_cmd="${name}_start"
 
 qb_cleanup_start() {
-
-	# Source the global variables
-	get_global_variables
-
-	# Dont need the trap set by get_global_variables, coz we're removing QRUN directory 
-	trap '' HUP INT TERM QUIT EXIT
-
 	cleanup_files
-
 	cleanup_disps
 }
 
 cleanup_files() {
 	# Remove and replace the runtime directory
-	rm -r $QRUN > /dev/null 2>&1
-	mkdir $QRUN > /dev/null 2>&1
+	mute rm -rf $QRUN
+	mute mkdir $QRUN
 
 	# Empty the contents of the quBSD log directory
-	rm -r $(dirname $QLOG) > /dev/null 2>&1
+	mute rm -rf $(dirname $QLOG)
 
 	# Make sure the directory exists
-	mkdir -p $(dirname $QLOG) > /dev/null 2>&1
+	mute mkdir -p $(dirname $QLOG)
 }
 
 cleanup_disps() {
-
 	# Unmount EPHM datasets which may still be mounted
 	for _mount in $(mount | awk '/EPHM/ {print $3}') ; do
 		umount -f $_mount
@@ -46,17 +37,16 @@ cleanup_disps() {
 
 	# Remove lingering EPHM datasets in qubsd's zroot
 	for _ephm in $(zfs list -Hro name "$R_ZFS" | grep "${R_ZFS}/EPHM-") ; do
-		zfs destroy -rRf $_ephm > /dev/null 2>&1
+		mute zfs destroy -rRf $_ephm
 	done
 
 	# Remove lingering EPHM datasets in qubsd's zusr
 	for _ephm in $(zfs list -Hrt all -o name "$U_ZFS" | grep -i "ephm") ; do
-		zfs destroy -rRf $_ephm > /dev/null 2>&1
+		mute zfs destroy -rRf $_ephm
 	done
 
-	# Remove anything that starts with ^EPHM in qconf and jail.conf
-   sed -i '' -E "/^EPHM/d" $QCONF
-	ls $JCONF | grep -E '^EPHM'| xargs rm > /dev/null 2>&1
+	# Remove anything that starts with ^EPHM in jail.conf.d/jails
+	mute rm -rf $D_JAILS/EPHM*
 }
 
 qb_cleanup_stop() {
