@@ -34,7 +34,7 @@ compose_stop_cell_cmds() {
 
     case $_type in
         JAIL) append _CMDS "jail -r $_cell" ;;
-        VM)   append _CMDS "exec.bhyve $_cell stop" ;;
+        VM)   append _CMDS "/bin/sh $QLEXEC/exec.bhyve $_cell stop" ;;
         *)    return $(THROW 7 _generic "Cell < $_cell > is neither a jail nor a VM") ;;
     esac
     return 0
