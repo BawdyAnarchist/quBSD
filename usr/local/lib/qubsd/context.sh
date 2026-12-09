@@ -14,12 +14,12 @@ ctx_unset() {
 
     while getopts :P: _opt ; do case $_opt in
         P) _params="$OPTARG" ;;
-        *) eval $(THROW 8 _internal1) ;;
+        *) return $(THROW 8 _internal1) ;;
     esac ; done ; shift $(( OPTIND - 1 ))
 
     # Guarnatee sanitary inputs
-    assert_args_set 1 "$1" || eval $(THROW $?)   # _pfx must not be null in this function
-    assert_pfx "$1" || eval $(THROW $?)
+    assert_args_set 1 "$1" || return $(THROW $?)   # _pfx must not be null in this function
+    assert_pfx "$1" || return $(THROW $?)
     [ "$_params" ] && assert_params "$_params"
 
     # Resolve passed variables and unset them
@@ -36,11 +36,11 @@ ctx_load_params() {
     local _fn="ctx_load_params" _cell="$1" _pfx="$2" _type _caller _params_type _type_defs _r_dset _p_dset
 
     # Guarantee sanitary inputs
-    assert_cellname "$1" || eval $(THROW $?)
-    assert_pfx "$_pfx" || eval $(THROW $?)
+    assert_cellname "$1" || return $(THROW $?)
+    assert_pfx "$_pfx" || return $(THROW $?)
 
     # Derive the cell type and store in context (existence of QCONF path is verified here as well)
-    _type=$(query_cell_type $_cell) || eval $(THROW $? ${_fn} $_cell)  # JAIL|VM
+    _type=$(query_cell_type $_cell) || return $(THROW $? ${_fn} $_cell)  # JAIL|VM
 
     # CONTEXT variables
     eval ${_pfx}TYPE=$_type
@@ -85,8 +85,8 @@ ctx_load_file() {
     local _fn="ctx_load_file" _file="$1" _pfx="$2" _params _params_eval
 
     # Guarantee sanitary inputs
-    is_path_exist -f "$_file" || eval $(THROW $?)
-    assert_pfx "$_pfx" || eval $(THROW $?)
+    is_path_exist -f "$_file" || return $(THROW $?)
+    assert_pfx "$_pfx" || return $(THROW $?)
 
     # First read the file to get PARAMS, then local them to prevent clobber before pfx is assigned
     # Key ends at the FIRST `=`. Values can contain them too (BHYVE_CUSTM="...,sectorsize=512")
@@ -108,8 +108,8 @@ ctx_load_mountpoints() {
     local _fn="ctx_load_mountpoints" _cell="$1" _pfx="$2" _r_dset _p_dset
 
     # Guarantee sanitary inputs
-    assert_cellname "$1" || eval $(THROW $?)
-    assert_pfx "$_pfx" || eval $(THROW $?)
+    assert_cellname "$1" || return $(THROW $?)
+    assert_pfx "$_pfx" || return $(THROW $?)
 
     _r_dset=$(ctx_get ${_pfx}R_DSET)
     _p_dset=$(ctx_get ${_pfx}P_DSET)
@@ -128,16 +128,16 @@ ctx_validate_params() {
 
     while getopts :l:p:P: _opt ; do case $_opt in
         l) _level="$OPTARG"  ;;
-        p) assert_pass   "$OPTARG" && _pass="$OPTARG"   || eval $(THROW $?) ;;
-        P) assert_params "$OPTARG" && _params="$OPTARG" || eval $(THROW $?) ;;
-        *)  eval $(THROW 8 _internal1) ;;
+        p) assert_pass   "$OPTARG" && _pass="$OPTARG"   || return $(THROW $?) ;;
+        P) assert_params "$OPTARG" && _params="$OPTARG" || return $(THROW $?) ;;
+        *)  return $(THROW 8 _internal1) ;;
     esac ; done ; shift $(( OPTIND - 1 ))
     _cell="$1" _pfx="$2"
 
     # Guarantee sanitary inputs
-    [ "$_cell" ] && ! assert_cellname "$_cell" && eval $(THROW $?)
-    assert_pfx "$_pfx" || eval $(THROW $?)
-    assert_int_comparison -g 1 -l 3 -- "$_level" || eval $(THROW $?)
+    [ "$_cell" ] && ! assert_cellname "$_cell" && return $(THROW $?)
+    assert_pfx "$_pfx" || return $(THROW $?)
+    assert_int_comparison -g 1 -l 3 -- "$_level" || return $(THROW $?)
 
     # If no PARAMS were passed, use the appropriate TYPE set and supplemental context globals
     : ${_params:="$(ctx_get ${_pfx}PARAMS_TYPE),$CTX_VALIDATE"}
@@ -147,9 +147,9 @@ ctx_validate_params() {
         eval  _value="\${${_pfx}$_param}"
 
         _validation_function="validate_param_$(conv_to_lower $_param)"
-        quiet type $_validation_function || eval $(THROW 6 $_fn "$_param" "$_validation_function")
+        quiet type $_validation_function || return $(THROW 6 $_fn "$_param" "$_validation_function")
         # _level _value _cell _pfx are downward-scoped to avoid 'param drilling' in validation
-        eval $_validation_function || PASS -c $_pass || eval $(THROW $?)
+        eval $_validation_function || PASS -c $_pass || return $(THROW $?)
     done
 }
 
@@ -158,14 +158,14 @@ ctx_load_runtime() {
     local _fn="ctx_load_runtime" _cell="$1" _pfx="$2"
 
     # Guarantee sanitary inputs
-    assert_cellname "$1" || eval $(THROW $?)
-    assert_pfx "$_pfx" || eval $(THROW $?)
+    assert_cellname "$1" || return $(THROW $?)
+    assert_pfx "$_pfx" || return $(THROW $?)
 
     if [ "$_cell" = "host" ] ; then
-        ctx_bootstrap_cell host $_pfx || eval $(THROW $?)
-        ctx_validate_params -l 3 -p 18 -P $PARAMS_HOST host $_pfx || eval $(THROW $?)
+        ctx_bootstrap_cell host $_pfx || return $(THROW $?)
+        ctx_validate_params -l 3 -p 18 -P $PARAMS_HOST host $_pfx || return $(THROW $?)
     else
-        ctx_load_file $D_RUNTM/$_cell/ctx.conf $_pfx || eval $(THROW $?)
+        ctx_load_file $D_RUNTM/$_cell/ctx.conf $_pfx || return $(THROW $?)
     fi
 }
 
@@ -175,17 +175,17 @@ ctx_write_runtime() {
     local _cell="$1" _pfx="$2" _rt_ctx _params _val _line _ctx
 
     while getopts P: _opt ; do case $_opt in
-        P) assert_params "$OPTARG" && _params="$OPTARG,$CONTEXT" || eval $(THROW $?) ;;
-        *)  eval $(THROW 8 _internal1) ;;
+        P) assert_params "$OPTARG" && _params="$OPTARG,$CONTEXT" || return $(THROW $?) ;;
+        *)  return $(THROW 8 _internal1) ;;
     esac ; done ; shift $(( OPTIND - 1 ))
     _cell="$1" _pfx="$2"
 
     #Guarantee sanitary inputs
-    assert_cellname "$1" || eval $(THROW $?)
-    assert_pfx "$_pfx" || eval $(THROW $?)
+    assert_cellname "$1" || return $(THROW $?)
+    assert_pfx "$_pfx" || return $(THROW $?)
 
     # Double check the function usage by requiring $1 to be equivalent to the _pfx ctx
-    [ "$_pfx" ] && { [ "$(ctx_get $_pfx)" = "$_cell" ] || eval $(THROW 7 _internal4) ;}
+    [ "$_pfx" ] && { [ "$(ctx_get $_pfx)" = "$_cell" ] || return $(THROW 7 _internal4) ;}
 
     # Remove runtime context if it exists, make sure the directory exists
     _rt_ctx=$(ctx_get ${_pfx}RT_CTX)
@@ -210,14 +210,14 @@ ctx_runtime_upsert() {
     local _fn="ctx_runtime_upsert" _cell="$1" _key="$2" _val="$3" _rt_ctx
 
     # Guarantee sanitary inputs. _val is allowed to be null, which blanks the key
-    assert_cellname "$_cell" || eval $(THROW $?)
-    assert_varname "$_key" || eval $(THROW $?)
+    assert_cellname "$_cell" || return $(THROW $?)
+    assert_varname "$_key" || return $(THROW $?)
 
     _rt_ctx=$D_RUNTM/$_cell/ctx.conf
-    is_path_exist -f $_rt_ctx || eval $(THROW $? _missing_context $_rt_ctx)
+    is_path_exist -f $_rt_ctx || return $(THROW $? _missing_context $_rt_ctx)
 
     # DEL/ADD avoids potential syntax pollution inherent to sed search-and-replace
-    sed -i '' -E "/^$_key=/d" $_rt_ctx || eval $(THROW 1 _generic "Failed to update: $_rt_ctx")
+    sed -i '' -E "/^$_key=/d" $_rt_ctx || return $(THROW 1 _generic "Failed to update: $_rt_ctx")
     echo "$_key=\"$_val\"" >> $_rt_ctx
     return 0
 }
@@ -244,22 +244,22 @@ ctx_bootstrap_cell() {
         p)  _passopt="-p $OPTARG" ;;
         P)  _paramsopt="-P $OPTARG" ;;
         r)  _rt="true" ;;
-        *)  eval $(THROW 8 _internal1) ;;
+        *)  return $(THROW 8 _internal1) ;;
     esac ; done ; shift $(( OPTIND - 1 ))
 
     _cell="$1" _pfx="$2"
     [ "$_pfx" ] && ctx_unset $_pfx    # Start from blank slate
 
     # Load the relevant data into the global namespace
-    ctx_load_params "$_cell" $_pfx || eval $(THROW $? $_fn "$_cell")
+    ctx_load_params "$_cell" $_pfx || return $(THROW $? $_fn "$_cell")
     ctx_load_mountpoints "$_cell" $_pfx
 
     # Optional validation and write runtime
     [ "$_level" != "0" ] && { ctx_validate_params $_levelopt $_passopt $_paramsopt $_cell $_pfx \
-        || eval $(THROW $? _generic "Cell validation failed") ;}
+        || return $(THROW $? _generic "Cell validation failed") ;}
 
     [ "$_rt" ] && { ctx_write_runtime $_paramsopt $_cell $_pfx \
-        || eval $(THROW $? _generic "Failed to write runtime context") ;}
+        || return $(THROW $? _generic "Failed to write runtime context") ;}
 
     return 0
 }

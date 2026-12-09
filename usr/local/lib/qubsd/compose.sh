@@ -5,16 +5,16 @@
 
 compose_start_cell_cmds() {
     local _fn="compose_start_cell_cmds" _cell="$1" _pfx="$2" _type
-    assert_cellname "$_cell" || eval $(THROW $?)
-    assert_pfx "$_pfx" || eval $(THROW $?)
+    assert_cellname "$_cell" || return $(THROW $?)
+    assert_pfx "$_pfx" || return $(THROW $?)
 
     _type=$(ctx_get ${_pfx}TYPE)
-    [ "$_type" ] || _type=$(query_cell_type $_cell) || eval $(THROW $?)
+    [ "$_type" ] || _type=$(query_cell_type $_cell) || return $(THROW $?)
 
     case $_type in
         JAIL) append _CMDS "jail -c $_cell" ;;
         VM)   append _CMDS "/bin/sh $QLEXEC/exec.bhyve $_cell" ;;
-        *)    eval $(THROW 7 _generic "Cell < $_cell > is neither a jail nor a VM") ;;
+        *)    return $(THROW 7 _generic "Cell < $_cell > is neither a jail nor a VM") ;;
     esac
     return 0
 
@@ -22,16 +22,16 @@ compose_start_cell_cmds() {
 
 compose_stop_cell_cmds() {
     local _fn="compose_stop_cell_cmds" _cell="$1" _pfx="$2" _type=
-    assert_cellname "$_cell" || eval $(THROW $?)
-    assert_pfx "$_pfx" || eval $(THROW $?)
+    assert_cellname "$_cell" || return $(THROW $?)
+    assert_pfx "$_pfx" || return $(THROW $?)
 
     _type=$(ctx_get ${_pfx}TYPE)
-    [ "$_type" ] || _type=$(query_cell_type $_cell) || eval $(THROW $?)
+    [ "$_type" ] || _type=$(query_cell_type $_cell) || return $(THROW $?)
 
     case $_type in
         JAIL) append _CMDS "jail -r $_cell" ;;
         VM)   append _CMDS "exec.bhyve $_cell stop" ;;
-        *)    eval $(THROW 7 _generic "Cell < $_cell > is neither a jail nor a VM") ;;
+        *)    return $(THROW 7 _generic "Cell < $_cell > is neither a jail nor a VM") ;;
     esac
     return 0
 }
@@ -77,9 +77,9 @@ _resolve_gw_context() {
 _resolve_available_ipv4() {
     local _fn="_resolve_available_ipv4" _varname="$1" _ip1="$2" _ip3="$3" _sub="$4" _reserve="$5"
     local _config_ips _used _new_ip
-    assert_int_comparison -g 0 -L 255 -- "$_ip1" || eval $(THROW $? _generic "Invalid _ip1")
-    assert_int_comparison -g 0 -L 255 -- "$_ip3" || eval $(THROW $? _generic "Invalid _ip3")
-    assert_int_comparison -g 0 -L 31  -- "$_sub" || eval $(THROW $? _generic "Invalid _sub")
+    assert_int_comparison -g 0 -L 255 -- "$_ip1" || return $(THROW $? _generic "Invalid _ip1")
+    assert_int_comparison -g 0 -L 255 -- "$_ip3" || return $(THROW $? _generic "Invalid _ip3")
+    assert_int_comparison -g 0 -L 31  -- "$_sub" || return $(THROW $? _generic "Invalid _sub")
 
     # Assemble the full list of used IPs for the comparison
     query_runtime_ips   # Sets global $RT_IPS
@@ -100,7 +100,7 @@ _resolve_available_ipv4() {
             }
             exit 1                                 # Failure. Exhausted the search space
         }
-    ') || eval $(THROW 213 $_fn $_ip1 $_ip3)
+    ') || return $(THROW 213 $_fn $_ip1 $_ip3)
 
     # Again, we need to both A) return a useful result ; and B) update the global cache. Thus `eval`
     eval $_varname="$_new_ip"
@@ -129,7 +129,7 @@ _resolve_available_epair() {
             }
             exit 1                                # Failure. Exhausted the search space
         }
-    ') || eval $(THROW 213 $_fn)
+    ') || return $(THROW 213 $_fn)
 
     # Again, we need to both A) return a useful result ; and B) update the global cache. Thus `eval`
     eval "$_varname"="$_new_ep"
@@ -159,7 +159,7 @@ _resolve_available_tap() {
             }
             exit 1                              # Failure. Exhausted the search space
         }
-    ') || eval $(THROW 213 $_fn)
+    ') || return $(THROW 213 $_fn)
 
     # Again, we need to both A) return a useful result ; and B) update the global cache. Thus `eval`
     eval "$_varname"="$_new_tap"
@@ -312,8 +312,8 @@ compose_network_construction_cmds() {
     local __cl __cl_cut __cl_type __cl_ipv4 __cl_mtu __cl_gw __cl_extif __cl_isgw
     local __gw __gw_cut __gw_type __gw_mtu __gw_intif
 
-    assert_args_set 1 "$_cell" || eval $(THROW $?)
-    assert_pfx "$_pfx" || eval $(THROW $?)
+    assert_args_set 1 "$_cell" || return $(THROW $?)
+    assert_pfx "$_pfx" || return $(THROW $?)
 
     # Set all necessary context elements
     _resolve_cl_context $_cell $_pfx       # Downward scoped client variables
@@ -355,7 +355,7 @@ _resolve_snapname_rootenv() {
     [ "$ROOTSNAPS" ] && _rootsnaps=$(echo "$ROOTSNAPS" | grep -E "^$_dset@")
     if [ -z "$_rootsnaps" ] ; then
         unset ROOTSNAPS
-        query_rootsnaps $_dset || eval $(THROW $?)
+        query_rootsnaps $_dset || return $(THROW $?)
         _rootsnaps=$ROOTSNAPS
     fi
     _rootsnaps=$(echo "$_rootsnaps" | awk '{a[NR]=$0} END{for(i=NR;i>=1;i--) print a[i]}')
@@ -395,7 +395,7 @@ _resolve_snapname_persist() {
     [ "$PERSISTSNAPS" ] && _persistsnaps=$(echo "$PERSISTSNAPS" | grep -E "^$_dset")
     if [ -z "$_persistsnaps" ] ; then
         unset PERSISTSNAPS
-        query_persistsnaps $_dset || eval $(THROW $?)
+        query_persistsnaps $_dset || return $(THROW $?)
         _persistsnaps="$PERSISTSNAPS"
     fi
 
@@ -412,7 +412,7 @@ _resolve_snapname_persist() {
 compose_reclone_root_cmds() {
     local _fn="compose_reclone_root_cmds" _cell="$1" _pfx="$2" _pfxloc="rrc_"
     local  _rt_ctx _rootenv _snap _die _r_mnt _r_dset _r_zfs_mnt
-    assert_args_set 1 "$1" || eval $(THROW $?)
+    assert_args_set 1 "$1" || return $(THROW $?)
 
     # Dereference the required context variables
     _rt_ctx=$(ctx_get ${_pfx}RT_CTX)
@@ -422,14 +422,14 @@ compose_reclone_root_cmds() {
     _r_mnt=$(ctx_get ${_pfx}R_MNT)
 
     # Need the root dataset of the rootenv, to choose the snapshot
-    ctx_bootstrap_cell $_rootenv $_pfxloc || eval $(THROW $? _generic "< $_rootenv > bootstrap failed")
+    ctx_bootstrap_cell $_rootenv $_pfxloc || return $(THROW $? _generic "< $_rootenv > bootstrap failed")
 
     # Use exit code to determine if a new snapshot is needed/possible, for most recent rootenv state
     _snap=$(_resolve_snapname_rootenv $(ctx_get ${_pfxloc}R_DSET))
     case $? in
         0)  : ;;
         2) append _CMDS "zfs snapshot -o qb:ttl=1m $_snap" ;;
-        *)  eval $(THROW $? _generic "failed to get root snapshot name") ;;
+        *)  return $(THROW $? _generic "failed to get root snapshot name") ;;
     esac
 
     if [ "$_r_mnt" ] ; then
@@ -448,7 +448,7 @@ compose_reclone_root_cmds() {
 compose_reclone_persist_cmds() {
     local _fn="compose_reclone_persist_cmds" _cell="$1" _pfx="$2" _pfxloc="prc_"
     local _rt_ctx _snap _p_mnt _p_dset
-    assert_args_set 1 "$_cell" || eval $(THROW $?)
+    assert_args_set 1 "$_cell" || return $(THROW $?)
 
     # Dereference the required context variables
     _rt_ctx=$(ctx_get ${_pfx}RT_CTX)
@@ -458,14 +458,14 @@ compose_reclone_persist_cmds() {
     _p_mnt=$(ctx_get ${_pfx}P_MNT)
 
     # Need the persist dataset of the template, to choose the snapshot
-    ctx_bootstrap_cell $_template $_pfxloc || eval $(THROW $? _generic "< $_template > bootstrap failed")
+    ctx_bootstrap_cell $_template $_pfxloc || return $(THROW $? _generic "< $_template > bootstrap failed")
 
     # Use exit code to determine if a new snapshot is needed/possible, for most recent persist state
     _snap=$(_resolve_snapname_persist $(ctx_get ${_pfxloc}P_DSET))
     case $? in
         0) : ;;
         2) append _CMDS "zfs snapshot -o qb:ttl=1m $_snap" ;;
-        *)  eval $(THROW $? _generic "failed to get persistent snapshot name")  ;;
+        *)  return $(THROW $? _generic "failed to get persistent snapshot name")  ;;
     esac
 
     if [ "$_p_mnt" ] ; then
@@ -493,7 +493,7 @@ compose_reclone_persist_cmds() {
 _resolve_bhyve_slot() {
     local _fn="_resolve_bhyve_slot"
     __slot=$(( __slot + 1 ))
-    [ $__slot -le 28 ] || eval $(THROW 53 $_fn)   # bhyve has no slot above 31. Never overflow
+    [ $__slot -le 28 ] || return $(THROW 53 $_fn)   # bhyve has no slot above 31. Never overflow
 }
 
 _resolve_bhyve_cpu() {
@@ -525,7 +525,7 @@ _resolve_bhyve_zvols() {
     _p_dset=$(ctx_get ${_pfx}P_DSET)
     _src=$_p_dset
     if [ "$(ctx_get ${_pfx}CLASS)" = "dispVM" ] ; then
-        ctx_bootstrap_cell $(ctx_get ${_pfx}TEMPLATE) $_pfxloc || eval $(THROW $?)
+        ctx_bootstrap_cell $(ctx_get ${_pfx}TEMPLATE) $_pfxloc || return $(THROW $?)
         _src=$(ctx_get ${_pfxloc}P_DSET)
     fi
 
@@ -537,20 +537,20 @@ _resolve_bhyve_disks() {
     local _fn="_resolve_bhyve_disks" _cell="$1" _pfx="$2" _zvols _vol
 
     # Root zvol is always the first disk (boot)
-    _resolve_bhyve_slot || eval $(THROW $?)
+    _resolve_bhyve_slot || return $(THROW $?)
     __bhy_devs="/dev/zvol/$(ctx_get ${_pfx}R_DSET)"
     __bhy_blk="-s $__slot,virtio-blk,$__bhy_devs"
 
     # Every persist zvol is attached, not just the last one found
-    _zvols=$(_resolve_bhyve_zvols $_cell $_pfx) || eval $(THROW $?)
+    _zvols=$(_resolve_bhyve_zvols $_cell $_pfx) || return $(THROW $?)
     for _vol in $_zvols ; do
-        _resolve_bhyve_slot || eval $(THROW $?)
+        _resolve_bhyve_slot || return $(THROW $?)
         __bhy_blk="$__bhy_blk -s $__slot,virtio-blk,/dev/zvol/$_vol"
         __bhy_devs="$__bhy_devs /dev/zvol/$_vol"
     done
 
     # 9p shares a host directory with the VM, for file transfer
-    _resolve_bhyve_slot || eval $(THROW $?)
+    _resolve_bhyve_slot || return $(THROW $?)
     __bhy_9p="-s $__slot,virtio-9p,xfer=$D_XFER/$_cell"
 }
 
@@ -563,7 +563,7 @@ _resolve_bhyve_custm() {
         case $_word in
             none) return 0 ;;  # Not a real device, just a placeholder
             '#',*)
-                _resolve_bhyve_slot || eval $(THROW $?)
+                _resolve_bhyve_slot || return $(THROW $?)
                 _word="$__slot${_word#?}"   # Swap the leading `#` for the slot number
             ;;
         esac
@@ -578,7 +578,7 @@ _resolve_bhyve_ppt() {
     case $_ppt in ''|none) return 0 ;; esac
 
     for _pci in $_ppt ; do
-        _resolve_bhyve_slot || eval $(THROW $?)
+        _resolve_bhyve_slot || return $(THROW $?)
         __bhy_ppt="${__bhy_ppt:+$__bhy_ppt }-s $__slot,passthru,$_pci"
     done
 }
@@ -590,7 +590,7 @@ _resolve_bhyve_vtnet() {
 
     _taps="$(ctx_get ${_pfx}EXT_IF),$(ctx_get ${_pfx}INT_IF),$(ctx_get ${_pfx}AUX_IF)"
     for _tap in $(echo "$_taps" | tr ',' ' ') ; do
-        _resolve_bhyve_slot || eval $(THROW $?)
+        _resolve_bhyve_slot || return $(THROW $?)
         __bhy_net="${__bhy_net:+$__bhy_net }-s $__slot,virtio-net,${_tap##*_}"  # Drop <client>_
     done
 }
@@ -605,7 +605,7 @@ _resolve_bhyve_fbuf() {
     _used=$(hush sockstat -P tcp | awk '{print $6}' | sed -En "s/.*:([0-9]+)\$/\1/p")
     while echo_grep -q "$_used" "$_port" ; do
         _port=$(( _port + 1 ))
-        [ $_port -lt 6000 ] || eval $(THROW 55 $_fn)
+        [ $_port -lt 6000 ] || return $(THROW 55 $_fn)
     done
 
     __bhy_fbuf="-s 29,fbuf,tcp=127.0.0.1:$_port,w=1920,h=1080 -s 30,xhci,tablet"
@@ -620,7 +620,7 @@ _resolve_bhyve_console() {
 
     # tmux refuses duplicate session names. Without this, the launch fails with no explanation
     if ! is_bhyve_ready $_cell && quiet /usr/local/bin/tmux has-session -t "=$_cell" ; then
-        eval $(THROW 54 $_fn $_cell $_cell)
+        return $(THROW 54 $_fn $_cell $_cell)
     fi
 
     __bhy_com="-l com1,stdio"
@@ -636,18 +636,18 @@ compose_bhyve_launch_cmds() {
     local __slot=0 __bhy_cpu __bhy_pin __bhy_mem __bhy_wire __bhy_blk __bhy_devs __bhy_9p
     local __bhy_custm __bhy_ppt __bhy_net __bhy_fbuf __bhy_com __bhy_tmux
 
-    assert_args_set 1 "$_cell" || eval $(THROW $?)
-    assert_pfx "$_pfx" || eval $(THROW $?)
+    assert_args_set 1 "$_cell" || return $(THROW $?)
+    assert_pfx "$_pfx" || return $(THROW $?)
 
     # Order matters for anything that takes a PCI slot. It's the same order the guest will see
     _resolve_bhyve_cpu     $_cell $_pfx
     _resolve_bhyve_memory  $_cell $_pfx
-    _resolve_bhyve_disks   $_cell $_pfx || eval $(THROW $?)
-    _resolve_bhyve_custm   $_cell $_pfx || eval $(THROW $?)
-    _resolve_bhyve_ppt     $_cell $_pfx || eval $(THROW $?)
-    _resolve_bhyve_vtnet   $_cell $_pfx || eval $(THROW $?)
-    _resolve_bhyve_fbuf    $_cell $_pfx || eval $(THROW $?)
-    _resolve_bhyve_console $_cell $_pfx || eval $(THROW $?)
+    _resolve_bhyve_disks   $_cell $_pfx || return $(THROW $?)
+    _resolve_bhyve_custm   $_cell $_pfx || return $(THROW $?)
+    _resolve_bhyve_ppt     $_cell $_pfx || return $(THROW $?)
+    _resolve_bhyve_vtnet   $_cell $_pfx || return $(THROW $?)
+    _resolve_bhyve_fbuf    $_cell $_pfx || return $(THROW $?)
+    _resolve_bhyve_console $_cell $_pfx || return $(THROW $?)
 
     # Static options. Hostbridge follows the CPU vendor, and quBSD VMs always boot via UEFI
     _bhopts=$(ctx_get ${_pfx}BHYVEOPTS)
@@ -671,8 +671,8 @@ compose_bhyve_launch_cmds() {
 compose_bhyve_tap_cmds() {
     local _fn="compose_bhyve_tap_cmds" _cell="$1" _pfx="$2"
     local _gw _clients _client _count _tap _ext_if="" _int_if="" _aux_if=""
-    assert_args_set 1 "$_cell" || eval $(THROW $?)
-    assert_pfx "$_pfx" || eval $(THROW $?)
+    assert_args_set 1 "$_cell" || return $(THROW $?)
+    assert_pfx "$_pfx" || return $(THROW $?)
 
     _gw=$(ctx_get ${_pfx}GATEWAY)
     _count=$(ctx_get ${_pfx}TAPS)
@@ -681,16 +681,16 @@ compose_bhyve_tap_cmds() {
     # Resolve an unused tap for each purpose. `true` reserves it, so the next one cant collide
     case $_gw in
         ''|none) : ;;  # No gateway, no EXT_IF
-        *)  _resolve_available_tap _tap true || eval $(THROW $?)
+        *)  _resolve_available_tap _tap true || return $(THROW $?)
             _ext_if=$_tap
         ;;
     esac
     for _client in $_clients ; do
-        _resolve_available_tap _tap true || eval $(THROW $?)
+        _resolve_available_tap _tap true || return $(THROW $?)
         _int_if="${_int_if:+$_int_if,}${_client}_$_tap"
     done
     while [ "${_count:-0}" -gt 0 ] ; do
-        _resolve_available_tap _tap true || eval $(THROW $?)
+        _resolve_available_tap _tap true || return $(THROW $?)
         _aux_if="${_aux_if:+$_aux_if,}$_tap"
         _count=$(( _count - 1 ))
     done
@@ -721,7 +721,7 @@ compose_bhyve_ppt_attach_cmds() {
         _sel="pci$(echo $_pci | tr '/' ':')"   # pciconf/devctl selector format
         _drv=$(hush pciconf -l $_sel | sed -En "s/^([^@]+)@.*/\1/p")
         case $_drv in
-            '')        eval $(THROW 56 $_fn $_pci) ;;   # Not on this machine
+            '')        return $(THROW 56 $_fn $_pci) ;;   # Not on this machine
             ppt[0-9]*) : ;;                             # Already ppt. Nothing to do
             *)         append _CMDS "devctl set driver -f $_sel ppt" ;;
         esac
@@ -754,8 +754,8 @@ compose_bhyve_ppt_return_cmds() {
 # release, and to clear out what a dead VM left behind (stale runtime loaded to its own _pfx)
 compose_bhyve_teardown_cmds() {
     local _fn="compose_bhyve_teardown_cmds" _cell="$1" _pfx="$2" _gw _entry _ext_if _aux_if
-    assert_args_set 1 "$_cell" || eval $(THROW $?)
-    assert_pfx "$_pfx" || eval $(THROW $?)
+    assert_args_set 1 "$_cell" || return $(THROW $?)
+    assert_pfx "$_pfx" || return $(THROW $?)
 
     # The vmm instance outlives the bhyve process, and holds its memory/ppt until destroyed.
     # PASS 1, because it's not a failure if someone else already got rid of it
@@ -784,7 +784,7 @@ compose_bhyve_teardown_cmds() {
 compose_reclone_persist_vm_cmds() {
     local _fn="compose_reclone_persist_vm_cmds" _cell="$1" _pfx="$2" _pfxloc="rpv_"
     local _template _p_zfs _p_dset _p_mnt _t_dset _dsets _dset _snap _written _stale=""
-    assert_args_set 1 "$_cell" || eval $(THROW $?)
+    assert_args_set 1 "$_cell" || return $(THROW $?)
 
     # Dereference the required context variables
     _template=$(ctx_get ${_pfx}TEMPLATE)
@@ -794,10 +794,10 @@ compose_reclone_persist_vm_cmds() {
 
     # Need the persist dataset of the template, and all of its children
     ctx_bootstrap_cell $_template $_pfxloc \
-        || eval $(THROW $? _generic "< $_template > bootstrap failed")
+        || return $(THROW $? _generic "< $_template > bootstrap failed")
     _t_dset=$(ctx_get ${_pfxloc}P_DSET)
     _dsets=$(hush zfs list -Hro name $_t_dset)
-    [ "$_dsets" ] || eval $(THROW 125 $_fn $_template $_t_dset)
+    [ "$_dsets" ] || return $(THROW 125 $_fn $_template $_t_dset)
 
     # The newest snapshot is reused, but only if every dataset has it, and none changed since
     _snap=$(hush zfs list -Ht snapshot -o name -s creation $_t_dset | tail -1)
@@ -833,8 +833,8 @@ compose_reclone_persist_vm_cmds() {
 compose_bhyve_dataset_cmds() {
     local _fn="compose_bhyve_dataset_cmds" _state="$1" _cell="$2" _pfx="$3"
     local _class _template _p_dset _persist _zvols _has _now
-    assert_args_set 2 "$_state" "$_cell" || eval $(THROW $?)
-    assert_pfx "$_pfx" || eval $(THROW $?)
+    assert_args_set 2 "$_state" "$_cell" || return $(THROW $?)
+    assert_pfx "$_pfx" || return $(THROW $?)
 
     # R_MNT/P_MNT attest to which datasets exist, and the reclones rely on it. Take that from
     # zfs, not from RT_CTX: a start that dies between two clones, leaves its record ahead of reality
@@ -848,7 +848,7 @@ compose_bhyve_dataset_cmds() {
     # By convention, the zvol named `persist` holds the overlay, and is the one that host mounts.
     # (Encrypted persist isnt handled for VMs yet. There is no `zfs mount -l` equivalent here)
     _persist=$_p_dset/persist
-    _zvols=$(_resolve_bhyve_zvols $_cell $_pfx) || eval $(THROW $?)
+    _zvols=$(_resolve_bhyve_zvols $_cell $_pfx) || return $(THROW $?)
     _has=$(echo_grep "$_zvols" "$_persist")     # VM will have one (after any reclone)
     _now=$(hush zfs list -Ho name $_persist)    # One exists at this moment
 
@@ -859,13 +859,13 @@ compose_bhyve_dataset_cmds() {
 
     # Only clone/reclone for non-rootVMs. Otherwise we'll destroy the rootVM
     if [ ! "$_class" = "rootVM" ] ; then
-        compose_reclone_root_cmds $_cell $_pfx || eval $(THROW $?)
+        compose_reclone_root_cmds $_cell $_pfx || return $(THROW $?)
     fi
 
     # A dispVM gets a fresh clone of its template, and the template user is renamed to its own.
     # That needs the new persist mounted. For online, it's only mounted long enough for the fix
     if [ "$_class" = "dispVM" ] ; then
-        compose_reclone_persist_vm_cmds $_cell $_pfx || eval $(THROW $?)
+        compose_reclone_persist_vm_cmds $_cell $_pfx || return $(THROW $?)
         if [ "$_has" ] ; then
             append _CMDS "op_mount_vm_persist $_persist $(ctx_get ${_pfx}P_MNT)"
             append _CMDS "op_rename_user $_cell $_template $(ctx_get ${_pfx}P_MNT) $OV_VM"

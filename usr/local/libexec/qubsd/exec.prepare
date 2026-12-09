@@ -17,7 +17,7 @@ resolve_runtime_context() {
     # If OWNER is empty, then qb isnt coordinating, and `jail` must initialize the runtime context
     if [ -z "$OWNER" ] ; then
         # p_dsets are cloned from rootenv, disps from their template. They might not yet exist
-        ctx_bootstrap_cell -l 3 -p 169,170 -r $CELL || eval $(THROW $?)
+        ctx_bootstrap_cell -l 3 -p 169,170 -r $CELL || return $(THROW $?)
     fi
     return 0
 }
@@ -52,23 +52,23 @@ compose_commands() {
 
     # Only clone/reclone for non-rootjails. Otherwise we'll destroy the rootjail
     if [ ! "$CLASS" = "rootjail" ] ; then
-        compose_reclone_root_cmds $CELL || eval $(THROW $?)
+        compose_reclone_root_cmds $CELL || return $(THROW $?)
     fi
 
     # Only clone/reclone for dispjails. Otherwise we'll destroy the appjail persistent data
     if [ "$CLASS" = "dispjail" ] ; then
-        compose_reclone_persist_cmds $CELL || eval $(THROW $?)
+        compose_reclone_persist_cmds $CELL || return $(THROW $?)
     fi
 }
 
 main() {
     local _fn="main"
 
-    resolve_runtime_context || eval $(THROW $?)
+    resolve_runtime_context || return $(THROW $?)
 
-    compose_commands || eval $(THROW $?)
+    compose_commands || return $(THROW $?)
 
-    execute_commands "$_CMDS" || eval $(THROW $?)
+    execute_commands "$_CMDS" || return $(THROW $?)
 
     # Successful completion of all tasks. Keep RT_CTX by removing it from the trap stack
     ! echo_grep -q "$DRY_RUN" '(true|TRUE|True)' && trap_pop

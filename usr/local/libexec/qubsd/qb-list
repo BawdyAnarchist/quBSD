@@ -7,9 +7,9 @@ trap_init
 parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG _pos1 _pos2 _level=2
     while getopts c:hp:sz _opt ; do case $_opt in
-        c) CELL="$OPTARG" ; assert_optarg || eval $(THROW $?) ;;
+        c) CELL="$OPTARG" ; assert_optarg || return $(THROW $?) ;;
         h) WARN usage ; cat $ERR ; exit 0 ;;
-        p) PARAM="$OPTARG" ; assert_optarg || eval $(THROW $?) ;;
+        p) PARAM="$OPTARG" ; assert_optarg || return $(THROW $?) ;;
         s) snaps="true" ;;
         z) zfs="true" ;;
         *) exit 1 ;;  # getopts handles the warning
@@ -37,11 +37,11 @@ parse_args() {
     [ "$PARAM" ] && PARAM=$(conv_to_upper "$PARAM")
 
     # Sanitize missing cell
-    { [ "$snaps" ] || [ "$zfs" ] ;} && [ -z "$CELL" ] && eval $(THROW 4 blank_cell)
+    { [ "$snaps" ] || [ "$zfs" ] ;} && [ -z "$CELL" ] && return $(THROW 4 blank_cell)
 
     # Validate CELL and/or PARAM
-    [ "$CELL" ] && { validate_cellname $CELL || eval $(THROW $?) ;}
-    [ "$PARAM" ] && { assert_param $PARAM || eval $(THROW $?) ;}
+    [ "$CELL" ] && { validate_cellname $CELL || return $(THROW $?) ;}
+    [ "$PARAM" ] && { assert_param $PARAM || return $(THROW $?) ;}
     return 0
 }
 
@@ -56,7 +56,7 @@ retrieve_data() {
         [ "$snaps" ] && query_rootsnaps $R_DSET && query_persistsnaps $P_DSET
         [ "$zfs" ] && query_datasets "$R_DSET $P_DSET"
     else
-        params=$(query_param_values $PARAM) || eval $(THROW $?)
+        params=$(query_param_values $PARAM) || return $(THROW $?)
     fi
     return 0
 }
@@ -115,8 +115,8 @@ write_results() {
 main() {
     local _fn="main"
 
-    parse_args "$@" || eval $(THROW $?)
-    retrieve_data   || eval $(THROW $?)
+    parse_args "$@" || return $(THROW $?)
+    retrieve_data   || return $(THROW $?)
     write_results
     cat $RESULTS | column -t
 }

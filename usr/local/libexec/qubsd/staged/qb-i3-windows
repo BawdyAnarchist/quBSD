@@ -54,7 +54,7 @@ main() {
         *) compose_list_windows_commands ;;
     esac
 
-#    execute_commands "$_CMDS" || eval $(THROW $?)
+#    execute_commands "$_CMDS" || return $(THROW $?)
 }
 
 main "$@" || FATAL

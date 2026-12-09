@@ -11,7 +11,7 @@ trap 'exit 0' HUP INT TERM QUIT
 parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG _conf="$QETC/qb-stat.conf" _col _func _key _i=0
     while getopts c:h _opt ; do case $_opt in
-        c) COLM="$OPTARG" ; assert_optarg || eval $(THROW $?) ;;
+        c) COLM="$OPTARG" ; assert_optarg || return $(THROW $?) ;;
         h) WARN usage ; cat $ERR ; exit 0 ;;
         *) exit 1 ;;  # getopts handles the warning
     esac  ;  done  ;  shift $(( OPTIND - 1 ))
@@ -41,7 +41,7 @@ parse_args() {
             GETTERS="$GETTERS $_col"
         else
             _func="_retrieve_stat_$(conv_to_lower $_col)"
-            quiet type $_func || eval $(THROW 4 bad_column "$_col" "$_conf" "$PARAMS_BASE")
+            quiet type $_func || return $(THROW 4 bad_column "$_col" "$_conf" "$PARAMS_BASE")
             GETTERS="$GETTERS $_func"
         fi
     done
@@ -52,7 +52,7 @@ parse_args() {
         _i=$(( _i + 1 ))
         { [ "$COLM" = "$_col" ] || [ "$COLM" = "$_i" ] ;} && _key=$_i && break
     done
-    [ "$_key" ] || eval $(THROW 4 bad_sort "$COLM" "$COLS")
+    [ "$_key" ] || return $(THROW 4 bad_sort "$COLM" "$COLS")
 
     # Measured columns are numbers, most useful with the largest on top. The rest sort as text.
     # [-h] understands the K/M/G suffixes. [-s] keeps cells with equal values in name order
@@ -274,7 +274,7 @@ print_data() {
 main() {
     local _fn="main"
 
-    parse_args "$@" || eval $(THROW $?)
+    parse_args "$@" || return $(THROW $?)
 
     while : ; do
         quiet retrieve_data   # Quiet, to prevent errors from flashing onscreen between frames

@@ -17,8 +17,8 @@ parse_args() {
     esac  ;  done  ;  shift $(( OPTIND - 1 ))
 
     : ${FILE:=$HOME/.config/i3/i3launch.conf}
-    is_path_exist $FILE || eval $(THROW $? missing_conf "$FILE")
-    assert_int_comparison -g 5 -l 600 || eval $(THROW $? timeout)
+    is_path_exist $FILE || return $(THROW $? missing_conf "$FILE")
+    assert_int_comparison -g 5 -l 600 || return $(THROW $? timeout)
 
 
 }
@@ -127,7 +127,7 @@ execute_commands() {
 main() {
     local _fn="main"
 
-    parse_config "$@" || eval $(THROW $?)
+    parse_config "$@" || return $(THROW $?)
 
     # Start jails first before launching
     # DEAD FOR NOW UNTIL qb-start and lib funcs are ready

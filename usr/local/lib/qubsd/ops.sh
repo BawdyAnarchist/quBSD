@@ -8,20 +8,20 @@
 # Hand the persist zvol back to the VM. dev volmode hides guest partitions/labels from host
 op_umount_vm_persist() {
     local _fn="op_umount_vm_persist" _dset _dev _count=0
-    assert_args_set 1 "$1" && _dset="$1" || eval $(THROW $?)
+    assert_args_set 1 "$1" && _dset="$1" || return $(THROW $?)
     _dev=/dev/zvol/$_dset
 
     # umount fails if something on host is still using the mountpoint. That must stop a launch
     if mount | grep -qs "^$_dev " ; then
-        umount $_dev || eval $(THROW 246 $_fn $_dev)
+        umount $_dev || return $(THROW 246 $_fn $_dev)
     fi
 
-    zfs set volmode=dev $_dset || eval $(THROW 120)
+    zfs set volmode=dev $_dset || return $(THROW 120)
 
     # The device node is replaced asynchronously. No blind sleep: wait for geom to let go, and
     # the plain cdev to exist. (zfs can wait 10 secs on a busy zvol. The limit must exceed that)
     until [ -c "$_dev" ] && ! sysctl -n kern.geom.conftxt | grep -qs " zvol/$_dset " ; do
-        [ $_count -lt 150 ] || eval $(THROW 245 ${_fn}_2 $_dev)
+        [ $_count -lt 150 ] || return $(THROW 245 ${_fn}_2 $_dev)
         sleep .1 ; _count=$(( _count + 1 ))
     done
 }
@@ -30,12 +30,12 @@ op_umount_vm_persist() {
 # requires geom volmode, and the provider only appears a moment after the property changes
 op_mount_vm_persist() {
     local _fn="op_mount_vm_persist" _dset _mnt _dev _count=0
-    assert_args_set 2 "$1" "$2" && _dset="$1" _mnt="$2" || eval $(THROW $?)
+    assert_args_set 2 "$1" "$2" && _dset="$1" _mnt="$2" || return $(THROW $?)
     _dev=/dev/zvol/$_dset
 
     mount | grep -qs "^$_dev " && return 0   # Already mounted. Release must be repeatable
 
-    zfs set volmode=geom $_dset || eval $(THROW 120)
+    zfs set volmode=geom $_dset || return $(THROW 120)
 
     # Poll for the provider and its device node, instead of a blind sleep. If it never shows,
     # carry on anyways after 3 secs. The mount attempt below is what really decides
@@ -64,7 +64,7 @@ op_wait_vm_disks() {
 
     for _dev in "$@" ; do
         until [ -c "$_dev" ] ; do
-            [ $_count -lt 50 ] || eval $(THROW 245 $_fn $_dev)
+            [ $_count -lt 50 ] || return $(THROW 245 $_fn $_dev)
             sleep .1 ; _count=$(( _count + 1 ))
         done
     done
@@ -75,7 +75,7 @@ op_wait_vm_disks() {
 # if the paths arent there (a VM persist that host couldnt mount)
 op_rename_user() {
     local _fn="op_rename_user" _cell _templ _p_mnt _etc
-    assert_args_set 4 "$1" "$2" "$3" "$4" && _cell="$1" _templ="$2" _p_mnt="$3" || eval $(THROW $?)
+    assert_args_set 4 "$1" "$2" "$3" "$4" && _cell="$1" _templ="$2" _p_mnt="$3" || return $(THROW $?)
     _etc=$_p_mnt/$4/etc
 
     # Drop the flags, then rename the home directory from template to disp name

@@ -41,10 +41,10 @@ spawn_trapdoor() {
     if is_dry_run ; then
         append _CMDS "$_BHYVE"   # Not run from here. Printed, because the trapdoor would run it
     else
-        echo "$_BHYVE" > $RT_CMD || eval $(THROW 1 _generic "Failed to write: $RT_CMD")
+        echo "$_BHYVE" > $RT_CMD || return $(THROW 1 _generic "Failed to write: $RT_CMD")
     fi
 
-    execute_commands "$_CMDS" || eval $(THROW $?)
+    execute_commands "$_CMDS" || return $(THROW $?)
 }
 
 # bhyve sets its own proc title only after every device is initialized (taps opened, ppt attached,
@@ -55,10 +55,10 @@ await_bhyve() {
 
     until is_bhyve_ready $CELL ; do
         # No trapdoor means that bhyve died, and that its release was already performed
-        query_trapdoor > /dev/null || eval $(THROW 242 $_fn $CELL $CELL)
+        query_trapdoor > /dev/null || return $(THROW 242 $_fn $CELL $CELL)
 
         # Not a tuning knob, just a watchdog. A bad ppt device can stall bhyve for a long while
-        [ $_count -lt 600 ] || eval $(THROW 243 ${_fn}_2 $CELL)
+        [ $_count -lt 600 ] || return $(THROW 243 ${_fn}_2 $CELL)
         sleep .1 ; _count=$(( _count + 1 ))
     done
 }
@@ -88,7 +88,7 @@ main_start() {
     # Same as jail: a running VM cant be created twice. DRY_RUN only prints, so it's let through.
     # The 2nd check catches a bhyve that outlived its trapdoor (it still needs a `stop` first)
     if is_cell_running $CELL || is_bhyve_ready $CELL ; then
-        is_dry_run || eval $(THROW 203 $_fn $CELL)
+        is_dry_run || return $(THROW 203 $_fn $CELL)
     fi
 
     # From here until bhyve is up, any failure (or ^C) returns the host to its resting state.
@@ -96,10 +96,10 @@ main_start() {
     is_dry_run || trap_push "$EXEC stop"
     trap 'exit 1' HUP INT TERM QUIT
 
-    life_bhyve_prepare  $CELL || eval $(THROW $?)
-    life_bhyve_prestart $CELL || eval $(THROW $?)
-    spawn_trapdoor            || eval $(THROW $?)
-    await_bhyve               || eval $(THROW $?)
+    life_bhyve_prepare  $CELL || return $(THROW $?)
+    life_bhyve_prestart $CELL || return $(THROW $?)
+    spawn_trapdoor            || return $(THROW $?)
+    await_bhyve               || return $(THROW $?)
 
     # VM is up, and the trapdoor owns its teardown now. Remove the stop trap
     is_dry_run || trap_pop
@@ -118,25 +118,25 @@ main_stop() {
 
     # Runtime context knows the taps and devices of the VM. Without one, config is the fallback
     if ! mute ctx_load_file $RT_CTX ; then
-        ctx_bootstrap_cell $CELL || eval $(THROW $?)
+        ctx_bootstrap_cell $CELL || return $(THROW $?)
 
         # Runtime dir with no context is a start that was interrupted very early. The release
         # (below) edits RT_CTX in a few places, so it needs one to exist
         if [ -d "$D_RUNTM/$CELL" ] && ! is_dry_run ; then
-            ctx_write_runtime $CELL || eval $(THROW $?)
+            ctx_write_runtime $CELL || return $(THROW $?)
         fi
     fi
 
     # DRY_RUN with a runtime skips this. The release (below) prints the very same destroy
     if ! is_dry_run || [ ! -d "$D_RUNTM/$CELL" ] ; then
-        life_bhyve_prestop $CELL || eval $(THROW $?)
+        life_bhyve_prestop $CELL || return $(THROW $?)
     fi
 
     # The trapdoor performs the release when bhyve exits. Wait on it, same as `jail -r` would.
     # Prestop repeats, for a trapdoor so new that bhyve hadnt created the instance to destroy yet
     while _pids=$(query_trapdoor) && ! is_dry_run ; do
-        [ $_count -lt 30 ] || eval $(THROW 244 $_fn $CELL)
-        hush pwait -t 1 $_pids || life_bhyve_prestop $CELL || eval $(THROW $?)
+        [ $_count -lt 30 ] || return $(THROW 244 $_fn $CELL)
+        hush pwait -t 1 $_pids || life_bhyve_prestop $CELL || return $(THROW $?)
         _count=$(( _count + 1 ))
     done
 
@@ -144,7 +144,7 @@ main_stop() {
     # But an orphaned bhyve needs a moment to exit after the destroy, and holds its taps til then
     if [ -d "$D_RUNTM/$CELL" ] ; then
         is_dry_run || { _pids=$(hush pgrep -xf "bhyve: $CELL") && hush pwait -t 10 $_pids ;}
-        life_bhyve_release $CELL || eval $(THROW $?)
+        life_bhyve_release $CELL || return $(THROW $?)
     fi
     return 0
 }
@@ -158,11 +158,11 @@ main_trapdoor() {
     # (debug fd from common.sh) is a copy, which a long lived child would inherit (tmux server)
     exec 9>&-
 
-    mute ctx_load_file $RT_CTX || eval $(THROW $?)
+    mute ctx_load_file $RT_CTX || return $(THROW $?)
 
     run_bhyve ; _rc=$?   # Blocks for the entire life of the VM
 
-    life_bhyve_release $CELL || eval $(THROW $?)
+    life_bhyve_release $CELL || return $(THROW $?)
 
     # bhyve exits 0 for a guest reboot. That gets a fresh start, as if called from scratch. But
     # it must wait until this trapdoor (and its daemon) are gone, or the VM reads as running
@@ -174,15 +174,15 @@ main() {
     local _fn="main" _type
 
     # Sanitize, and refuse anything that isnt a VM, before any part of the system is touched
-    mute assert_cellname "$CELL" || eval $(THROW 4 usage)
-    _type=$(query_cell_type $CELL) || eval $(THROW $?)
-    [ "$_type" = "VM" ] || eval $(THROW 4 not_vm $CELL)
+    mute assert_cellname "$CELL" || return $(THROW 4 usage)
+    _type=$(query_cell_type $CELL) || return $(THROW $?)
+    [ "$_type" = "VM" ] || return $(THROW 4 not_vm $CELL)
 
     case $OPT in
-        ''|start)   main_start    || eval $(THROW $?) ;;
-        stop)       main_stop     || eval $(THROW $?) ;;
-        --trapdoor) main_trapdoor || eval $(THROW $?) ;;
-        *)          eval $(THROW 4 usage) ;;
+        ''|start)   main_start    || return $(THROW $?) ;;
+        stop)       main_stop     || return $(THROW $?) ;;
+        --trapdoor) main_trapdoor || return $(THROW $?) ;;
+        *)          return $(THROW 4 usage) ;;
     esac
     return 0
 }

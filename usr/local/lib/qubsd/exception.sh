@@ -23,7 +23,7 @@ THROW() {
     # printf needs "$@". Shift out the control codes.
     [ "$_err_code" ] && shift && [ "$_msg_code" ] && shift
 
-    # _err_code must have a positive integer value. This guarantees `eval` safety on return.
+    # _err_code must have a positive integer value. This guarantees correct return behavior.
     ! echo $_err_code | grep -Eqs '^[ \t]*[0-9]+[ \t]*$' \
         && _err_code=9 && _msg="Internal error: THROW called with missing or invalid error code"
 
@@ -49,7 +49,7 @@ THROW() {
 
     # Print to $ERR, and echo the return code command.
     [ "$_msg" ] && printf "$_msg\n" "$@" | sed "s/^/  /" >> $ERR
-    echo "return $_err_code"  # Safe for caller to `eval` this echo. $_err_code was sanitized
+    echo "$_err_code"
 }
 
 # Warning system writes to the same $ERR file as THROW
@@ -84,7 +84,7 @@ WARN() {
 }
 
 # Means of ignoring specific error codes. Simultaneous [-c] clear_err $ERR, if desired.
-# Example: my_funct || PASS -c "11,121,242" || eval $(THROW $?)
+# Example: my_funct || PASS -c "11,121,242" || return $(THROW $?)
 PASS() {
     RC=$?  # Exit code of function in question must be immediate
     [ -z "$1" ] && return $RC  # In some cases, $1 could be blank. Passthru error code in that case
@@ -129,10 +129,10 @@ trap_push() {
 
 ############### CONVENIENCE FUNCTIONS FOR FLOW MANAGEMENT AND GLOBAL HOUSEKEEPING ##################
 
-# mktemp standardization
+# mktemp standardization, with inbuilt trap management
 make_tmp() {
-    local _fn="make_tmp" _name
-    assert_args_set 1 "$1" && _name="$1"
+    local _fn="make_tmp" _name="$1"
+    assert_args_set 1 "$_name" || return $(THROW $?)
     eval $_name=$(mktemp $D_QTMP/${0##*/}.XXX)
     eval trap_push \"rm -f \${$_name}\"
 }
@@ -144,7 +144,7 @@ response_subr() {
     clear_err
     if [ "$_query" = "-r" ] ; then
         printf "\n  Would you like to continue? (Y/n): "
-        is_user_response && return 0 || eval $(THROW 2)
+        is_user_response && return 0 || return $(THROW 2)
     fi
 }
 

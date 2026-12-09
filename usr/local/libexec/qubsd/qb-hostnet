@@ -10,7 +10,7 @@ parse_args() {
         d) ACTION=down ;;
         h) WARN usage ; cat $ERR ; exit 0 ;;
         t) TIMEOUT="$OPTARG" ;;
-        u) [ -z "$ACTION" ] && ACTION="up" || eval $(THROW $? mut_excl_opts '[-d|-u]') ;;
+        u) [ -z "$ACTION" ] && ACTION="up" || return $(THROW $? mut_excl_opts '[-d|-u]') ;;
         *) exit 1 ;;  # getopts handles the warning
     esac  ;  done  ;  shift $(( OPTIND - 1 ))
 
@@ -19,8 +19,8 @@ parse_args() {
     PF_BLOCK="$QETC/pf.conf"
 
 	# Sanitize options/inputs
-    case "$ACTION" in up|down) : ;; *) eval $(THROW 4 missing_opt '[-u|-d]') ;; esac
-    assert_int_comparison -g 0 $TIMEOUT || eval $(THROW $?)
+    case "$ACTION" in up|down) : ;; *) return $(THROW 4 missing_opt '[-u|-d]') ;; esac
+    assert_int_comparison -g 0 $TIMEOUT || return $(THROW $?)
     [ "$TIMEOUT" -eq 0 ] && WARN no_timeout
 
     return 0
@@ -49,7 +49,7 @@ compose_commands() {
         up)
             # Make sure the GATEWAY is running (bootstrap loads dset & mounts, but is harmless here)
             ctx_bootstrap_cell -P GATEWAY -l 3 host
-            is_cell_running "$GATEWAY" || compose_start_cell_cmds "$GATEWAY" || eval $(THROW $? gateway)
+            is_cell_running "$GATEWAY" || compose_start_cell_cmds "$GATEWAY" || return $(THROW $? gateway)
 
             # Ports 21 22 53 80 123 443 (FTP SSH DNS HTTP NTP HTTPS)
 		    append _CMDS "pfctl -f $PF_PASS"
@@ -66,11 +66,11 @@ compose_commands() {
 main() {
     local _fn="main"
 
-    parse_args "$@" || eval $(THROW $?)
+    parse_args "$@" || return $(THROW $?)
 
     compose_commands
 
-    execute_commands "$_CMDS" || eval $(THROW $?)
+    execute_commands "$_CMDS" || return $(THROW $?)
 
     return 0
 }

@@ -51,6 +51,7 @@ readonly REL_LX11="$REL_LETC/X11"
 readonly REL_UNBOUND="/var/unbound"
 
 # Common overlay directories
+readonly OV_VM="overlay"  # For VMs only
 readonly OV="rw"
 readonly OVETC="$OV/etc"
 readonly OVULOC="$OV/usr/local"

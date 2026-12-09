@@ -17,7 +17,7 @@ parse_args() {
 main() {
     local _fn="main"
 
-    parse_args "$@" || eval $(THROW $?)
+    parse_args "$@" || return $(THROW $?)
     life_generate_rtctx disp3
     BASENAME=exec.prepare
     echo ${BASENAME%%[.-]*}

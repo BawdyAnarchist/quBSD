@@ -19,15 +19,15 @@ main() {
     local _fn="main"
 
     # bootstrap only needs level 2. Otherwise established runtime might conflict with validation
-    mute ctx_load_file $RT_CTX || eval $(THROW $?)
+    mute ctx_load_file $RT_CTX || return $(THROW $?)
 
     # Single unified network construction for CELL, based on its config
-    compose_network_construction_cmds $CELL || eval $(THROW $?)
+    compose_network_construction_cmds $CELL || return $(THROW $?)
 
     # Mechanism for resolvconf to make updates after jail start is complete
     compose_resolvconf_cmds
 
-    execute_commands "$_CMDS" || eval $(THROW $?)
+    execute_commands "$_CMDS" || return $(THROW $?)
 
     trap_pop   # Success. Remove the exec.release trap
     return 0

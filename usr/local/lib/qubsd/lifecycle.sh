@@ -35,7 +35,7 @@ execute_commands() {
     _line=1
     while [ "$_line" -le "$_lines" ] ; do
         _cmd=$(printf '%s\n' "$_commands" | sed -n "${_line}p")
-        exec_cmd || eval $(THROW 241 $_fn "$_cmd")
+        exec_cmd || return $(THROW 241 $_fn "$_cmd")
         _line=$(( _line + 1 ))
     done
 }
@@ -59,13 +59,13 @@ exec_cmd() {
 # Start a cell. Caller doesn't need context (type). Exit codes are passed along
 life_start_cell() {
     local _fn="life_start_cell" _cell="$1" _type
-    assert_cellname "$_cell" || eval $(THROW $?)
-    _type=$(query_cell_type $_cell) || eval $(THROW $?)
+    assert_cellname "$_cell" || return $(THROW $?)
+    _type=$(query_cell_type $_cell) || return $(THROW $?)
 
     case $_type in
-        JAIL) jail -c $_cell || eval $(THROW $?) ;;
-        VM)   /bin/sh $QLEXEC/exec.bhyve $_cell || eval $(THROW $?) ;;
-        *)    eval $(THROW 7 _generic "Cell < $_cell > is neither a jail nor a VM") ;;
+        JAIL) jail -c $_cell || return $(THROW $?) ;;
+        VM)   /bin/sh $QLEXEC/exec.bhyve $_cell || return $(THROW $?) ;;
+        *)    return $(THROW 7 _generic "Cell < $_cell > is neither a jail nor a VM") ;;
     esac
     return 0
 }
@@ -73,16 +73,16 @@ life_start_cell() {
 # Stop a cell. Same idea as above. Both return only after the cell was fully released
 life_stop_cell() {
     local _fn="life_stop_cell" _cell="$1" _type
-    assert_cellname "$_cell" || eval $(THROW $?)
-    _type=$(query_cell_type $_cell) || eval $(THROW $?)
+    assert_cellname "$_cell" || return $(THROW $?)
+    _type=$(query_cell_type $_cell) || return $(THROW $?)
 
     # Do not attempt to stop a cell that's already off
     is_cell_running $_cell || return 0
 
     case $_type in
-        JAIL) jail -r $_cell || eval $(THROW $?) ;;
-        VM)   /bin/sh $QLEXEC/exec.bhyve $_cell stop || eval $(THROW $?) ;;
-        *)    eval $(THROW 7 _generic "Cell < $_cell > is neither a jail nor a VM") ;;
+        JAIL) jail -r $_cell || return $(THROW $?) ;;
+        VM)   /bin/sh $QLEXEC/exec.bhyve $_cell stop || return $(THROW $?) ;;
+        *)    return $(THROW 7 _generic "Cell < $_cell > is neither a jail nor a VM") ;;
     esac
     return 0
 }
@@ -99,8 +99,8 @@ life_stop_cell() {
 # Analog of exec.prepare. Runtime context, stale cleanup, and datasets handed over for launch
 life_bhyve_prepare() {
     local _fn="life_bhyve_prepare" _cell="$1" _pfx="$2" _rt_ctx _owner
-    assert_cellname "$_cell" || eval $(THROW $?)
-    assert_pfx "$_pfx" || eval $(THROW $?)
+    assert_cellname "$_cell" || return $(THROW $?)
+    assert_pfx "$_pfx" || return $(THROW $?)
     unset _CMDS
 
     # Load any existing runtime to its own prefix, to see who owns it, and what it left behind.
@@ -112,50 +112,50 @@ life_bhyve_prepare() {
 
     if [ "$_owner" = "qb" ] ; then
         # qb is coordinating, and has already written the runtime context that we should use
-        ctx_load_file $_rt_ctx $_pfx || eval $(THROW $?)
+        ctx_load_file $_rt_ctx $_pfx || return $(THROW $?)
     else
         # `exec` as owner is stale: a VM that died uncleanly (kill -9, host crash). Clear out
         # whatever it left on host. This also catches a vmm instance with no runtime at all
-        is_bhyve_ready $_cell || compose_bhyve_teardown_cmds $_cell "stl_" || eval $(THROW $?)
+        is_bhyve_ready $_cell || compose_bhyve_teardown_cmds $_cell "stl_" || return $(THROW $?)
 
         # p_dsets are cloned from rootenv, disps from their template. They might not yet exist
         if is_dry_run ; then
             # DRY_RUN must never write. Bootstrap and validate in memory, leave RT_CTX alone
             ctx_bootstrap_cell -l 3 -p 169,170 $_cell $_pfx \
-                || eval $(THROW $? _generic "Cell < $_cell > bootstrap failed")
+                || return $(THROW $? _generic "Cell < $_cell > bootstrap failed")
         else
-            ctx_bootstrap_cell -l 3 -p 169,170 -r $_cell $_pfx || eval $(THROW $?)
+            ctx_bootstrap_cell -l 3 -p 169,170 -r $_cell $_pfx || return $(THROW $?)
         fi
     fi
 
     # Persist zvol goes from host to bhyve. Root (and disp persist) get their fresh clones
-    compose_bhyve_dataset_cmds online $_cell $_pfx || eval $(THROW $?)
+    compose_bhyve_dataset_cmds online $_cell $_pfx || return $(THROW $?)
 
     [ "$_CMDS" ] || return 0   # A rootVM with nothing stale, has nothing to prepare
-    execute_commands "$_CMDS" || eval $(THROW $?)
+    execute_commands "$_CMDS" || return $(THROW $?)
 }
 
 # Analog of exec.prestart. Host devices that bhyve opens at launch, and the launch line itself
 life_bhyve_prestart() {
     local _fn="life_bhyve_prestart" _cell="$1" _pfx="$2"
-    assert_cellname "$_cell" || eval $(THROW $?)
-    assert_pfx "$_pfx" || eval $(THROW $?)
+    assert_cellname "$_cell" || return $(THROW $?)
+    assert_pfx "$_pfx" || return $(THROW $?)
     unset _CMDS _BHYVE
 
     # Taps come first. The launch line cant be resolved until their names are known
-    compose_bhyve_tap_cmds $_cell $_pfx        || eval $(THROW $?)
-    compose_bhyve_ppt_attach_cmds $_cell $_pfx || eval $(THROW $?)
-    compose_bhyve_launch_cmds $_cell $_pfx     || eval $(THROW $?)   # Sets _BHYVE
+    compose_bhyve_tap_cmds $_cell $_pfx        || return $(THROW $?)
+    compose_bhyve_ppt_attach_cmds $_cell $_pfx || return $(THROW $?)
+    compose_bhyve_launch_cmds $_cell $_pfx     || return $(THROW $?)   # Sets _BHYVE
 
-    execute_commands "$_CMDS" || eval $(THROW $?)
+    execute_commands "$_CMDS" || return $(THROW $?)
 }
 
 # Analog of exec.created. Host side of the network, for a VM whose devices are now initialized.
 # Callers shouldnt treat failure as fatal. Unlike a jail, the VM is up regardless
 life_bhyve_created() {
     local _fn="life_bhyve_created" _cell="$1" _pfx="$2"
-    assert_cellname "$_cell" || eval $(THROW $?)
-    assert_pfx "$_pfx" || eval $(THROW $?)
+    assert_cellname "$_cell" || return $(THROW $?)
+    assert_pfx "$_pfx" || return $(THROW $?)
     unset _CMDS
 
     # ONJAILS/ONVMS were likely cached before this VM existed. It'd be skipped as a gateway
@@ -166,46 +166,46 @@ life_bhyve_created() {
     is_dry_run && ONVMS=$(printf "%b" "$ONVMS" "\n0 daemon: bhyve: $_cell")
 
     # Single unified network construction for CELL, based on its config. (52: VM-to-VM, skipped)
-    compose_network_construction_cmds $_cell $_pfx || PASS 52 || eval $(THROW $?)
+    compose_network_construction_cmds $_cell $_pfx || PASS 52 || return $(THROW $?)
 
     [ "$_CMDS" ] || return 0   # No gateway, and no running clients
-    execute_commands "$_CMDS" || eval $(THROW $?)
+    execute_commands "$_CMDS" || return $(THROW $?)
 }
 
 # Analog of exec.prestop, and of the stop itself. SIGTERM (ACPI) is only honored by some guests,
 # so the instance gets destroyed. bhyve then exits, and its trapdoor performs the release
 life_bhyve_prestop() {
     local _fn="life_bhyve_prestop" _cell="$1" _pfx="$2"
-    assert_cellname "$_cell" || eval $(THROW $?)
+    assert_cellname "$_cell" || return $(THROW $?)
     unset _CMDS
 
     [ -e "/dev/vmm/$_cell" ] && append _CMDS "hush bhyvectl --vm=$_cell --destroy || PASS 1"
 
     [ "$_CMDS" ] || return 0   # VM isnt running
-    execute_commands "$_CMDS" || eval $(THROW $?)
+    execute_commands "$_CMDS" || return $(THROW $?)
 }
 
 # Analog of exec.release. Host returns to its resting state: no devices of the VM remain, root
 # is recloned, and persist is mounted on host again. It's repeatable, if it fails part way
 life_bhyve_release() {
     local _fn="life_bhyve_release" _cell="$1" _pfx="$2"
-    assert_cellname "$_cell" || eval $(THROW $?)
-    assert_pfx "$_pfx" || eval $(THROW $?)
+    assert_cellname "$_cell" || return $(THROW $?)
+    assert_pfx "$_pfx" || return $(THROW $?)
     unset _CMDS
 
     # Host devices first, on their own. Even if datasets fail below, nothing lingers on host
-    compose_bhyve_teardown_cmds $_cell $_pfx   || eval $(THROW $?)
-    compose_bhyve_ppt_return_cmds $_cell $_pfx || eval $(THROW $?)
+    compose_bhyve_teardown_cmds $_cell $_pfx   || return $(THROW $?)
+    compose_bhyve_ppt_return_cmds $_cell $_pfx || return $(THROW $?)
     if [ "$_CMDS" ] ; then
-        execute_commands "$_CMDS" || eval $(THROW $?)
+        execute_commands "$_CMDS" || return $(THROW $?)
         unset _CMDS
     fi
 
-    compose_bhyve_dataset_cmds offline $_cell $_pfx || eval $(THROW $?)
+    compose_bhyve_dataset_cmds offline $_cell $_pfx || return $(THROW $?)
 
     # Runtime is removed last. Until then, it's the record of what still needs to be released
     append _CMDS "rm -rf $D_RUNTM/$_cell"
-    execute_commands "$_CMDS" || eval $(THROW $?)
+    execute_commands "$_CMDS" || return $(THROW $?)
 }
 
 

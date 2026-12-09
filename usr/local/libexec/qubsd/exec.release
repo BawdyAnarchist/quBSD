@@ -37,12 +37,12 @@ compose_commands() {
 
     # Only clone/reclone for non-rootjails. Otherwise we'll destroy the rootjail
     if [ ! "$CLASS" = "rootjail" ] ; then
-        compose_reclone_root_cmds $CELL || eval $(THROW $?)
+        compose_reclone_root_cmds $CELL || return $(THROW $?)
     fi
 
     # Only destroy persistent for dispjails. Disps have no P_MNT after reclone.
     if [ "$CLASS" = "dispjail" ] ; then
-        compose_reclone_persist_cmds $CELL || eval $(THROW $?)
+        compose_reclone_persist_cmds $CELL || return $(THROW $?)
     else
         # Fork and silence to reduce user lag. No libs avail after fork
         [ -d "$P_MNT" ] && append _CMDS "exec chflags -fR noschg $P_MNT > /dev/null 2>&1"
@@ -53,12 +53,12 @@ main() {
     local _fn="main"
 
     # bootstrap only needs level 2. Otherwise established runtime might conflict with validation
-    mute ctx_load_file $RT_CTX || ctx_bootstrap_cell -l 2 -r $CELL || eval $(THROW $?)
+    mute ctx_load_file $RT_CTX || ctx_bootstrap_cell -l 2 -r $CELL || return $(THROW $?)
 
-    compose_commands || eval $(THROW $?)
+    compose_commands || return $(THROW $?)
 
     # Omit the RECLONE commands for the non-root clones, and disp persist datasets. Unnecessary
-    execute_commands "$_CMDS" || eval $(THROW $?)
+    execute_commands "$_CMDS" || return $(THROW $?)
     return 0
 }
 

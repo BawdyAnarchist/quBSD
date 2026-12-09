@@ -4,69 +4,54 @@
 
 parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG _return
-	while getopts fhn _opt ; do case $_opt in
-		f) FORCE="true" ;;
+    while getopts fhn _opt ; do case $_opt in
+        f) FORCE="true" ;;
         h) eval $(WARN usage) ; cat $ERR ; exit 0 ;;
-		n) NOUPDATE="true" ;;
-		*) exit 1 ;;
+        n) NOUPDATE="true" ;;
+        *) exit 1 ;;
    esac  ;  done  ;  shift $(( OPTIND - 1 ))
 
-	CELL="$1"
-	NEWNAME="$2"
+    CELL="$1"
+    NEWNAME="$2"
 
     if ! ctx_bootstrap_cell -l 2 $CELL ; then
         _return=$?
-        [ "$_return" -lt 50 ] && eval $(THROW $?)
-        eval $(THROW $? invalid "$CELL")
+        [ "$_return" -lt 50 ] && return $(THROW $?)
+        return $(THROW $? invalid "$CELL")
     fi
 
-    validate_cellname_new $NEWNAME || eval $(THROW $?)
+    validate_cellname_new $NEWNAME || return $(THROW $?)
 
     R_DSET_NEW=$R_ZFS/$NEWNAME
     P_DSET_NEW=$P_ZFS/$NEWNAME
     R_MNT_NEW=${R_MNT%/$CELL}/$NEWNAME
     P_MNT_NEW=${P_MNT%/$CELL}/$NEWNAME
     JCONF_OLD=$D_JCONF/cells/$CELL
-    JCONF_OLD=$D_JCONF/cells/$NEWNAME
+    JCONF_NEW=$D_JCONF/cells/$NEWNAME
 }
 
 retreive_data() {
     local _fn="retreive_data" _cell
 
-	# Finds jails dependent on the jail to be renamed
-    clients=$(query_gw_clients $CELL) || eval $(THROW $?)
-    root_for=$(query_rootenv_children $CELL) || eval $(THROW $?)
-    tmpl_for=$(query_template_children $CELL) || eval $(THROW $?)
+    # Finds jails dependent on the jail to be renamed
+    clients=$(query_gw_clients $CELL) || return $(THROW $?)
+    root_for=$(query_rootenv_children $CELL) || return $(THROW $?)
+    tmpl_for=$(query_template_children $CELL) || return $(THROW $?)
 
-	# Figure out which jails should be restarted
-	for _cell in $CELL $clients $root_for $tmpl_for ; do
-		is_cell_running "$_cell" && restarts="$_cell $restarts"
-	done
+    # Figure out which jails should be restarted
+    for _cell in $CELL $clients $root_for $tmpl_for ; do
+        is_cell_running "$_cell" && restarts="$_cell $restarts"
+    done
 
-	if [ "$root_for" ] || [ "$tmpl_for" ] || [ "$clients" ] ; then
+    if [ "$root_for" ] || [ "$tmpl_for" ] || [ "$clients" ] ; then
         eval $(WARN onjails  "$root_for $tmpl_for $clients")
         cat $ERR && clear_err
-        query_user_continue || eval $(THROW exiting)
-	fi
+        query_user_continue || return $(THROW exiting)
+    fi
 }
 
-update_dependencies() {
-
-	for _cell in $root_for ; do
-		[ "$_cell" = "$CELL" ] || $QLEXEC/qb-edit -fq $_cell $ROOTENV $NEWNAME
-	done
-
-	for _cell in $tmpl_for ; do
-		$QLEXEC/qb-edit -fq $_cell TEMPLATE $NEWNAME
-	done
-
-	for _cell in $clients ; do
-		$QLEXEC/qb-edit -fq $_cell GATEWAY $NEWNAME
-	done
-}
-
-compose_commands() {
-    local _fn="compose_commands"
+compose_primary_commands() {
+    local _fn="compose_primary_commands" _cell _ov
 
     for _cell in $CELL $restarts ; do
         compose_stop_cell_cmds $_cell
@@ -79,48 +64,58 @@ compose_commands() {
     append _CMDS "quiet $QLEXEC/qb-edit -c $CELL -p ROOTENV $NEWNAME"
     [ -e "$JCONF_OLD" ] && append _CMDS "mv $JCONF_OLD $JCONF_NEW"
 
-    # Modify datasets
-    is_zfs_exist $R_DSET && append _CMDS "zfs rename -f $R_DSET $R_DSET_NEW" \
-        && [ "$TYPE" = "VM" ] && append _CMDS "zfs inherit mountpoint $R_DSET_NEW"
-    is_zfs_exist $P_DSET && append _CMDS "zfs rename -f $P_DSET $P_DSET_NEW" \
-        && [ "$TYPE" = "VM" ] && append _CMDS "zfs inherit mountpoint $P_DSET_NEW"
+    # Modify the datasets
+    if is_zfs_exist $R_DSET ; then
+        append _CMDS "zfs rename -f $R_DSET $R_DSET_NEW"
+        [ "$TYPE" = "VM" ] && append _CMDS "zfs inherit mountpoint $R_DSET_NEW"
+    fi
+    if is_zfs_exist $P_DSET ; then
+        append _CMDS "zfs rename -f $P_DSET $P_DSET_NEW"
+        [ "$TYPE" = "VM" ] && append _CMDS "zfs inherit mountpoint $P_DSET_NEW" && _ov=$OV_VM
+    fi
 
-	# Flags down to modify directory names and fstab (if they exist)
-	[ -e "$P_MNT_NEW" ] && append _CMDS "chflags -fR noschg $P_MNT_NEW"
+    # Fix username. Fails silently if the directory (mount) doesnt exist or is unavailable
+    op_rename_user $NEWNAME $CELL $P_MNT_NEW ${_ov:=$OV}
+}
 
-	# Update the home directory if present
-	[ -e "$P_MNT_NEW/home/$CELL" ] && append _CMDS "mv $P_MNT_NEW/home/${CELL} $P_MNT_NEW/$NEWNAME"
+compose_update_dependency_commands() {
+    local _fn="compose_update_dependency_commands" _cell
 
+    [ "$NOUPDATE" ] && return 0
 
-	[ -e "$P_MNT_NEW/rw/etc/groups.local" ] && append _CMDS "mv $P_MNT_NEW/home/${CELL} $P_MNT_NEW/$NEWNAME"
+    for _cell in $root_for ; do
+        append _CMDS "quiet $QLEXEC/qb-edit -F -c $_cell -p ROOTENV $NEWNAME"
+    done
+    for _cell in $tmpl_for ; do
+        append _CMDS "quiet $QLEXEC/qb-edit -F -c $_cell -p TEMPLATE $NEWNAME"
+    done
+    for _cell in $clients ; do
+        append _CMDS "quiet $QLEXEC/qb-edit -F -c $_cell -p GATEWAY $NEWNAME"
+    done
+}
 
+compose_restart_commands() {
+    local _fn="compose_restart_commands" _cell
+
+    for _cell in $restarts ; do
+
+    done
 }
 
 main() {
     local _fn="main"
 
-    parse_args "$@" || eval $(THROW $?)
+    parse_args "$@" || return $(THROW $?)
 
-	# A number of variables are needed. Integrate this into checks
-    retreive_data || eval $(THROW $?)
+    # A number of variables are needed. Integrate this into checks
+    retreive_data || return $(THROW $?)
 
-    compose_commands
+    compose_primary_commands
+    compose_update_dependency_commands
+    compose_restart_commands
 
-	# Rename things that VMs and jails share in common
-	rename_common
-
-	# Rename things specific to jails
-	! chk_isvm -- "$CELL" && rename_cell
-
-	# Update clients , ROOTENV , and TEMPLATE dependencies
-	[ -z "$NOUPDATE" ] && update_dependencies
-
-	# Inform rename is complete
+    # Inform rename is complete
     eval $(WARN complete)
-
-	# Restart all jails that were stopped. Have to change the RESTART list with NEWNAME
-	[ -n "$_RESTARTS" ] && get_msg2 _m4 && $QLEXEC/qb-start \
-		"$(echo $_RESTARTS | sed "s/${CELL}[[:blank:]]*\$/${NEWNAME}/")"
 }
 
 

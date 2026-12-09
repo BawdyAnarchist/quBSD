@@ -9,15 +9,15 @@ parse_args() {
     while getopts dhs: _opt ; do case $_opt in
         d) DESTROY=true ;;
         h) WARN usage ; cat $ERR ; exit 0 ;;
-        s) TTL="$OPTARG" ; assert_optarg || eval $(THROW $?) ;;
+        s) TTL="$OPTARG" ; assert_optarg || return $(THROW $?) ;;
         *) exit 1 ;;  # getopts handles the warning
     esac ; done ; shift $(( OPTIND - 1 ))
 
     # Must provide [-d] and/or [-t]
-    [ -z "$DESTROY" ] && [ -z "$TTL" ] && eval $(THROW 4 $_fn)
+    [ -z "$DESTROY" ] && [ -z "$TTL" ] && return $(THROW 4 $_fn)
 
     # Sanitize TTL
-    [ "$TTL" ] && { assert_time_format "$TTL" || eval $(THROW $? ${_fn}_2) ;}
+    [ "$TTL" ] && { assert_time_format "$TTL" || return $(THROW $? ${_fn}_2) ;}
 
     # Convenience globals
     DATE=$(date +%s)
@@ -150,11 +150,11 @@ compose_zfs_commands() {
 main() {
     local _fn="main"
 
-    parse_args "$@" || eval $(THROW $?)
+    parse_args "$@" || return $(THROW $?)
 
     compose_zfs_commands
 
-    execute_commands "$_CMDS" || eval $(THROW $?)
+    execute_commands "$_CMDS" || return $(THROW $?)
 
     return 0
 }

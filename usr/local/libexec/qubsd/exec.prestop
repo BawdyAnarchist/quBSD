@@ -23,11 +23,11 @@ main() {
     local _fn="main"
 
     # bootstrap only needs level 2. Otherwise established runtime might conflict with validation
-    mute ctx_load_file $RT_CTX || ctx_bootstrap_cell -l 2 -r $CELL || eval $(THROW $?)
+    mute ctx_load_file $RT_CTX || ctx_bootstrap_cell -l 2 -r $CELL || return $(THROW $?)
 
     compose_commands
 
-    execute_commands "$_CMDS" || eval $(THROW $?)
+    execute_commands "$_CMDS" || return $(THROW $?)
     return 0
 }
 
