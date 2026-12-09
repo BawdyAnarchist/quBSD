@@ -135,7 +135,7 @@ ctx_validate_params() {
     _cell="$1" _pfx="$2"
 
     # Guarantee sanitary inputs
-    [ "$_cell" ] && ! assert_cellname "$_cell" && return $(THROW $?)
+    assert_cellname "$_cell" || return $(THROW $? "$_cell")
     assert_pfx "$_pfx" || return $(THROW $?)
     assert_int_comparison -g 1 -l 3 -- "$_level" || return $(THROW $?)
 

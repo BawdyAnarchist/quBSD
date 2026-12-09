@@ -75,7 +75,7 @@ assert_cellname_new() {
 
     # Jail must start with :alnum: and afterwards, have only _ or - as special chars
     echo "$_val" | grep -E -- '^[[:alnum:]]([-_[:alnum:]])*[[:alnum:]]$' \
-        | grep -Eqv '(--|-_|_-|__)' || return $(THROW 16 assert_cellname)
+        | grep -Eqv '(--|-_|_-|__)' || return $(THROW 16 assert_cellname "$_val")
 }
 
 assert_class() {
