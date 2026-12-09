@@ -88,6 +88,40 @@ op_rename_user() {
     return 0
 }
 
+# Use vertical res to derive popup dimensions.
+_resolve_popup_dimensions() {
+    local _fn="_resolve_popup_dimensions" _h=.25 _w=2.5 _res
+
+    # Adjust _res that based on inputs from the caller
+    local _res=$(xrandr | sed -En "s/.*connected primary.*x([0-9]+).*/\1/p") || return $(THROW 236 $_fn)
+    [ "$_res" ] || return $(THROW 1 $_fn)
+
+    _h=$(echo "scale=0 ; $_res * $_h" | bc | cut -d. -f1) || return $(THROW 236 $_fn)
+    _w=$(echo "scale=0 ; $_h * $_w" | bc | cut -d. -f1)   || return $(THROW 236 $_fn)
+    [ "${_w}${_h}" ] && echo "$_w $_h" || return $(THROW 236)
+}
+
+# Intelligently calculate fontsize for popups based on monitor vs system DPI
+_resolve_popup_fontsize() {
+    local _fn="_resolve_popup_fontsize" _val _dpi_mon _dpi_sys
+
+    # If there's a system font size set, use that at .75 size factor.
+    _fs=$(appres XTerm xterm | sed -En "s/XTerm.*faceSize:[ \t]+([0-9]+).*/\1/p")
+
+    if [ -z "$_fs" ] ; then
+        # If no fs, use the ratio of monitor DPI to system DPI to scale font size
+        local _dpi_mon=$(xdpyinfo | sed -En "s/[ \t]+resolution.*x([0-9]+).*/\1/p")
+        local _dpi_sys=$(xrdb -query | sed -En "s/.*Xft.dpi:[ \t]+([0-9]+)/\1/p")
+        [ -z "$_dpi_sys" ] && _dpi_sys=96  # Fallback default
+        # fs of 15 is a sane value when both monitor and system DPI is at default of 96
+        _val=$(echo "scale=0 ; ($_dpi_mon / $_dpi_sys) * 15" | bc | cut -d. -f1)
+    else
+        _val=$(echo "scale=0 ; $_fs * .75" | bc | cut -d. -f1)
+    fi
+    [ -z "$_val" ] && _val=15   # Last resort hard coded backup
+    echo "$_val"
+}
+
 # Handles popus to send messages, receive inputs, and pass commands
 # _h should be as a percentage of the primary screen height (between 0 and 1)
 # _w is a multiplication factor for _h
@@ -293,3 +327,4 @@ configure_bsdvm_zusr() {
 	rm -r $mnt
 	zfs set volmode=dev $vm_zusr
 }
+
