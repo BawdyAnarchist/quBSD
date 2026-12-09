@@ -25,8 +25,8 @@ Restarting jails/VMs that were stopped.
 qb-rename: Renames <jail> ; and automatically updates any
 jails which depend on it as a gateway, root, or template.
 
-Usage: qb-rename [-d][-f] <jail> <new_jailname>
+Usage: qb-rename [-f][-h][-n] <jail> <new_jailname>
    -f: (f)orce rename, even if jail is invalid/incomplete
    -h: (h)elp. Outputs this help message
-   -n: (n)o_update. Do not update dependent jails/VMs.
+   -n: (n)o_restart. Update, but do not restart affected cells
 /END/

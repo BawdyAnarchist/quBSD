@@ -9,7 +9,7 @@ parse_args() {
     while getopts fhn _opt ; do case $_opt in
         f) FORCE="true" ;;
         h) WARN usage ; cat $ERR ; exit 0 ;;
-        n) NOUPDATE="true" ;;
+        n) NO_RESTART="true" ;;
         *) exit 1 ;;
    esac  ;  done  ;  shift $(( OPTIND - 1 ))
 
@@ -42,7 +42,10 @@ retreive_data() {
 
     # Figure out which jails should be restarted
     for _cell in $CELL $clients $root_for $tmpl_for ; do
-        is_cell_running "$_cell" && restarts="$_cell $restarts"
+        if is_cell_running "$_cell" ; then
+            [ "$_cell" = "$CELL" ] && restart="$_cell $restarts" && continue
+            [ "$NO_RESTART" ] || restarts="$restarts $_cell"
+        fi
     done
 
     if [ "$restarts" ] ; then
@@ -55,27 +58,14 @@ retreive_data() {
 compose_primary_commands() {
     local _fn="compose_primary_commands" _cell _ov=$OV _persist=
 
+    # Primary cell always gets stopped. With [-n] don't restart clients/children
     for _cell in $restarts ; do
         compose_stop_cell_cmds $_cell
     done
 
     append _CMDS "sleep 1"  # Wait a moment for life_bhyve_release reclone operations to complete
 
-    # Modify qconf. Rootenvs use self for their own ROOTENV entry
-    [ -e "$D_CELLS/$CELL" ] && append _CMDS "mv $D_CELLS/$CELL $D_CELLS/$NEWNAME"
-    [ "$ROOTENV" = "$CELL" ] && append _CMDS "quiet $QLEXEC/qb-edit -c $CELL -p ROOTENV $NEWNAME"
-
-    # Modify jail.conf
-    if [ -e "$JCONF_OLD" ] ; then
-        # The jail block inside of the jail.conf is named too: `<cell> {`
-        append _CMDS "mv $JCONF_OLD $JCONF_NEW"
-        append _CMDS "sed -i '' -E \"/^[[:blank:]]*$CELL[[:blank:]]*[{]/s/$CELL/$NEWNAME/\" $JCONF_NEW"
-    fi
-
-    # A VM at rest has its persist zvol mounted on host, right on top of P_MNT
-    [ "$TYPE" = "VM" ] && _ov=$OV_VM && is_zfs_exist $P_DSET/persist && _persist=true
-
-    # Modify the datasets
+    # Modify the datasets first, in case of zfs failure (only copy files after zfs success)
     is_zfs_exist $R_DSET && append _CMDS "zfs rename -f $R_DSET $R_DSET_NEW"
 
     if is_zfs_exist $P_DSET ; then
@@ -88,25 +78,23 @@ compose_primary_commands() {
         append _CMDS "op_rename_user $NEWNAME $CELL $P_MNT_NEW $_ov"
     fi
 
+    # Modify qconf. Rootenvs use self for their own ROOTENV entry
+    [ -e "$D_CELLS/$CELL" ] && append _CMDS "mv $D_CELLS/$CELL $D_CELLS/$NEWNAME"
+    [ "$ROOTENV" = "$CELL" ] && append _CMDS "quiet $QLEXEC/qb-edit -F -c $CELL -p ROOTENV $NEWNAME"
 
-    # Modify the datasets
-    if is_zfs_exist $R_DSET ; then
-        append _CMDS "zfs rename -f $R_DSET $R_DSET_NEW"
-        [ "$TYPE" = "VM" ] && append _CMDS "zfs inherit mountpoint $R_DSET_NEW"
-    fi
-    if is_zfs_exist $P_DSET ; then
-        append _CMDS "zfs rename -f $P_DSET $P_DSET_NEW"
-        [ "$TYPE" = "VM" ] && append _CMDS "zfs inherit mountpoint $P_DSET_NEW" && _ov=$OV_VM
+    # Modify jail.conf
+    if [ -e "$JCONF_OLD" ] ; then
+        # The jail block inside of the jail.conf is named too: `<cell> {`
+        append _CMDS "mv $JCONF_OLD $JCONF_NEW"
+        append _CMDS "sed -i '' -E \"/^[[:blank:]]*$CELL[[:blank:]]*[{]/s/$CELL/$NEWNAME/\" $JCONF_NEW"
     fi
 
-    # Fix username. Fails silently if the directory (mount) doesnt exist or is unavailable
-    append _CMDS "op_rename_user $NEWNAME $CELL $P_MNT_NEW ${_ov:=$OV}"
+    # A VM at rest has its persist zvol mounted on host, right on top of P_MNT
+    [ "$TYPE" = "VM" ] && _ov=$OV_VM && is_zfs_exist $P_DSET/persist && _persist=true
 }
 
 compose_update_dependency_commands() {
     local _fn="compose_update_dependency_commands" _cell
-
-    [ "$NOUPDATE" ] && return 0
 
     for _cell in $root_for ; do
         append _CMDS "quiet $QLEXEC/qb-edit -F -c $_cell -p ROOTENV $NEWNAME"
@@ -124,7 +112,7 @@ compose_restart_commands() {
     local _fn="compose_restart_commands" _cell
 
     return 0
-    #qb-start $returns
+    #qb-start $restarts
 }
 
 main() {
