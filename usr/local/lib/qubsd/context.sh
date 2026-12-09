@@ -250,7 +250,7 @@ ctx_bootstrap_cell() {
     _cell="$1" _pfx="$2"
     [ "$_pfx" ] && ctx_unset $_pfx    # Start from blank slate
 
-    # Load the relevant data into the global namespace
+    # Load the relevant data into the global namespace. Input sanitization takes place here.
     ctx_load_params "$_cell" $_pfx || return $(THROW $? $_fn "$_cell")
     ctx_load_mountpoints "$_cell" $_pfx
 
