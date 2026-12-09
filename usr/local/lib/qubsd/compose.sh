@@ -8,6 +8,8 @@ compose_start_cell_cmds() {
     assert_cellname "$_cell" || return $(THROW $?)
     assert_pfx "$_pfx" || return $(THROW $?)
 
+    is_cell_running "$_cell" && return 0  # Don't start an already started cell
+
     _type=$(ctx_get ${_pfx}TYPE)
     [ "$_type" ] || _type=$(query_cell_type $_cell) || return $(THROW $?)
 
@@ -24,6 +26,8 @@ compose_stop_cell_cmds() {
     local _fn="compose_stop_cell_cmds" _cell="$1" _pfx="$2" _type=
     assert_cellname "$_cell" || return $(THROW $?)
     assert_pfx "$_pfx" || return $(THROW $?)
+
+    is_cell_running "$_cell" || return 0  # Don't stop an already stopped cell
 
     _type=$(ctx_get ${_pfx}TYPE)
     [ "$_type" ] || _type=$(query_cell_type $_cell) || return $(THROW $?)
