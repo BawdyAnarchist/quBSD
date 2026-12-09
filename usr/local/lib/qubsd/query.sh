@@ -84,9 +84,14 @@ is_route_available() {
     route -nj "$1" get "${2%/*}" | grep -Eqs 'destination: (0|128.0.0.0)' && return 0 || return 211
 }
 
+is_xorg_running() {
+    local _fn="is_xorg_running"
+    pgrep -fq Xorg && return 0 || return 2
+}
+
 # Determine if process is detached, but Xorg is running (needs a popup)
 is_needpop() {
-    ! ps -p $$ -o state | grep -qs -- '+' && pgrep -fq Xorg && return 0 || return 2
+    ! ps -p $$ -o state | grep -qs -- '+' && is_xorg_running && return 0 || return 2
 }
 
 # Query the user for continuation. Optional $1='-s' to require a hard-type `yes' to continue
@@ -507,8 +512,16 @@ query_xwin_pid() {
     [ "$_val" ] && echo "$_val" && return 0 || return $(THROW 234)
 }
 
+query_x11_host_socket() {
+    local _fn="query_host_display_num" _val
+    _val=$(pgrep -fl Xorg | grep -Eo ":[0-9]+" | grep -Eo "[0-9]+")
+    [ "$_val" ] && echo "$_val" && return 0 || return $(THROW 230)
+}
+
 query_xwin_cellname() {
     local _fn="query_xwin_cellname" _xid _xsock _val
+
+    is_xorg_running || return $(THROW 235)
 
     _xid=$(query_net_active_xid) || return $(THROW $?)
     if [ "$_xid" = "0x0" ] || echo "$_xid" | grep -Eq "not found" \
