@@ -273,13 +273,14 @@ query_cell_shell() {
 
     # First check $_user at the source
     if [ "$_user" = "root" ] ; then
-        _val=$(pw -V $R_MNT/$_cell/etc usershow -n root | awk -F':' '{print $10}')
+        _val=$(pw -V $R_MNT/etc usershow -n root | awk -F':' '{print $10}')
     else
-        _val=$(awk -F':' '{print $10}' $P_MNT/$_cell/$PW_LOC)
+        echo $P_MNT/$OV_PW_L
+        _val=$(awk -F':' '{print $10}' $P_MNT/$OV_PW_L)
     fi
 
     # Fallback to the 0env default, or if not found, use hardcoded
-    [ -z "$_val" ] && _val=$(awk -F':' '{print $10}' $P_MNT/0env/$PW_LOC)
+    [ -z "$_val" ] && _val=$(awk -F':' '{print $10}' ${P_MNT#/*}/0env/$OV_PW_L)
     [ -z "$_val" ] && _val="/bin/csh"
     echo "$_val" && return 0
 }
