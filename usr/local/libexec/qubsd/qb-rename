@@ -21,15 +21,15 @@ parse_args() {
         [ -z "$FORCE" ] && return $(THROW $_return invalid "$CELL")
     fi
 
-
-    validate_cellname_new $NEWNAME || return $(THROW $?)
-
     R_DSET_NEW=$R_ZFS/$NEWNAME
-    P_DSET_NEW=$P_ZFS/$NEWNAME
     R_MNT_NEW=${R_MNT%/$CELL}/$NEWNAME
-    P_MNT_NEW=${P_MNT%/$CELL}/$NEWNAME
+    [ "$P_DSET" ] && P_DSET_NEW=$P_ZFS/$NEWNAME
+    [ "$P_MNT" ] && P_MNT_NEW=${P_MNT%/$CELL}/$NEWNAME
     JCONF_OLD=$D_JAILS/cells/$CELL
     JCONF_NEW=$D_JAILS/cells/$NEWNAME
+
+    validate_cellname_new $NEWNAME $R_DSET_NEW $P_DSET_NEW || return $(THROW $?)
+
 }
 
 retreive_data() {
@@ -61,9 +61,11 @@ compose_primary_commands() {
 
     append _CMDS "sleep 1"  # Wait a moment for life_bhyve_release reclone operations to complete
 
-    # Modify qconf and jconf. Rootenvs use self for their own ROOTENV entry
+    # Modify qconf. Rootenvs use self for their own ROOTENV entry
     [ -e "$D_CELLS/$CELL" ] && append _CMDS "mv $D_CELLS/$CELL $D_CELLS/$NEWNAME"
     [ "$ROOTENV" = "$CELL" ] && append _CMDS "quiet $QLEXEC/qb-edit -c $CELL -p ROOTENV $NEWNAME"
+
+    # Modify jail.conf
     if [ -e "$JCONF_OLD" ] ; then
         # The jail block inside of the jail.conf is named too: `<cell> {`
         append _CMDS "mv $JCONF_OLD $JCONF_NEW"
@@ -74,7 +76,7 @@ compose_primary_commands() {
     [ "$TYPE" = "VM" ] && _ov=$OV_VM && is_zfs_exist $P_DSET/persist && _persist=true
 
     # Modify the datasets
-    is_zfs_exist $R_DSET  && append _CMDS "zfs rename -f $R_DSET $R_DSET_NEW"
+    is_zfs_exist $R_DSET && append _CMDS "zfs rename -f $R_DSET $R_DSET_NEW"
 
     if is_zfs_exist $P_DSET ; then
         [ "$_persist" ] && append _CMDS "op_umount_vm_persist $P_DSET/persist"
