@@ -134,8 +134,8 @@ ctx_validate_params() {
     esac ; done ; shift $(( OPTIND - 1 ))
     _cell="$1" _pfx="$2"
 
-    # Guarantee sanitary inputs
-    assert_cellname "$_cell" || return $(THROW $? "$_cell")
+    # Guarantee sanitary inputs. Altho can validate [-l 1] params withoutt a cell name.
+    [ "$_cell" ] && assert_cellname "$_cell" || return $(THROW $? "$_cell")
     assert_pfx "$_pfx" || return $(THROW $?)
     assert_int_comparison -g 1 -l 3 -- "$_level" || return $(THROW $?)
 
