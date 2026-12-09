@@ -77,7 +77,7 @@ The change was completed, but be advised of the following warnings:
 qb edit: Edit the parameters of a cell, or defaults files
 
 Usage:
-  qb edit [-c <cell>|-d <base|jail|vm>] [-D] [-p <param>] <value>
+  qb edit [-F] [-c <cell>|-d <base|jail|vm>] [-D] [-p <param>] <value>
 
   # Can generally use positionals instead of options. In this order:
   qb edit [-D] [-d <base|jail|vm>]|<cell> <param> <value>
@@ -86,6 +86,8 @@ Usage:
   -d: (d)efault: Default file to change <base|jail|vm>
   -D: (D)elete: Remove the specified <param> from <cell>|<default>
       Specify <value> to delete only that. Othewise entirely removed
+  -F: (F)force: Force a change despite warnings or validation errors.
+      However, basic correctness errors are still enforced.
   -h: (h)elp: Outputs this help message
   -p: (p)aram: Parameter to operate on
 /END/

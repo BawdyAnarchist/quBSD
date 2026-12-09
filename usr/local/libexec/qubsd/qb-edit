@@ -9,15 +9,13 @@ trap_init
 
 parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG
-    while getopts c:d:DFhp:qV _opt ; do case $_opt in
+    while getopts c:d:DFhp: _opt ; do case $_opt in
         c) CELL="$OPTARG" ; assert_optarg || return $(THROW $?) ;;
         d) DEFAULT="$OPTARG" ; assert_optarg || return $(THROW $?) ;;
         D) DELETE="true" ;;
         F) FORCE="true" ;;
         h) WARN usage ; cat $ERR ; exit 0 ;;
         p) PARAM="$OPTARG" ; assert_optarg || return $(THROW $?) ;;
-        q) QUIET=true ;;
-        V) TRACE=true ;;
         *) exit 1 ;;  # getopts handles the warning
     esac ; done ; shift $(( OPTIND - 1 ))
 
