@@ -312,15 +312,15 @@ validate_cellname() {
 
 # Validates that proposed cellname does not collide with existing cells, files, or datasets
 validate_cellname_new() {
-    local _fn="validate_cellname_new" _value="$_value" _r_zfs="$_cell" _u_zfs="$3"
+    local _fn="validate_cellname_new" _value="$1" _r_dset="$2" _u_dset="$3"
     local _cellpath=$D_CELLS/$_value _jailpath=$D_JAILS/$_value
     assert_cellname_new $_value || return $(THROW 182)
 
-    # Check config file path and zfs dataset clobber.
+    # Check config file path and dset dataset clobber. Even a VM should not overlap a jail.conf name
     is_path_exist -f $_cellpath && return $(THROW 182 $_fn "$_value" path "$_cellpath")
     is_path_exist -f $_jailpath && return $(THROW 182 $_fn "$_value" path "$_jailpath")
-    is_zfs_exist "$_r_zfs" && return $(THROW 182 $_fn "$_value" dataset "$_r_zfs")
-    is_zfs_exist "$_u_zfs" && return $(THROW 182 $_fn "$_value" dataset "$_u_zfs")
+    [ "$_r_dset" ] && is_zfs_exist "$_r_dset" && return $(THROW 182 $_fn "$_value" dataset "$_r_dset")
+    [ "$_u_dset" ] && is_zfs_exist "$_u_dset" && return $(THROW 182 $_fn "$_value" dataset "$_u_dset")
     return 0      # No failures, cellname is available
 }
 
