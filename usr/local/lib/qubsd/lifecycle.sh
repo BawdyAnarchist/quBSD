@@ -220,7 +220,7 @@ life_supervise_xephyr() {
     local _fn="life_supervise_xephyr"
 
 	Xephyr -extension MIT-SHM -extension XVideo -extension XVideo-MotionCompensation -extension GLX \
-		-resizeable -terminate -no-host-grab :$display > /dev/null 2>&1 &
+		-resizeable -terminate -no-host-grab :$_display > /dev/null 2>&1 &
 
 	xephyr_pid=$!  &&  sleep 0.1       # Give a moment for Xephyr session to launch, trap it
 	trap "kill -15 $xephyr_pid" INT TERM HUP QUIT EXIT
@@ -229,28 +229,28 @@ life_supervise_xephyr() {
 	# The Xephyr window_id is needed for monitoring/cleanup
 	winlist=$(xprop -root _NET_CLIENT_LIST | sed 's/.*# //' | tr ',' '\n' | tail -r)
 	for wid in $winlist; do
-		xprop -id "$wid" | grep -Eqs "WM_NAME.*Xephyr.*:$display" \
+		xprop -id "$wid" | grep -Eqs "WM_NAME.*Xephyr.*:$_display" \
 		&& window_id="$wid" && break
 	done
 
 	# Launch a simple window manager for scaling/resizing to the full Xephyr size
-	jexec -l -U $_USER $CELL env DISPLAY=:$display bspwm -c /usr/local/etc/X11/bspwmrc &
+	jexec -l -U $_USER $CELL env DISPLAY=:$_display bspwm -c /usr/local/etc/X11/bspwmrc &
 	bspwm_pid="$!"
 
 	# Link the sockets together
 	socat \
-		UNIX-LISTEN:${QRUN}/X11/${CELL}/.X11-unix/X${display},fork,unlink-close,mode=0666 \
-		UNIX-CONNECT:/tmp/.X11-unix/X${display} &
+		UNIX-LISTEN:${QRUN}/X11/${CELL}/.X11-unix/X${_display},fork,unlink-close,mode=0666 \
+		UNIX-CONNECT:/tmp/.X11-unix/X${_display} &
 	socat_pid="$!"
 	trap "kill -15 $bspwm_pid $socat_pid $xephyr_pid" INT TERM HUP QUIT EXIT
 
 	# Push the Xresources and DPI to the Xephyr instance
-	[ -n "$_xresources" ] && env DISPLAY=:$display xrdb -merge $_xresources
-	[ -n "$_DPI" ] && echo "Xft.dpi: $_DPI" | env DISPLAY=:$display xrdb -merge
+	[ -n "$_xresources" ] && env DISPLAY=:$_display xrdb -merge $_xresources
+	[ -n "$_DPI" ] && echo "Xft.dpi: $_DPI" | env DISPLAY=:$_display xrdb -merge
 
 	# Monitor both the window, and the existence of the jail,
 	while sleep 1 ; do
-		xprop -id "$window_id" | grep -Eqs ".*Xephyr.*:$display" || exit 0
+		xprop -id "$window_id" | grep -Eqs ".*Xephyr.*:$_display" || exit 0
 		jls | grep -Eqs "[ \t]${CELL}[ \t]" || exit 0
 	done
 	exit 0
