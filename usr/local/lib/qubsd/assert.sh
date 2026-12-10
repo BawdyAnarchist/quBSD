@@ -82,7 +82,7 @@ assert_class() {
     local _fn="assert_class"
     case $1 in
         rootjail|appjail|dispjail|rootVM|appVM|dispVM|host) return 0 ;;
-        *)  return $(THROW 18 $_fn "$CLASSES") ;;
+        *)  return $(THROW 18 $_fn "rootjail|appjail|dispjail|rootVM|appVM|dispVM|host)")
     esac
 }
 
