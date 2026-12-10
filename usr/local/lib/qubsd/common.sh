@@ -26,8 +26,3 @@ exec 9>&1
 [ -d "$D_QTMP" ] || mkdir -p $D_QTMP
 [ -f "$DEBUG_PATH" ] && rm -f $DEBUG_PATH
 [ -f "$LOG_PATH" ]   && rm -f $LOG_PATH
-
-
-# CURRENT (OLD) SYSTEM LIBRARIES TO EVENTUALLY BE REMOVED
-. $QLIB/qubsd_dump.sh   # Re-aggregation of old functions for cleaner view of new system
-. $QLIB/messages/lib_common.sh       # old qubsd library message script
