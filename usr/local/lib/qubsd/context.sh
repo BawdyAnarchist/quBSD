@@ -255,7 +255,7 @@ ctx_bootstrap_cell() {
     ctx_load_mountpoints "$_cell" $_pfx
 
     # Optional validation and write runtime
-    [ "$_level" != "0" ] && { ctx_validate_params $_levelopt $_passopt $_paramsopt $_cell $_pfx \
+    [ "$_level" = "0" ] || { ctx_validate_params $_levelopt $_passopt $_paramsopt $_cell $_pfx \
         || return $(THROW $? _generic "Cell validation failed") ;}
 
     [ "$_rt" ] && { ctx_write_runtime $_paramsopt $_cell $_pfx \
