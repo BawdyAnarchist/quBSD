@@ -73,7 +73,6 @@ readonly PARAMS_HOST="AUTOSNAP,CLASS,GATEWAY,IPV4,MTU"  # Only modifiable params
 readonly PARAMS_EXCL_DEFAULT="CLASS,PPT,TEMPLATE"
 readonly CONTEXT="AUX_IF,EXT_IF,INT_IF,JCONF,QCONF,OWNER,PARAMS_TYPE,P_DSET,P_MNT,R_DSET,R_MNT,RT_CTX,TYPE"  # Convenient supplemental context
 readonly CTX_VALIDATE="JCONF,P_DSET,R_DSET"     # Necessary validations in addition to PARAMS_
-readonly CLASSES="rootjail,appjail,dispjail,rootVM,appVM,dispVM,cjail"
 
 # Cached query globals for rapid stacked/looped information retreival
 readonly QUERY="ALL_TAPS,CELLS,CELLS_QPATHS,DATASETS,MOUNTS,NCPU,ONJAILS,ONVMS,PCICONF,PERSISTSNAPS,ROOTSNAPS,RT_EPAIRS,RT_IPS,RT_TAPS,SNAPSHOTS,SYSMEM"

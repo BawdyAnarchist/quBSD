@@ -80,7 +80,10 @@ assert_cellname_new() {
 
 assert_class() {
     local _fn="assert_class"
-    echo_grep -qd , "$CLASSES" "$1" || return $(THROW 18 $_fn "$CLASSES")
+    case $1 in
+        rootjail|appjail|dispjail|rootVM|appVM|dispVM|host) return 0 ;;
+        *)  return $(THROW 18 $_fn "$CLASSES") ;;
+    esac
 }
 
 assert_cpuset() {
