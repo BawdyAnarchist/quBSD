@@ -164,6 +164,7 @@ run_jail_command() {
     if _is_x11_app && is_xorg_running ; then
         _x11=true
         case $_XENV in
+            none) : ;;  # No action
             host)
                 _socket="$(query_x11_host_socket)"
                 mount | grep -Eqs "/tmp/.X11-unix on $R_MNT/tmp/.X11-unix" \
@@ -173,14 +174,13 @@ run_jail_command() {
             same)
                 _socket="$(query_xwin_socket)"
                 ;;
-            new) # Use the JID+_int to find a unique socket name
+            new|*) # Use the JID+_int to find a unique socket name
                 _socket="$(_resolve_new_socket)"
                 _xresources="$(_resolve_xresources)"
                 mount | grep -Eqs "$D_QX11/$CELL/.X11-unix on $R_MNT/tmp/.X11-unix" \
                     || return $(THROW 4 no_host_x11_mount $CELL $D_JAILS/$CELL)
                 prepare_and_launch_xephyr
                 ;;
-            none) : ;;  # No action
         esac
     fi
 
