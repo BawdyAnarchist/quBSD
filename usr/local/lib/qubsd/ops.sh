@@ -93,12 +93,12 @@ _resolve_popup_dimensions() {
     local _fn="_resolve_popup_dimensions" _h=.25 _w=2.5 _res
 
     # Adjust _res that based on inputs from the caller
-    local _res=$(xrandr | sed -En "s/.*connected primary.*x([0-9]+).*/\1/p") || return $(THROW 236 $_fn)
+    local _res=$(xrandr | sed -En "s/.*connected primary.*x([0-9]+).*/\1/p") || return $(THROW 237 $_fn)
     [ "$_res" ] || return $(THROW 1 $_fn)
 
-    _h=$(echo "scale=0 ; $_res * $_h" | bc | cut -d. -f1) || return $(THROW 236 $_fn)
-    _w=$(echo "scale=0 ; $_h * $_w" | bc | cut -d. -f1)   || return $(THROW 236 $_fn)
-    [ "${_w}${_h}" ] && echo "$_w $_h" || return $(THROW 236)
+    _h=$(echo "scale=0 ; $_res * $_h" | bc | cut -d. -f1) || return $(THROW 237 $_fn)
+    _w=$(echo "scale=0 ; $_h * $_w" | bc | cut -d. -f1)   || return $(THROW 237 $_fn)
+    [ "${_w}${_h}" ] && echo "$_w $_h" || return $(THROW 237)
 }
 
 # Intelligently calculate fontsize for popups based on monitor vs system DPI
@@ -145,7 +145,7 @@ op_create_popup() {
 	[ "$_popfile" ] && local _popmsg=$(cat $_popfile)
 
 	# Might've been launched from quick-key or without an environment. Get the host DISPLAY
-	[ -z "$DISPLAY" ] && export DISPLAY=$(pgrep -fl Xorg | grep -Eo ":[0-9]+")
+    [ -z "$DISPLAY" ] && export DISPLAY=$(query_host_display_num)
 
 	# Equalizes popup size and fonts between systems of different resolution and DPI settings.
 	[ "$_wh" ] || _wh=$(_resolve_popup_dimensions)
