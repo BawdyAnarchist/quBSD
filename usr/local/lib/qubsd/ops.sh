@@ -145,7 +145,7 @@ op_create_popup() {
 	[ "$_popfile" ] && local _popmsg=$(cat $_popfile)
 
 	# Might've been launched from quick-key or without an environment. Get the host DISPLAY
-    [ -z "$DISPLAY" ] && export DISPLAY=$(query_host_display_num)
+    [ -z "$DISPLAY" ] && export DISPLAY=$(query_x11_host_socket)
 
 	# Equalizes popup size and fonts between systems of different resolution and DPI settings.
 	[ "$_wh" ] || _wh=$(_resolve_popup_dimensions)
@@ -327,4 +327,3 @@ configure_bsdvm_zusr() {
 	rm -r $mnt
 	zfs set volmode=dev $vm_zusr
 }
-

@@ -514,7 +514,7 @@ query_xwin_pid() {
 }
 
 query_x11_host_socket() {
-    local _fn="query_host_display_num" _val
+    local _fn="query_x11_host_socket" _val
     _val=$(pgrep -fl Xorg | grep -Eo ":[0-9]+" | grep -Eo "[0-9]+")
     [ "$_val" ] && echo "$_val" && return 0 || return $(THROW 230)
 }
