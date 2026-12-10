@@ -237,11 +237,6 @@ life_supervise_xephyr() {
 		&& window_id="$_wid" && break
 	done
 
-	# Launch a simple window manager for scaling/resizing to the full Xephyr size
-	jexec -l -U $_user $_cell env DISPLAY=:$_socket bspwm -c /usr/local/etc/X11/bspwmrc &
-	_bspwm_pid="$!"
-	trap_push "kill -15 $_bspwm_pid $TRAP_SIGS"
-
 	# Link the sockets together
 	socat \
 		UNIX-LISTEN:$D_QX11/$_cell/.X11-unix/X$_socket,fork,unlink-close,mode=0666 \
@@ -252,6 +247,11 @@ life_supervise_xephyr() {
 	# Push the Xresources and DPI to the Xephyr instance
 	[ "$_xresources" ] && env DISPLAY=:$_socket xrdb -merge $_xresources
 	[ "$_dpi" ] && echo "Xft.dpi: $_dpi" | env DISPLAY=:$_socket xrdb -merge
+
+	# Launch a simple window manager for scaling/resizing to the full Xephyr size
+	jexec -l -U $_user $_cell env DISPLAY=:$_socket bspwm -c /usr/local/etc/X11/bspwmrc &
+	_bspwm_pid="$!"
+	trap_push "kill -15 $_bspwm_pid $TRAP_SIGS"
 
 	# Monitor both the window, and the existence of the jail,
 	while sleep 1 ; do
