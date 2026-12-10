@@ -271,16 +271,15 @@ query_cell_shell() {
     local _fn="query_cell_shell" _cell="$1" _user="$2" _val
     assert_args_set 1 "$_cell" || return $(THROW $?)
 
-    # First check $_user at the source
-    if [ "$_user" = "root" ] ; then
-        _val=$(pw -V $R_MNT/etc usershow -n root | awk -F':' '{print $10}')
-    else
-        echo $P_MNT/$OV_PW_L
-        _val=$(awk -F':' '{print $10}' $P_MNT/$OV_PW_L)
-    fi
+    # First check $_user at the source (use the cell name as the backup if no user was provided)
+    case ${_user:=$_cell} in
+        root) _val=$(hush pw -V "$R_MNT/etc" usershow -n root | awk -F: 'NF >= 10 {print $10}') ;;
+        *)  _val=$(hush pw -V "$R_MNT/etc" usershow -n $_user | awk -F: 'NF >= 10 {print $10}')
+            : ${_val:=$(hush awk -F: -v u="$_user" '$1 == u {print $10}' "$P_MNT/$OV_PW_L")} ;;
+    esac
 
     # Fallback to the 0env default, or if not found, use hardcoded
-    [ -z "$_val" ] && _val=$(awk -F':' '{print $10}' ${P_MNT#/*}/0env/$OV_PW_L)
+    [ -z "$_val" ] && _val=$(hush awk -F':' '{print $10}' ${P_MNT%/*}/0env/$OV_PW_L)
     [ -z "$_val" ] && _val="/bin/csh"
     echo "$_val" && return 0
 }
