@@ -216,7 +216,7 @@ compose_jail_commands() {
         new)
             append _CMDS "daemon -t 'Xephyr: $_socket, Jail: $CELL, Command: $_CMD, ' \
                 -o /dev/null -- /bin/sh -c \
-                '. $QCOMMON ; life_supervise_xephyr $CELL $_USER $_socket'" 9>&-
+                '. $QCOMMON ; life_supervise_xephyr $CELL $_USER $_socket' 9>&-"
             append _CMDS "life_await_xephyr_launch $CELL $_USER $_socket"
             compose_xresources_modifications
         ;;
@@ -225,48 +225,33 @@ compose_jail_commands() {
 	# Run the jexec command
     [ "$_COMPAT" ] \
 		&& append _CMDS "jexec -l -U root   $CELL chroot $_COMPAT $_SHELL -c \
-		    'su -c \"$_display $_CMD\" $CELL' > /dev/null 2>&1 &" \
-		|| append _CMDS "jexec -l -U $_USER $CELL $_display /bin/sh -c '$_CMD' > /dev/null 2>&1 &"
+		    'su -c \"$_display $_CMD\" $CELL' > /dev/null 2>&1 & 9>&-" \
+		|| append _CMDS "jexec -l -U $_USER $CELL $_display /bin/sh -c '$_CMD' > /dev/null 2>&1 9>&- &"
     return 0
 }
 
 compose_vm_commands() {
-    local _fn="compose_vm_commands"
+    local _fn="compose_vm_commands" _vncport _had="$_CMDS"
 
-	# Handle the vnc viewer port
-	if [ ! "$VNC" = "false" ] ; then
-		# Sometimes it can take 5-15 secs for a VM to launch (if ppt is bad). Wait
-		_count=0
-		while ! _vmpid=$(pgrep -fx "bhyve: $CELL") ; do
-			# Wait 3 secs before message, to avoid unnecesary clutter
-			[ "$_count" = 3 ] && WARN vnc_1 $CELL ; cat $ERR ; clear_err
-            [ "$_count" -gt 15 ] && return $(THROW 4 vnc_2)
-			sleep 1 ; _count=$(( _count + 1 ))
-		done
+    # exec.bhyve only returns once bhyve is up. Not ready here means another start is in flight
+    is_dry_run || is_bhyve_ready $CELL \
+        || return $(THROW 4 _generic "VM < $CELL > is still starting. Try again in a moment")
 
-		# Launch vnc viewer
-        _vncport=$(sockstat -P tcp \
-            | awk -v pid="$_vmpid" '$2=="bhyve"&&$3==pid{sub(/^.*:/,"",$6) ; print $6 ; exit}')
-		if [ -z "$_vncport" ] ; then
-			_novnc="true"
-		else
-			# Remove errfiles before permanent new program launches
-			clear_err ; trap - HUP INT TERM QUIT EXIT
-			vncviewer 127.0.0.1:$_vncport > /dev/null 2>&1 &
-		fi
-	else
-		_novnc="true"
-	fi
+    # VNC viewer, detached. The fbuf port is on the launch line, which exec.bhyve keeps in runtime
+    # for the life of the VM. DRY_RUN on a stopped VM has no launch line, so the port stays blank
+    if [ "$VNC" = "true" ] && is_xorg_running ; then
+        _vncport=$(hush sed -En 's/.*fbuf,tcp=[^:]*:([0-9]+).*/\1/p' $D_RUNTM/$CELL/bhyve.cmd)
+        { [ "$_vncport" ] || is_dry_run ;} \
+            && append _CMDS "vncviewer 127.0.0.1:$_vncport > /dev/null 2>&1 9>&- &"
+    fi
 
-	# Launch TMUX if available
-	if [ "$TMUX" = "true" ] ; then
-		# Remove errfiles before permanent new program launches
-		clear_err ; trap - HUP INT TERM QUIT EXIT
-        ! tmux attach -t $CELL && return $(THROW 4 tmux_fail $CELL)
-	else
-		# Error message for nothing to connect to
-        [ "$_novnc" ] && return $(THROW 4 no_comm_device $CELL)
-	fi
+    # tmux console, in the foreground, so it goes last. The PARAM named TMUX is still exported
+    # if we were called from inside tmux (see exec.bhyve), and tmux would use it as a socket path
+    [ "$TMUX" = "true" ] && append _CMDS "env -u TMUX /usr/local/bin/tmux attach -t =$CELL"
+
+    # Nothing was added: no console, and no framebuffer (or no Xorg to view it with)
+    [ "$_CMDS" = "$_had" ] && return $(THROW 4 no_comm_device $CELL)
+    return 0
 }
 
 main() {
@@ -278,7 +263,7 @@ main() {
     # so no R_MNT exists. A secondary bootstrap after start, fixes the globals for later parsing
     if ! is_cell_running $CELL ; then
         life_start_cell "$CELL" || return $(THROW $?)
-        ctx_bootstrap_cell $CELL || return $(THROW$?)
+        ctx_bootstrap_cell $CELL || return $(THROW $?)
     fi
 
     case $TYPE in
