@@ -284,6 +284,13 @@ query_cell_shell() {
     echo "$_val" && return 0
 }
 
+query_jail_id() {
+    local _fn="query_jail_id" _cell="$1" _val
+    assert_args_set 1 "$_cell" || return $(THROW $?)
+
+    _val=$(hush jls -j $_cell -n jid | sed "s/jid=//")
+    [ "$_val" ] && echo $_val && return 0 || return 204
+}
 
 ####################################################################################################
 ######################################  ZFS/DATASET QUERIES  #######################################
