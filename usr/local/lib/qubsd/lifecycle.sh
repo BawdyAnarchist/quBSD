@@ -59,7 +59,7 @@ life_start_cell() {
     case $_type:$QB_DRY_RUN in
         JAIL:true) append _CMDS "jail -c $_cell" && return 0 ;;
         JAIL:false) jail -c $_cell || return $(THROW $?) ;;
-        VM) /bin/sh $QLEXEC/exec.bhyve $_cell || return $(THROW $?) ;;  # already DRY_RUN aware
+        VM:*) /bin/sh $QLEXEC/exec.bhyve $_cell || return $(THROW $?) ;;  # already DRY_RUN aware
         *)    return $(THROW 7 _generic "Cell < $_cell > is neither a jail nor a VM") ;;
     esac
     return 0
