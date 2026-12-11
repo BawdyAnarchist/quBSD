@@ -11,7 +11,7 @@ parse_args() {
 
 	while getopts d:DehHlL:pqrs:tu:ywW _opt ; do case $_opt in
 		d) _DPI="$OPTARG" ;;
-		D) DRY_RUN=true ;;
+		D) export DRY_RUN=true ;;
 		e) _EPHM="true" ;;
 		h) WARN usage ; cat $ERR ; exit 0 ;;
         H) [ -z "$_XENV" ] && _XENV=host || return $(THROW 4 mut_excl_opts '[-H|-y|-w|-W]') ;;
@@ -41,7 +41,7 @@ _resolve_compat_vars() {
     local _fn="_resolve_compat_vars" _shell
 
 	_SHELL=${_SHELL:="/bin/bash"}   # Default to bash if user didnt specify a shell
-    _COMPAT="/compat/${_COMPAT#*compat/}/$_COMPAT"  # Fix formatting ("/compat/linux" vs "linux")
+    _COMPAT="/compat/${_COMPAT#*compat/}"  # Fix formatting ("/compat/linux" vs "linux")
 
 	# Robust/resilient for various combos of _USER_CMD, including default if not included
 	case "${_USER}_${_CMD}" in
@@ -227,7 +227,6 @@ compose_jail_commands() {
 
 	# Run the jexec command
     _display="env DISPLAY=:$_socket"
-	clear_err ; trap - HUP INT TERM QUIT EXIT
 	case "$_COMPAT:$_XENV" in
 		:none)  append _CMDS "jexec -l -U $_USER $CELL /bin/sh -c '$_CMD' $_REDIRECT" ;;
 		:*)     append _CMDS "jexec -l -U $_USER $CELL $_display /bin/sh -c '$_CMD' > /dev/null 2>&1 &" ;;
@@ -280,7 +279,8 @@ main() {
     local _fn="main"
 
     parse_args "$@" || return $(THROW $?)
-
+_resolve_compat_vars
+exit 0
 	# Make sure the CELL is running
     is_cell_running $CELL || compose_start_cell_cmds "$CELL" || return $(THROW $?)
 
