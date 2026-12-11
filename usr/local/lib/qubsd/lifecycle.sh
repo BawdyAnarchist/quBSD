@@ -35,9 +35,9 @@ execute_commands() {
 # Keeps main script execution syntax clean while allowing for global debug tools
 exec_cmd() {
     local _fn="exec_cmd"
-    case $QB_DRY_RUN::$QB_VERBOSE in
-        true::*|TRUE::*|True::*) printf "  # %s\n" "$_cmd" ;;
-        *::true|*::TRUE|*::True) printf "  # %s\n" "$_cmd" ; eval "$_cmd" ;;
+    case $QB_DRY_RUN:$QB_VERBOSE in
+        true:*) printf "  # %s\n" "$_cmd" ;;
+        *:true) printf "  # %s\n" "$_cmd" ; eval "$_cmd" ;;
         *) eval "$_cmd" ;;
     esac
 }
