@@ -35,26 +35,9 @@ WARNING: Running command for jail < %s > on host .X11-unix socket.
          This jail/app has access to all Xorg/Xephyr windows on host.
 /END/
 
-:vnc_1:
-< %s > has VNC=true, but the FBUF device hasn't
-been detected yet. Waiting 12 more seconds before quitting.
-/END/
-
-:vnc_2:
-Timed out while waiting for VNC FBUF device to appear in sockstat
-/END/
-
-:tmux_fail:
-tmux tried and failed to connect to VM: < %s >
-/END/
-
 :no_comm_device:
 No TMUX or VNC was found for < %s >
 Check VM parameters with:  qb-list
-/END/
-
-:no_run_cmd:
-The following command would be run (does not include env DISPLAY for Xephyr):
 /END/
 
 :usage:
