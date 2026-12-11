@@ -230,7 +230,7 @@ compose_jail_commands() {
 	# Run the jexec command
     if [ "$_COMPAT" ] ; then
         append _CMDS "TRY jexec -l -U root   $CELL chroot $_COMPAT $_SHELL -c \
-            'su -c \"$_display $_CMD\" $CELL' > /dev/null 2>&1 9>&- &" \
+            'su -c \"$_display $_CMD\" $CELL' > /dev/null 2>&1 9>&- &"
     else
         append _CMDS "TRY jexec -l -U $_USER $CELL $_display /bin/sh -c \
             '$_CMD' > /dev/null 2>&1 9>&- &"
