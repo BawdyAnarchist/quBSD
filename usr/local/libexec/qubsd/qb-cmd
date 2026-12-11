@@ -9,7 +9,7 @@ trap_init
 parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG
 
-	while getopts d:DehHlL:pqrs:tu:ywW _opt ; do case $_opt in
+	while getopts d:DehHlL:pqrs:u:ywW _opt ; do case $_opt in
 		d) _DPI="$OPTARG" ;;
 		D) export QB_DRY_RUN=true ;;
 		e) _EPHM="true" ;;
@@ -18,7 +18,7 @@ parse_args() {
 		l) _COMPAT="/compat/ubuntu" ;;
 		L) _COMPAT="$OPTARG" ;;
 		p) _POPUP="true" ;;
-		q) _REDIRECT=' > /dev/null 2>&1 &' ; _REDIRECT2='-o /dev/null' ;;
+		q) _REDIRECT=' > /dev/null 2>&1 &' ;;
 		r) _USER="root" ;;
 		s) _SHELL="$OPTARG" ;;
 		u) _USER="$OPTARG" ;;
@@ -278,7 +278,7 @@ main() {
     is_cell_running $CELL || life_start_cell "$CELL" || return $(THROW $?)
 
     case $TYPE in
-	    HOST) [ "$CELL" = "host" ] && clear_err && trap - $TRAP_SIGS && exec xterm ;;
+	    HOST) clear_err && trap - $TRAP_SIGS && append _CMDS "exec xterm" ;;
         JAIL) compose_jail_commands || return $(THROW $?) ;;
         VM) compose_vm_commands || return $(THROW $?) ;;
     esac

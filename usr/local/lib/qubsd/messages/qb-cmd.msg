@@ -62,9 +62,9 @@ qb-cmd: Runs command in a jail, or connects to VM.
         Jail default is /bin/csh ; VM defaults to
         both tmux and VNC if no option specified.
 
-Usage: qb-cmd <jail/VM>
-       qb-cmd [-N][-d][-e][-H|w][-p][-q][-r|-u <user>] <jail> <command>
-       qb-cmd [-N] <VM>
+Usage: qb-cmd <cell>
+       qb-cmd [-d][-D][-e][-H|w][-p][-q][-r|-u <user>] <jail> <command>
+       qb-cmd [-D] <VM>
 
    -d: (d)pi. Set DPI of the Xephyr window to be launched.
    -D: (D)RY_RUN. Print the commands that would be run, but do not launch.
