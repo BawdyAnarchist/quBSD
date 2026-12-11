@@ -1,7 +1,7 @@
 
 :usage:
 usage: exec.bhyve <vm> [start|stop]
-  start  (default) Returns 0 once the VM is up. Honors: DRY_RUN=true and VERBOSE=true
+  start  (default) Returns 0 once the VM is up. Honors: QB_DRY_RUN=true and QB_VERBOSE=true
   stop   Destroys the VM, and returns 0 once everything it used has been released
 /END/
 

@@ -57,10 +57,6 @@ Check VM parameters with:  qb-list
 The following command would be run (does not include env DISPLAY for Xephyr):
 /END/
 
-
-Failed to launch Xephyr process for X11 related call.
-/END/
-
 :usage:
 qb-cmd: Runs command in a jail, or connects to VM.
         Jail default is /bin/csh ; VM defaults to

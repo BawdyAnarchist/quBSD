@@ -65,7 +65,7 @@ is_cell_running() {
 
 # For the few places where logic (not just execution) must change when nothing is really run
 is_dry_run() {
-    case $DRY_RUN in true) return 0 ;; esac
+    case $QB_DRY_RUN in true) return 0 ;; esac
     return 1
 }
 

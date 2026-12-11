@@ -11,7 +11,7 @@ parse_args() {
 
 	while getopts d:DehHlL:pqrs:tu:ywW _opt ; do case $_opt in
 		d) _DPI="$OPTARG" ;;
-		D) export DRY_RUN=true ;;
+		D) export QB_DRY_RUN=true ;;
 		e) _EPHM="true" ;;
 		h) WARN usage ; cat $ERR ; exit 0 ;;
         H) [ -z "$_XENV" ] && _XENV=host || return $(THROW 4 mut_excl_opts '[-H|-y|-w|-W]') ;;
@@ -110,7 +110,9 @@ _resolve_socket() {
                 _int=$(( _int + 1 ))
             done
 
-            [ "$_int" = "success" ] || return $(THROW 4 socket_fail "$CELL")
+            # Don't error if it was just a DRY_RUN. Continue and emit cmds with no socket
+            [ "$_int" = "success" ] || [ "$QB_DRY_RUN" = "true" ] \
+                || return $(THROW 4 socket_fail "$CELL")
             echo $_socket
         ;;
     esac
@@ -192,7 +194,7 @@ compose_jail_commands() {
     # Ephemeral jails live for a short timeframe, then die when stopped or window is closed
     #[ -n "$_EPHM" ] && create_ephmjail
 
-    _resolve_runtime_variables
+    _resolve_runtime_variables || return $(THROW $?)
 
     # Commands are simple without graphical environment
     if [ "$_XENV" = "none" ] ; then
@@ -225,6 +227,7 @@ compose_jail_commands() {
 		&& append _CMDS "jexec -l -U root   $CELL chroot $_COMPAT $_SHELL -c \
 		    'su -c \"$_display $_CMD\" $CELL' > /dev/null 2>&1 &" \
 		|| append _CMDS "jexec -l -U $_USER $CELL $_display /bin/sh -c '$_CMD' > /dev/null 2>&1 &"
+    return 0
 }
 
 compose_vm_commands() {

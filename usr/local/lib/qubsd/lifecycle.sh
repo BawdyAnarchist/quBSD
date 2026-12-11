@@ -35,7 +35,7 @@ execute_commands() {
 # Keeps main script execution syntax clean while allowing for global debug tools
 exec_cmd() {
     local _fn="exec_cmd"
-    case $DRY_RUN::$VERBOSE in
+    case $QB_DRY_RUN::$QB_VERBOSE in
         true::*|TRUE::*|True::*) printf "  # %s\n" "$_cmd" ;;
         *::true|*::TRUE|*::True) printf "  # %s\n" "$_cmd" ; eval "$_cmd" ;;
         *) eval "$_cmd" ;;
@@ -56,11 +56,10 @@ life_start_cell() {
     assert_cellname "$_cell" || return $(THROW $?)
     _type=$(query_cell_type $_cell) || return $(THROW $?)
 
-    case $_type:$DRY_RUN in
+    case $_type:$QB_DRY_RUN in
         JAIL:true) append _CMDS "jail -c $_cell" && return 0 ;;
-        VM:true) append _CMDS "/bin/sh $QLEXEC/exec.bhyve $_cell" && return 0 ;;
         JAIL:false) jail -c $_cell || return $(THROW $?) ;;
-        VM:false)   /bin/sh $QLEXEC/exec.bhyve $_cell || return $(THROW $?) ;;
+        VM) /bin/sh $QLEXEC/exec.bhyve $_cell || return $(THROW $?) ;;  # already DRY_RUN aware
         *)    return $(THROW 7 _generic "Cell < $_cell > is neither a jail nor a VM") ;;
     esac
     return 0
@@ -75,7 +74,7 @@ life_stop_cell() {
     # Do not attempt to stop a cell that's already off
     is_cell_running $_cell || return 0
 
-    case $_type in
+    case $_type:$QB_DRY_RUN in
         JAIL:true) append _CMDS "jail -r $_cell" && return 0 ;;
         VM:true) append _CMDS "/bin/sh $QLEXEC/exec.bhyve $_cell stop" && return 0 ;;
         JAIL) jail -r $_cell || return $(THROW $?) ;;
