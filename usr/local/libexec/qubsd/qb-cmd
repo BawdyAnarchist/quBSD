@@ -200,8 +200,8 @@ compose_jail_commands() {
     if [ "$_XENV" = "none" ] ; then
         : ${_CMD:=$_SHELL}
         [ "$_COMPAT" ] \
-            && append _CMDS "jexec -l -U root $CELL chroot $_COMPAT $_SHELL $_CMDMOD $_REDIRECT" \
-            || append _CMDS "jexec -l -U $_USER $CELL /bin/sh -c '$_CMD' $_REDIRECT"
+            && append _CMDS "jexec -l -U root $CELL chroot $_COMPAT $_SHELL $_CMDMOD $_REDIRECT 9>&-" \
+            || append _CMDS "jexec -l -U $_USER $CELL /bin/sh -c '$_CMD' $_REDIRECT 9>&-"
         return 0
     fi
 
@@ -216,7 +216,7 @@ compose_jail_commands() {
         new)
             append _CMDS "daemon -t 'Xephyr: $_socket, Jail: $CELL, Command: $_CMD, ' \
                 -o /dev/null -- /bin/sh -c \
-                '. $QCOMMON ; life_supervise_xephyr $CELL $_USER $_socket'"
+                '. $QCOMMON ; life_supervise_xephyr $CELL $_USER $_socket'" 9>&-
             append _CMDS "life_await_xephyr_launch $CELL $_USER $_socket"
             compose_xresources_modifications
         ;;
@@ -274,8 +274,12 @@ main() {
 
     parse_args "$@" || return $(THROW $?)
 
-	# Make sure the CELL is running
-    is_cell_running $CELL || life_start_cell "$CELL" || return $(THROW $?)
+	# Make sure the CELL is running. Bootstrap covers an edge case: jail has never been started,
+    # so no R_MNT exists. A secondary bootstrap after start, fixes the globals for later parsing
+    if ! is_cell_running $CELL ; then
+        life_start_cell "$CELL" || return $(THROW $?)
+        ctx_bootstrap_cell $CELL || return $(THROW$?)
+    fi
 
     case $TYPE in
 	    HOST) clear_err && trap - $TRAP_SIGS && append _CMDS "exec xterm" ;;
