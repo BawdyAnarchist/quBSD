@@ -83,53 +83,42 @@ EOF
 }
 
 _resolve_socket() {
-    local _fn="_resolve_socket" _jid _int=0 _socket
+    local _fn="_resolve_socket" _socket _jid _int=0
 
     # Without Xorg running, there is no socket to resolve
     is_xorg_running || return $(THROW 4 no_xorg)
 
     case $_XENV in
-        same) query_xwin_socket && return 0 || return $(THROW $?) ;;
+        same) query_xwin_socket || return $(THROW $?) ;;
         host)
-            if is_cell_running $CELL ; then
-                # Make sure the proper nullfs mount is present
-                mount | grep -Eqs "/tmp/.X11-unix on $R_MNT/tmp/.X11-unix" \
-                    || return $(THROW 4 no_host_x11_mount $CELL $D_JAILS/$CELL)
-            else
-                # Make sure the jail.conf has the appropriate line
-                grep -Eqs "^[[:blank:]]*\.include.*host_x11.conf" $D_JAILS/$CELL \
-                    || return $(THROW 4 no_host_x11_jconf $CELL $D_JAILS/$CELL)
-            fi
-            query_x11_host_socket && return 0 || return $(THROW $?)
+            # Make sure the proper nullfs mount is present
+            mount | grep -Eqs "/tmp/.X11-unix on $R_MNT/tmp/.X11-unix" \
+                || return $(THROW 4 no_host_x11_mount $CELL $D_JAILS/$CELL)
+            query_x11_host_socket || return $(THROW $?)
+        ;;
+        new)
+            # Make sure the proper nullfs mount is present
+            mount | grep -Eqs "$D_QX11/$CELL/.X11-unix on $R_MNT/tmp/.X11-unix" \
+                || return $(THROW 4 no_jail_x11_mount $CELL $D_JAILS/$CELL)
+
+            _jid=$(query_jail_id $CELL) || return $(THROW $?)
+            while [ $_int -le 99 ] ; do
+                _socket="${_jid}${_int}"
+                [ ! -e "/tmp/.X11-unix/X$_socket" ] \
+                    && [ ! -e "$D_QX11/$CELL/.X11-unix/X$_socket" ] \
+                    && _int=success && break
+                _int=$(( _int + 1 ))
+            done
+
+            [ "$_int" = "success" ] || return $(THROW 4 socket_fail "$CELL")
+            echo $_socket
         ;;
     esac
-
-    if is_cell_running $CELL ; then
-        # Make sure the proper nullfs mount is present
-        mount | grep -Eqs "$D_QX11/$CELL/.X11-unix on $R_MNT/tmp/.X11-unix" \
-            || return $(THROW 4 no_host_x11_mount $CELL $D_JAILS/$CELL)
-    else
-        # Make sure the jail.conf has the appropriate line
-        grep -Eqs "^[[:blank:]]*\.include.*xephyr.conf" $D_JAILS/$CELL \
-            || return $(THROW 4 no_host_x11_jconf $CELL $D_JAILS/$CELL)
-    fi
-
-    _jid=$(jls -j $CELL -n jid | sed "s/jid=//")
-    while [ $_int -le 99 ] ; do
-        _socket="${_jid}${_int}"
-        # Free on host (Xephyr), and on the jail side (a closing window's socat lingers a moment)
-        [ ! -e "/tmp/.X11-unix/X$_socket" ] && [ ! -e "$D_QX11/$CELL/.X11-unix/X$_socket" ] \
-            && _int=success && break
-        _int=$(( _int + 1 ))
-    done
-
-    [ "$_int" = "success" ] || return $(THROW 4 socket_fail "$CELL")
-    echo $_socket
     return 0
 }
 
 compose_xresources_modifications() {
-    _fn="compose_xresources_modifications"
+    local _fn="compose_xresources_modifications" _xresources
 
 	# Look for .Xresources in the jail
     case $_USER in
@@ -187,7 +176,8 @@ _resolve_runtime_variables() {
     : ${_SHELL:=$(query_cell_shell $CELL $_USER)}  # This should come after COMPAT
 
 	# Make sure the user has a home directory
-	[ ! "$_USER" = "root" ] && [ ! -d "$R_MNT/home/$_USER" ] && return $(THROW 4 no_home "$_USER")
+	[ ! "$_USER" = "root" ] && [ ! -d "$R_MNT/home/$_USER" ] && [ ! -d "$P_MNT/home/$_USER" ] \
+        && return $(THROW 4 no_home "$_USER")
 
     # If no XENV was explicitly passed, then see if _CMD (if given), is an X11 app
     [ -z $_XENV ] && { _is_x11_app && _XENV=new || _XENV=none ;}
@@ -196,7 +186,7 @@ _resolve_runtime_variables() {
 }
 
 compose_jail_commands() {
-    local _fn="compose_jail_commands" _socket _display _x11
+    local _fn="compose_jail_commands" _socket _display
 
     # KEEP FOR LATER, after qb-create is finished
     # Ephemeral jails live for a short timeframe, then die when stopped or window is closed
@@ -204,36 +194,37 @@ compose_jail_commands() {
 
     _resolve_runtime_variables
 
+    # Commands are simple without graphical environment
+    if [ "$_XENV" = "none" ] ; then
+        : ${_CMD:=$_SHELL}
+        [ "$_COMPAT" ] \
+            && append _CMDS "jexec -l -U root $CELL chroot $_COMPAT $_SHELL $_CMDMOD $_REDIRECT" \
+            || append _CMDS "jexec -l -U $_USER $CELL /bin/sh -c '$_CMD' $_REDIRECT"
+        return 0
+    fi
+
+    # From here on assumes an X11 window will be required
+    : ${_CMD:=xterm}
+    _socket=$(_resolve_socket) || return $(THROW $?)
+    _display="env DISPLAY=:$_socket"
+
     case $_XENV in
-        none) : ${_CMD:=$_SHELL} ;;
-        host) : ${_CMD:=xterm}
-            _socket=$(_resolve_socket) || return $(THROW $?)
-            append _CMDS "WARN host_x11 $CELL ; cat $ERR ; clear_err"
-        ;;
-        same) : ${_CMD:=xterm}
-            _socket=$(_resolve_socket) || return $(THROW $?)
-        ;;
-        new) : ${_CMD:=xterm}
-            _socket=$(_resolve_socket) || return $(THROW $?)
+        same) : ;;  # No action, all variables ready
+        host) append _CMDS "WARN host_x11 $CELL ; cat $ERR ; clear_err" ;;
+        new)
             append _CMDS "daemon -t 'Xephyr: $_socket, Jail: $CELL, Command: $_CMD, ' \
                 -o /dev/null -- /bin/sh -c \
                 '. $QCOMMON ; life_supervise_xephyr $CELL $_USER $_socket'"
             append _CMDS "life_await_xephyr_launch $CELL $_USER $_socket"
-            compose_xresources_modifications "$_socket" "$_DPI"
+            compose_xresources_modifications
         ;;
     esac
 
-    ### YOU STILL NEED TO ASSIGN THE SOCKET AS FIRST SOCKET OF JID IN RESOLVE IF THE JAIL IS OFF (actually you cant, but you can write a routine to look it up later)
-
 	# Run the jexec command
-    _display="env DISPLAY=:$_socket"
-	case "$_COMPAT:$_XENV" in
-		:none)  append _CMDS "jexec -l -U $_USER $CELL /bin/sh -c '$_CMD' $_REDIRECT" ;;
-		:*)     append _CMDS "jexec -l -U $_USER $CELL $_display /bin/sh -c '$_CMD' > /dev/null 2>&1 &" ;;
-        *:none) append _CMDS "jexec -l -U root   $CELL chroot $_COMPAT $_SHELL $_CMDMOD $_REDIRECT" ;;
-		*:*)    append _CMDS "jexec -l -U root   $CELL chroot $_COMPAT $_SHELL -c \
-										'su -c \"$_display $_CMD\" $CELL' > /dev/null 2>&1 &" ;;
-	esac
+    [ "$_COMPAT" ] \
+		&& append _CMDS "jexec -l -U root   $CELL chroot $_COMPAT $_SHELL -c \
+		    'su -c \"$_display $_CMD\" $CELL' > /dev/null 2>&1 &" \
+		|| append _CMDS "jexec -l -U $_USER $CELL $_display /bin/sh -c '$_CMD' > /dev/null 2>&1 &"
 }
 
 compose_vm_commands() {
@@ -281,7 +272,7 @@ main() {
     parse_args "$@" || return $(THROW $?)
 
 	# Make sure the CELL is running
-    is_cell_running $CELL || compose_start_cell_cmds "$CELL" || return $(THROW $?)
+    is_cell_running $CELL || life_start_cell "$CELL" || return $(THROW $?)
 
     case $TYPE in
 	    HOST) [ "$CELL" = "host" ] && clear_err && trap - $TRAP_SIGS && exec xterm ;;

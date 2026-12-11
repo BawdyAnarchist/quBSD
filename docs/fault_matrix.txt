@@ -125,6 +125,7 @@ CODE  LEVEL      DESCRIPTION
 201   runtime    jls error searching for ONJAILS
 202   runtime    pgrep error search for VMs
 203   runtime    Cell already running
+204   runtime    No jail id found
 210   runtime    Generic networking problem
 211   runtime    Route not available
 212   runtime    No IP addresses found for any running jails

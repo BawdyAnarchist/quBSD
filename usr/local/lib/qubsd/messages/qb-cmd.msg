@@ -12,12 +12,22 @@ User: < %s > doesn't have a /home directory inside of jail.
 Use [-r] if you need to run as root inside of the jail.
 /END/
 
+:no_xorg:
+Xorg is not running on the host. Unable to launch an X11 app.
+/END/
+
 :socket_fail:
 Failed to find available X11 socket for < %s > within 99 increments.
 /END/
 
-:no_socket:
-host_x11.conf is not included in < %s >
+:no_host_x11_mount:
+Host's /tmp/.X11-unix is not nullfs mounted to jail: < %s >
+Check the jail.conf at < %s >
+/END/
+
+:no_jail_x11_mount:
+Jail < %s > /tmp/.X11-unix is not nullfs mounted.
+Check the jail.conf at < %s >
 /END/
 
 :host_x11:
@@ -61,14 +71,14 @@ Usage: qb-cmd <jail/VM>
        qb-cmd [-N] <VM>
 
    -d: (d)pi. Set DPI of the Xephyr window to be launched.
+   -D: (D)RY_RUN. Print the commands that would be run, but do not launch.
+       Exception: If the cell isnt running, the DISPLAY will not be resolved.
    -e: (e)phm. Launch an ephemeral version of <jail>.
    -h: (h)elp. Outputs this help message
    -l: (l)inux default: /compat/ubuntu
    -L: (L)inux user-specified: /compat/<your_linux_compat>
    -H: (H)ost X11. Use host Xorg socket (typically DISPLAY :0)
        !! Inherently dangerous. Requires jail.conf change !!
-   -N: (N)orun. Print the bhyve command that would be run,
-       but do not launch. Only applies to VMs.
    -p: (p)opup. Receive command for <jail> via temporary popup.
        Use this in combination with quick-key settings.
    -q: (q)uiet. Stdout suppressed.
