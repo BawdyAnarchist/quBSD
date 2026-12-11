@@ -37,21 +37,6 @@ parse_args() {
     ctx_bootstrap_cell $CELL || return $(THROW $?)
 }
 
-_resolve_compat_vars() {
-    local _fn="_resolve_compat_vars" _shell
-
-	_SHELL=${_SHELL:="/bin/bash"}   # Default to bash if user didnt specify a shell
-    _COMPAT="/compat/${_COMPAT#*compat/}"  # Fix formatting ("/compat/linux" vs "linux")
-
-	# Robust/resilient for various combos of _USER_CMD, including default if not included
-	case "${_USER}_${_CMD}" in
-		root_)  _CMDMOD='' ;;
-		root_*) _CMDMOD="-c '$_CMD'" ;;
-		*_)     _CMDMOD="-c 'su - $_USER'" ;;
-		*_*)    _CMDMOD="-c 'su -c \"$_CMD\"' $_USER" ;;
-	esac
-}
-
 # Tests if the proposed _cmd provided by the user is an x11 app (and thus needs a window)
 _is_x11_app() {
     local _fn="_is_x11_app" _cmd _pfx
@@ -80,6 +65,39 @@ EOF
 EOF
 		return $?
 	fi
+}
+
+_resolve_compat_vars() {
+    local _fn="_resolve_compat_vars" _shell
+
+	_SHELL=${_SHELL:="/bin/bash"}   # Default to bash if user didnt specify a shell
+    _COMPAT="/compat/${_COMPAT#*compat/}"  # Fix formatting ("/compat/linux" vs "linux")
+
+	# Robust/resilient for various combos of _USER_CMD, including default if not included
+	case "${_USER}_${_CMD}" in
+		root_)  _CMDMOD='' ;;
+		root_*) _CMDMOD="-c '$_CMD'" ;;
+		*_)     _CMDMOD="-c 'su - $_USER'" ;;
+		*_*)    _CMDMOD="-c 'su -c \"$_CMD\"' $_USER" ;;
+	esac
+}
+
+_resolve_runtime_variables() {
+    local _fn="_resolve_runtime_variables"
+
+	# Resolve remaining variables that may not be clear just yet
+	[ "$_POPUP" ] && _CMD=$(op_create_popup -im "Enter command for $CELL\\\n$_USER@$CELL: # ")
+	[ -n "$_COMPAT" ] && _resolve_compat_vars
+    : ${_SHELL:=$(query_cell_shell $CELL $_USER)}  # This should come after COMPAT
+
+	# Make sure the user has a home directory
+	[ ! "$_USER" = "root" ] && [ ! -d "$R_MNT/home/$_USER" ] && [ ! -d "$P_MNT/home/$_USER" ] \
+        && return $(THROW 4 no_home "$_USER")
+
+    # If no XENV was explicitly passed, then see if _CMD (if given), is an X11 app
+    [ -z $_XENV ] && { _is_x11_app && _XENV=new || _XENV=none ;}
+
+    return 0
 }
 
 _resolve_socket() {
@@ -167,24 +185,6 @@ create_ephmjail() {
 		. $QCOMMON
 		life_supervise_ephmjail
 EOF
-}
-
-_resolve_runtime_variables() {
-    local _fn="_resolve_runtime_variables"
-
-	# Resolve remaining variables that may not be clear just yet
-	[ "$_POPUP" ] && _CMD=$(op_create_popup -im "Enter command for $CELL\\\n$_USER@$CELL: # ")
-	[ -n "$_COMPAT" ] && _resolve_compat_vars
-    : ${_SHELL:=$(query_cell_shell $CELL $_USER)}  # This should come after COMPAT
-
-	# Make sure the user has a home directory
-	[ ! "$_USER" = "root" ] && [ ! -d "$R_MNT/home/$_USER" ] && [ ! -d "$P_MNT/home/$_USER" ] \
-        && return $(THROW 4 no_home "$_USER")
-
-    # If no XENV was explicitly passed, then see if _CMD (if given), is an X11 app
-    [ -z $_XENV ] && { _is_x11_app && _XENV=new || _XENV=none ;}
-
-    return 0
 }
 
 compose_jail_commands() {
