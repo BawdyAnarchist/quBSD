@@ -96,6 +96,10 @@ PASS() {
     esac # RC intentionally left as a global so that callers retain flexibility.
 }
 
+# Run the command, but ignore any errors and continue. This is useful with `append _CMDS`,
+# because it prevents exec_cmd from failing and THROWing the stack execution.
+TRY() { "$@" ; return 0 ;}
+
 FATAL() {
     local _exit=$?
     [ -z "$QUIET" ] && [ -f "$ERR" ] && cat $ERR
