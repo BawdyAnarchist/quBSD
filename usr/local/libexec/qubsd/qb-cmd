@@ -9,22 +9,22 @@ trap_init
 parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG
 
-	while getopts d:ehHlL:Npqrs:tu:ywW _opt ; do case $_opt in
+	while getopts d:DehHlL:pqrs:tu:ywW _opt ; do case $_opt in
 		d) _DPI="$OPTARG" ;;
+		D) DRY_RUN=true ;;
 		e) _EPHM="true" ;;
 		h) WARN usage ; cat $ERR ; exit 0 ;;
-        H) [ -z "$_XENV" ] && _XENV=host || return $(THROW mut_excl_opts '[-H|-y|-w|-W]') ;;
+        H) [ -z "$_XENV" ] && _XENV=host || return $(THROW 4 mut_excl_opts '[-H|-y|-w|-W]') ;;
 		l) _COMPAT="/compat/ubuntu" ;;
 		L) _COMPAT="$OPTARG" ;;
-		N) _NORUN="true" ;;
 		p) _POPUP="true" ;;
 		q) _REDIRECT=' > /dev/null 2>&1 &' ; _REDIRECT2='-o /dev/null' ;;
 		r) _USER="root" ;;
 		s) _SHELL="$OPTARG" ;;
 		u) _USER="$OPTARG" ;;
-        y) [ -z "$_XENV" ] && _XENV=none || return $(THROW mut_excl_opts '[-H|-y|-w|-W]') ;;
-        w) [ -z "$_XENV" ] && _XENV=new  || return $(THROW mut_excl_opts '[-H|-y|-w|-W]') ;;
-        W) [ -z "$_XENV" ] && _XENV=same || return $(THROW mut_excl_opts '[-H|-y|-w|-W]') ;;
+        y) [ -z "$_XENV" ] && _XENV=none || return $(THROW 4 mut_excl_opts '[-H|-y|-w|-W]') ;;
+        w) [ -z "$_XENV" ] && _XENV=new  || return $(THROW 4 mut_excl_opts '[-H|-y|-w|-W]') ;;
+        W) [ -z "$_XENV" ] && _XENV=same || return $(THROW 4 mut_excl_opts '[-H|-y|-w|-W]') ;;
 		*) exit 1 ;;
 	esac  ;  done  ;  shift $(( OPTIND - 1 ))
 
@@ -35,6 +35,116 @@ parse_args() {
 	: "${_USER:=$CELL}"      # If no user provided, assume same as cellname
 
     ctx_bootstrap_cell $CELL || return $(THROW $?)
+}
+
+_resolve_compat_vars() {
+    local _fn="_resolve_compat_vars" _shell
+
+	_SHELL=${_SHELL:="/bin/bash"}   # Default to bash if user didnt specify a shell
+    _COMPAT="/compat/${_COMPAT#*compat/}/$_COMPAT"  # Fix formatting ("/compat/linux" vs "linux")
+
+	# Robust/resilient for various combos of _USER_CMD, including default if not included
+	case "${_USER}_${_CMD}" in
+		root_)  _CMDMOD='' ;;
+		root_*) _CMDMOD="-c '$_CMD'" ;;
+		*_)     _CMDMOD="-c 'su - $_USER'" ;;
+		*_*)    _CMDMOD="-c 'su -c \"$_CMD\"' $_USER" ;;
+	esac
+}
+
+# Tests if the proposed _cmd provided by the user is an x11 app (and thus needs a window)
+_is_x11_app() {
+    local _fn="_is_x11_app" _cmd _pfx
+
+    [ "$_CMD" ] || return 2  # No _CMD was given, so we never presume it to be an X11 app
+
+    # If the jail doesn't have R_MNT (likely not running), use the ROOTENV to check if x11 app
+    if [ ! -d "$R_MNT" ] ; then
+        _pfx=root_
+        ctx_bootstrap_cell $ROOTENV $_pfx
+    fi
+
+	# Use libraries resolution to figure out if we're dealing with an X11 app
+    export _cmd=$(echo "$_CMD" | awk '{print $1}')
+	if [ -z "$_COMPAT" ] ; then
+		# Have to use some gymnastics to be certain we're at the actual pkg name, not just the binary
+        chroot "$(ctx_get ${_pfx}R_MNT)" /bin/sh -s << 'EOF'
+			_pkg=$(which $_cmd | xargs pkg which -q)
+			[ -z "$_pkg" ] && exit 3
+			pkg info -d $_pkg | grep -Eqs 'libX11|libxcb|qt5|libgtk|gui|x11' && exit 0
+EOF
+		return $?
+	else
+        chroot "$(ctx_get ${_pfx}R_MNT)/$_COMPAT" $_SHELL -s << 'EOF'
+		ldd "$(which $_cmd 2>/dev/null)" 2>/dev/null | grep -Eqs 'libX11\.so|libxcb\.so' && exit 0
+EOF
+		return $?
+	fi
+}
+
+_resolve_socket() {
+    local _fn="_resolve_socket" _jid _int=0 _socket
+
+    # Without Xorg running, there is no socket to resolve
+    is_xorg_running || return $(THROW 4 no_xorg)
+
+    case $_XENV in
+        same) query_xwin_socket && return 0 || return $(THROW $?) ;;
+        host)
+            if is_cell_running $CELL ; then
+                # Make sure the proper nullfs mount is present
+                mount | grep -Eqs "/tmp/.X11-unix on $R_MNT/tmp/.X11-unix" \
+                    || return $(THROW 4 no_host_x11_mount $CELL $D_JAILS/$CELL)
+            else
+                # Make sure the jail.conf has the appropriate line
+                grep -Eqs "^[[:blank:]]*\.include.*host_x11.conf" $D_JAILS/$CELL \
+                    || return $(THROW 4 no_host_x11_jconf $CELL $D_JAILS/$CELL)
+            fi
+            query_x11_host_socket && return 0 || return $(THROW $?)
+        ;;
+    esac
+
+    if is_cell_running $CELL ; then
+        # Make sure the proper nullfs mount is present
+        mount | grep -Eqs "$D_QX11/$CELL/.X11-unix on $R_MNT/tmp/.X11-unix" \
+            || return $(THROW 4 no_host_x11_mount $CELL $D_JAILS/$CELL)
+    else
+        # Make sure the jail.conf has the appropriate line
+        grep -Eqs "^[[:blank:]]*\.include.*xephyr.conf" $D_JAILS/$CELL \
+            || return $(THROW 4 no_host_x11_jconf $CELL $D_JAILS/$CELL)
+    fi
+
+    _jid=$(jls -j $CELL -n jid | sed "s/jid=//")
+    while [ $_int -le 99 ] ; do
+        _socket="${_jid}${_int}"
+        # Free on host (Xephyr), and on the jail side (a closing window's socat lingers a moment)
+        [ ! -e "/tmp/.X11-unix/X$_socket" ] && [ ! -e "$D_QX11/$CELL/.X11-unix/X$_socket" ] \
+            && _int=success && break
+        _int=$(( _int + 1 ))
+    done
+
+    [ "$_int" = "success" ] || return $(THROW 4 socket_fail "$CELL")
+    echo $_socket
+    return 0
+}
+
+compose_xresources_modifications() {
+    _fn="compose_xresources_modifications"
+
+	# Look for .Xresources in the jail
+    case $_USER in
+        root) _xresources="$R_MNT/root/.Xresources" ;;
+        *) _xresources="$R_MNT/home/$_USER/.Xresources" ;;
+    esac
+
+    # If not found in jail, fall back to host's file, or unset entirely if not found
+	[ -f "$_xresources" ] || _xresources="$HOME/.Xresources"
+	[ -f "$_xresources" ] || unset _xresources
+
+    # Xresources and DPI go in only now. bspwm holds the display open, so xrdb cant close it
+    [ "$_xresources" ] && append _CMDS "quiet env DISPLAY=:$_socket xrdb -merge $_xresources"
+    [ "$_DPI" ] && append _CMDS "echo Xft.dpi: $_DPI | quiet env DISPLAY=:$_socket xrdb -merge"
+    return 0
 }
 
 create_ephmjail() {
@@ -66,100 +176,8 @@ create_ephmjail() {
 EOF
 }
 
-_resolve_compat_vars() {
-    local _fn="_resolve_compat_vars" _shell
-
-	_SHELL=${_SHELL:="/bin/bash"}   # Default to bash if user didnt specify a shell
-    _COMPAT="/compat/${_COMPAT#*compat/}/$_COMPAT"  # Fix formatting ("/compat/linux" vs "linux")
-
-	# Robust/resilient for various combos of _USER_CMD, including default if not included
-	case "${_USER}_${_CMD}" in
-		root_)  _CMDMOD='' ;;
-		root_*) _CMDMOD="-c '$_CMD'" ;;
-		*_)     _CMDMOD="-c 'su - $_USER'" ;;
-		*_*)    _CMDMOD="-c 'su -c \"$_CMD\"' $_USER" ;;
-	esac
-}
-
-_is_x11_app() {
-    local _fn="_is_x11_app" _cmd
-
-	# Use libraries resolution to figure out if we're dealing with an X11 app
-    export _cmd=$(echo "$_CMD" | awk '{print $1}')
-	if [ -z "$_COMPAT" ] ; then
-		# Have to use some gymnastics to be certain we're at the actual pkg name, not just the binary
-		chroot "$R_MNT" /bin/sh -s << 'EOF'
-			_pkg=$(which $_cmd | xargs pkg which -q)
-			[ -z "$_pkg" ] && exit 3
-			pkg info -d $_pkg | grep -Eqs 'libX11|libxcb|qt5|libgtk|gui|x11' && exit 0
-EOF
-		return $?
-	else
-		chroot "$R_MNT/$_COMPAT" $_SHELL -s << 'EOF'
-		ldd "$(which $_cmd 2>/dev/null)" 2>/dev/null | grep -Eqs 'libX11\.so|libxcb\.so' && exit 0
-EOF
-		return $?
-	fi
-}
-
-_resolve_new_socket() {
-    local _fn="_resolve_new_socket" _jid _int=0 _sock
-
-    _jid=$(jls -j $CELL -n jid | sed "s/jid=//")
-    while [ $_int -le 99 ] ; do
-        _sock="${_jid}${_int}"
-        # Free on host (Xephyr), and on the jail side (a closing window's socat lingers a moment)
-        [ ! -e "/tmp/.X11-unix/X$_sock" ] && [ ! -e "$D_QX11/$CELL/.X11-unix/X$_sock" ] \
-            && _int=success && break
-        _int=$(( _int + 1 ))
-    done
-
-    [ "$_int" = "success" ] || return $(THROW 4 socket_fail "$CELL")
-    echo $_sock
-    return 0
-}
-
-_resolve_xresources() {
-    local _fn="_resolve_xresources" _xresources
-
-	# Look for .Xresources in the jail
-    case $_USER in
-        root) _xresources="$R_MNT/root/.Xresources" ;;
-        *) _xresources="$R_MNT/home/$_USER/.Xresources" ;;
-    esac
-
-    # If not found in jail, fall back to host's file, or unset entirely if not found
-	[ -f "$_xresources" ] || _xresources="$HOME/.Xresources"
-	[ -f "$_xresources" ] || unset _xresources
-    [ "$_xresources" ] && echo $_xresources
-    return 0
-}
-
-prepare_and_launch_xephyr() {
-    local _fn="prepare_and_launch_xephyr" _count=0
-
-    daemon -t "Xephyr: $_socket, Jail: $CELL, Command: $_CMD, " -o /dev/null -- /bin/sh -c "
-        . $QCOMMON ; life_supervise_xephyr $CELL $_USER $_socket"
-
-    # The one gate. bspwm opens its control socket only after its X connection is up (jail ->
-    # nullfs -> socat -> Xephyr) and it owns the root window. So bspc reaching it proves the
-    # whole chain, without touching the X socket
-    until quiet jexec -l -U $_USER $CELL env DISPLAY=:$_socket bspc wm -g ; do
-        if [ $_count -ge 100 ] ; then
-            quiet pkill -f "Xephyr .* :$_socket\$"   # Supervisor sees Xephyr go, and cleans up
-            return $(THROW 4 xephyr_fail $_socket $CELL)
-        fi
-        sleep .05 ; _count=$(( _count + 1 ))
-    done
-
-    # Xresources and DPI go in only now. bspwm holds the display open, so xrdb cant close it
-    [ "$_xresources" ] && quiet env DISPLAY=:$_socket xrdb -merge $_xresources
-    [ "$_DPI" ] && echo "Xft.dpi: $_DPI" | quiet env DISPLAY=:$_socket xrdb -merge
-    return 0
-}
-
-run_jail_command() {
-    local _socket _display _x11
+_resolve_runtime_variables() {
+    local _fn="_resolve_runtime_variables"
 
 	# Resolve remaining variables that may not be clear just yet
 	[ "$_POPUP" ] && _CMD=$(op_create_popup -im "Enter command for $CELL\\\n$_USER@$CELL: # ")
@@ -169,48 +187,55 @@ run_jail_command() {
 	# Make sure the user has a home directory
 	[ ! "$_USER" = "root" ] && [ ! -d "$R_MNT/home/$_USER" ] && return $(THROW 4 no_home "$_USER")
 
-	# Default values if nothing was specified by the user
+    # If no XENV was explicitly passed, then see if _CMD (if given), is an X11 app
+    [ -z $_XENV ] && { _is_x11_app && _XENV=new || _XENV=none ;}
+
+    return 0
+}
+
+compose_jail_commands() {
+    local _socket _display _x11
+
+    # KEEP FOR LATER, after qb-create is finished
+    # Ephemeral jails live for a short timeframe, then die when stopped or window is closed
+    #[ -n "$_EPHM" ] && create_ephmjail
+
+    _resolve_runtime_variables
+
     case $_XENV in
-        none|"") : ${_CMD:=$_SHELL} ;;
-        *) : ${_CMD:=xterm} ;;
+        none) : ${_CMD:=$_SHELL} ;;
+        host) : ${_CMD:=xterm}
+            _socket=$(_resolve_socket) || return $(THROW $?)
+            append _CMDS "WARN host_x11 $CELL ; cat $ERR ; clear_err"
+        ;;
+        same) : ${_CMD:=xterm}
+            _socket=$(_resolve_socket) || return $(THROW $?)
+        ;;
+        new) : ${_CMD:=xterm}
+            _socket=$(_resolve_socket) || return $(THROW $?)
+            append _CMDS "daemon -t 'Xephyr: $_socket, Jail: $CELL, Command: $_CMD, ' \
+                -o /dev/null -- /bin/sh -c \
+                '. $QCOMMON ; life_supervise_xephyr $CELL $_USER $_socket'"
+            append _CMDS "life_await_xephyr_launch $CELL $_USER $_socket"
+            compose_xresources_modifications "$_socket" "$_DPI"
+        ;;
     esac
 
-    if _is_x11_app && is_xorg_running ; then
-        _x11=true
-        case $_XENV in
-            none) : ;;  # No action
-            host)
-                _socket="$(query_x11_host_socket)"
-                mount | grep -Eqs "/tmp/.X11-unix on $R_MNT/tmp/.X11-unix" \
-                    || return $(THROW 4 no_host_x11_mount $CELL $D_JAILS/$CELL)
-                WARN host_x11 $CELL ; cat $ERR ; clear_err
-                ;;
-            same)
-                _socket="$(query_xwin_socket)"
-                ;;
-            new|*) # Use the JID+_int to find a unique socket name
-                _socket="$(_resolve_new_socket)"
-                _xresources="$(_resolve_xresources)"
-                mount | grep -Eqs "$D_QX11/$CELL/.X11-unix on $R_MNT/tmp/.X11-unix" \
-                    || return $(THROW 4 no_host_x11_mount $CELL $D_JAILS/$CELL)
-                prepare_and_launch_xephyr
-                ;;
-        esac
-    fi
+    ### YOU STILL NEED TO ASSIGN THE SOCKET AS FIRST SOCKET OF JID IN RESOLVE IF THE JAIL IS OFF (actually you cant, but you can write a routine to look it up later)
 
 	# Run the jexec command
     _display="env DISPLAY=:$_socket"
 	clear_err ; trap - HUP INT TERM QUIT EXIT
-	case "$_COMPAT:$_x11" in
-		:)      eval "jexec -l -U $_USER $CELL /bin/sh -c '$_CMD'" $_REDIRECT ;;
-		:true)  eval "jexec -l -U $_USER $CELL $_display /bin/sh -c '$_CMD'" > /dev/null 2>&1 & ;;
-		*:)     eval "jexec -l -U root   $CELL chroot $_COMPAT $_SHELL $_CMDMOD" $_REDIRECT ;;
-		*:true) eval "jexec -l -U root   $CELL chroot $_COMPAT $_SHELL -c \
-										'su -c \"$_display $_CMD\" $CELL'" > /dev/null 2>&1 & ;;
+	case "$_COMPAT:$_XENV" in
+		:none)  append _CMDS "jexec -l -U $_USER $CELL /bin/sh -c '$_CMD' $_REDIRECT" ;;
+		:*)     append _CMDS "jexec -l -U $_USER $CELL $_display /bin/sh -c '$_CMD' > /dev/null 2>&1 &" ;;
+        *:none) append _CMDS "jexec -l -U root   $CELL chroot $_COMPAT $_SHELL $_CMDMOD $_REDIRECT" ;;
+		*:*)    append _CMDS "jexec -l -U root   $CELL chroot $_COMPAT $_SHELL -c \
+										'su -c \"$_display $_CMD\" $CELL' > /dev/null 2>&1 &" ;;
 	esac
 }
 
-connect_vm_session() {
+compose_vm_commands() {
 
 	# Handle the vnc viewer port
 	if [ ! "$VNC" = "false" ] ; then
@@ -253,29 +278,18 @@ main() {
 
     parse_args "$@" || return $(THROW $?)
 
-	# Launch host xterm. Replace current shell with new one (exec).
-	[ "$CELL" = "host" ] && trap - $TRAP_SIGS && exec xterm
-
-	if [ "$_NORUN" ] ; then
-		WARN no_run_cmd ; cat $ERR ; clear_err
-        case $TYPE in
-            VM) env DRY_RUN=true $QLEXEC/exec.bhyve "$CELL" ;;
-            JAIL) echo "jexec -l -U $_USER $CELL $_SHELL -c '$_CMD'" $_REDIRECT ;;
-        esac
-		exit 0
-	fi
-
-    # KEEP FOR LATER, after qb-create is finished
-    # Ephemeral jails live for a short timeframe, then die when stopped or window is closed
-    #[ -n "$_EPHM" ] && create_ephmjail
-
 	# Make sure the CELL is running
-    is_cell_running $CELL || life_start_cell "$CELL"
+    is_cell_running $CELL || compose_start_cell_cmds "$CELL" || return $(THROW $?)
 
     case $TYPE in
-        VM) connect_vm_session ;;
-        JAIL) run_jail_command ;;
+	    HOST) [ "$CELL" = "host" ] && clear_err && trap - $TRAP_SIGS && exec xterm ;;
+        JAIL) compose_jail_commands || return $(THROW $?) ;;
+        VM) compose_vm_commands || return $(THROW $?) ;;
     esac
+
+    execute_commands "$_CMDS" || return $(THROW $?)
+
+    return 0
 }
 
 main "$@" || FATAL

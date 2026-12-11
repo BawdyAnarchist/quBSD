@@ -258,6 +258,22 @@ life_supervise_xephyr() {
     exit 0
 }
 
+life_await_xephyr_launch() {
+    local _fn="prepare_and_launch_xephyr" _cell="$1" _user="$2" _socket="$3" _count=0
+
+    # The one gate. bspwm opens its control socket only after its X connection is up (jail ->
+    # nullfs -> socat -> Xephyr) and it owns the root window. So bspc reaching it proves the
+    # whole chain, without touching the X socket
+    until quiet jexec -l -U $_user $_cell env DISPLAY=:$_socket bspc wm -g ; do
+        if [ $_count -ge 100 ] ; then
+            quiet pkill -f "Xephyr .* :$_socket\$"   # Supervisor sees Xephyr go, and cleans up
+            return $(THROW 4 xephyr_fail $_socket $_cell)
+        fi
+        sleep .05 ; _count=$(( _count + 1 ))
+    done
+
+}
+
 life_supervise_ephmjail() {
     local _fn="life_supervise_ephmjail"
 	# X11 windows can take a moment launch. Ineligant solution, but wait 3 secs before check-loop
