@@ -115,6 +115,9 @@ _resolve_socket() {
             query_x11_host_socket || return $(THROW $?)
         ;;
         new)
+            # Don't verify on dry run with stopped jail. Only failures will happen
+            is_dry_run && ! is_cell_running $CELL && return 0
+
             # Make sure the proper nullfs mount is present
             mount | grep -Eqs "$D_QX11/$CELL/.X11-unix on $R_MNT/tmp/.X11-unix" \
                 || return $(THROW 4 no_jail_x11_mount $CELL $D_JAILS/$CELL)
@@ -129,8 +132,7 @@ _resolve_socket() {
             done
 
             # Don't error if it was just a DRY_RUN. Continue and emit cmds with no socket
-            [ "$_int" = "success" ] || [ "$QB_DRY_RUN" = "true" ] \
-                || return $(THROW 4 socket_fail "$CELL")
+            [ "$_int" = "success" ] || return $(THROW 4 socket_fail "$CELL")
             echo $_socket
         ;;
     esac
@@ -199,9 +201,12 @@ compose_jail_commands() {
     # Commands are simple without graphical environment
     if [ "$_XENV" = "none" ] ; then
         : ${_CMD:=$_SHELL}
-        [ "$_COMPAT" ] \
-            && append _CMDS "jexec -l -U root $CELL chroot $_COMPAT $_SHELL $_CMDMOD $_REDIRECT 9>&-" \
-            || append _CMDS "jexec -l -U $_USER $CELL /bin/sh -c '$_CMD' $_REDIRECT 9>&-"
+        if [ "$_COMPAT" ] ; then
+            append _CMDS \
+                "TRY jexec -l -U root $CELL chroot $_COMPAT $_SHELL $_CMDMOD 9>&- $_REDIRECT"
+        else
+            append _CMDS "TRY jexec -l -U $_USER $CELL /bin/sh -c '$_CMD' 9>&- $_REDIRECT"
+        fi
         return 0
     fi
 
@@ -223,10 +228,13 @@ compose_jail_commands() {
     esac
 
 	# Run the jexec command
-    [ "$_COMPAT" ] \
-		&& append _CMDS "jexec -l -U root   $CELL chroot $_COMPAT $_SHELL -c \
-		    'su -c \"$_display $_CMD\" $CELL' > /dev/null 2>&1 & 9>&-" \
-		|| append _CMDS "jexec -l -U $_USER $CELL $_display /bin/sh -c '$_CMD' > /dev/null 2>&1 9>&- &"
+    if [ "$_COMPAT" ] ; then
+        append _CMDS "TRY jexec -l -U root   $CELL chroot $_COMPAT $_SHELL -c \
+            'su -c \"$_display $_CMD\" $CELL' > /dev/null 2>&1 9>&- &" \
+    else
+        append _CMDS "TRY jexec -l -U $_USER $CELL $_display /bin/sh -c \
+            '$_CMD' > /dev/null 2>&1 9>&- &"
+    fi
     return 0
 }
 
