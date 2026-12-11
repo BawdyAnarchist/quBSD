@@ -48,15 +48,19 @@ exec_cmd() {
 #######################################  LIFECYCLE HELPERS  #######################################
 ###################################################################################################
 
-# Start a cell. Caller doesn't need context (type). Exit codes are passed along
+# Start a cell immediately. This is different that placing a start command compositionally. Some
+# functions require that the cell be already started to get the relevant data (like jid).
+# Caller doesn't need context (type). Exit codes are passed along
 life_start_cell() {
     local _fn="life_start_cell" _cell="$1" _type
     assert_cellname "$_cell" || return $(THROW $?)
     _type=$(query_cell_type $_cell) || return $(THROW $?)
 
-    case $_type in
-        JAIL) jail -c $_cell || return $(THROW $?) ;;
-        VM)   /bin/sh $QLEXEC/exec.bhyve $_cell || return $(THROW $?) ;;
+    case $_type:$DRY_RUN in
+        JAIL:true) append _CMDS "jail -c $_cell" && return 0 ;;
+        VM:true) append _CMDS "/bin/sh $QLEXEC/exec.bhyve $_cell" && return 0 ;;
+        JAIL:false) jail -c $_cell || return $(THROW $?) ;;
+        VM:false)   /bin/sh $QLEXEC/exec.bhyve $_cell || return $(THROW $?) ;;
         *)    return $(THROW 7 _generic "Cell < $_cell > is neither a jail nor a VM") ;;
     esac
     return 0
@@ -72,6 +76,8 @@ life_stop_cell() {
     is_cell_running $_cell || return 0
 
     case $_type in
+        JAIL:true) append _CMDS "jail -r $_cell" && return 0 ;;
+        VM:true) append _CMDS "/bin/sh $QLEXEC/exec.bhyve $_cell stop" && return 0 ;;
         JAIL) jail -r $_cell || return $(THROW $?) ;;
         VM)   /bin/sh $QLEXEC/exec.bhyve $_cell stop || return $(THROW $?) ;;
         *)    return $(THROW 7 _generic "Cell < $_cell > is neither a jail nor a VM") ;;
