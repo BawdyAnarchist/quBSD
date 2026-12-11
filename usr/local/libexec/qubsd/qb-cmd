@@ -9,12 +9,11 @@ trap_init
 parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG
 
-### MAKE SURE TO PUT THE mut_excl_opt GAURD AFTER CHANGING EVEYRTHING TO _XENV
 	while getopts d:ehHlL:Npqrs:tu:ywW _opt ; do case $_opt in
 		d) _DPI="$OPTARG" ;;
 		e) _EPHM="true" ;;
 		h) WARN usage ; cat $ERR ; exit 0 ;;
-		H) _XENV=host ; _HOSTX11="true" ;;
+        H) [ -z "$_XENV" ] && _XENV=host || return $(THROW mut_excl_opts '[-H|-y|-w|-W]') ;;
 		l) _COMPAT="/compat/ubuntu" ;;
 		L) _COMPAT="$OPTARG" ;;
 		N) _NORUN="true" ;;
@@ -23,12 +22,9 @@ parse_args() {
 		r) _USER="root" ;;
 		s) _SHELL="$OPTARG" ;;
 		u) _USER="$OPTARG" ;;
-        y) _XENV=none ; _NOX11="true" ; [ "$_NEWWIND" ] \
-            && return $(THROW 4 mut_excl_opts '[-y|-w]') ;;
-        w) _XENV=new ; _NEWWIND="true"  ; _X11="true" ; [ -n "$_NOX11" ] \
-            && return $(THROW 4 mut_excl_opts '[-y|-w]') ;;
-		W) _XENV=same ; _SAMEWIND="true" ; _X11="true" ; { [ -n "$_NOX11" ] || [ -n "$NEWWIND" ] ;} \
-            && return $(THROW 4 mut_excl_opts '[-y|-w|-W]') ;;
+        y) [ -z "$_XENV" ] && _XENV=none || return $(THROW mut_excl_opts '[-H|-y|-w|-W]') ;;
+        w) [ -z "$_XENV" ] && _XENV=new  || return $(THROW mut_excl_opts '[-H|-y|-w|-W]') ;;
+        W) [ -z "$_XENV" ] && _XENV=same || return $(THROW mut_excl_opts '[-H|-y|-w|-W]') ;;
 		*) exit 1 ;;
 	esac  ;  done  ;  shift $(( OPTIND - 1 ))
 
@@ -112,7 +108,9 @@ _resolve_new_socket() {
     _jid=$(jls -j $CELL -n jid | sed "s/jid=//")
     while [ $_int -le 99 ] ; do
         _sock="${_jid}${_int}"
-        [ ! -e "/tmp/.X11-unix/X$_sock" ] && _int=success && break
+        # Free on host (Xephyr), and on the jail side (a closing window's socat lingers a moment)
+        [ ! -e "/tmp/.X11-unix/X$_sock" ] && [ ! -e "$D_QX11/$CELL/.X11-unix/X$_sock" ] \
+            && _int=success && break
         _int=$(( _int + 1 ))
     done
 
@@ -138,10 +136,26 @@ _resolve_xresources() {
 }
 
 prepare_and_launch_xephyr() {
-	daemon -t "Xephyr: $_socket, Jail: $CELL, Command: $_CMD, " -o /dev/null -- /bin/sh -c "
-        . $QCOMMON ; life_supervise_xephyr $CELL $_USER $_socket \"$_xresources\" \"$_DPI\""
-	sleep .3   # Give another moment for the env to load in Xephyr
-	return 0
+    local _fn="prepare_and_launch_xephyr" _count=0
+
+    daemon -t "Xephyr: $_socket, Jail: $CELL, Command: $_CMD, " -o /dev/null -- /bin/sh -c "
+        . $QCOMMON ; life_supervise_xephyr $CELL $_USER $_socket"
+
+    # The one gate. bspwm opens its control socket only after its X connection is up (jail ->
+    # nullfs -> socat -> Xephyr) and it owns the root window. So bspc reaching it proves the
+    # whole chain, without touching the X socket
+    until quiet jexec -l -U $_USER $CELL env DISPLAY=:$_socket bspc wm -g ; do
+        if [ $_count -ge 100 ] ; then
+            quiet pkill -f "Xephyr .* :$_socket\$"   # Supervisor sees Xephyr go, and cleans up
+            return $(THROW 4 xephyr_fail $_socket $CELL)
+        fi
+        sleep .05 ; _count=$(( _count + 1 ))
+    done
+
+    # Xresources and DPI go in only now. bspwm holds the display open, so xrdb cant close it
+    [ "$_xresources" ] && quiet env DISPLAY=:$_socket xrdb -merge $_xresources
+    [ "$_DPI" ] && echo "Xft.dpi: $_DPI" | quiet env DISPLAY=:$_socket xrdb -merge
+    return 0
 }
 
 run_jail_command() {
@@ -187,11 +201,11 @@ run_jail_command() {
 	# Run the jexec command
     _display="env DISPLAY=:$_socket"
 	clear_err ; trap - HUP INT TERM QUIT EXIT
-	case "${_COMPAT}_${_x11}" in
-		_)      eval "jexec -l -U $_USER $CELL /bin/sh -c '$_CMD'" $_REDIRECT ;;
-		_true)  eval "jexec -l -U $_USER $CELL $_display /bin/sh -c '$_CMD'" > /dev/null 2>&1 & ;;
-		*_)     eval "jexec -l -U root   $CELL chroot $_COMPAT $_SHELL $_CMDMOD" $_REDIRECT ;;
-		*_true) eval "jexec -l -U root   $CELL chroot $_COMPAT $_SHELL -c \
+	case "$_COMPAT:$_x11" in
+		:)      eval "jexec -l -U $_USER $CELL /bin/sh -c '$_CMD'" $_REDIRECT ;;
+		:true)  eval "jexec -l -U $_USER $CELL $_display /bin/sh -c '$_CMD'" > /dev/null 2>&1 & ;;
+		*:)     eval "jexec -l -U root   $CELL chroot $_COMPAT $_SHELL $_CMDMOD" $_REDIRECT ;;
+		*:true) eval "jexec -l -U root   $CELL chroot $_COMPAT $_SHELL -c \
 										'su -c \"$_display $_CMD\" $CELL'" > /dev/null 2>&1 & ;;
 	esac
 }

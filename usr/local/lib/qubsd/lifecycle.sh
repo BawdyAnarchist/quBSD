@@ -217,48 +217,45 @@ life_bhyve_release() {
 # GPU overlay. We MUST stop GLX entirely (even iglx), as A) Xephyr implementation sucks (<1.4), and B) even
 # if it didnt, Xephyr is launched from *host*, and the jail only sees an X socket, not the Xephyr process.
 life_supervise_xephyr() {
-    local _fn="life_supervise_xephyr" _cell=$1 _user=$2 _socket=$3 _xresources=$4 _dpi=$5
-    local _xephyr_pid _winlist _wid _bspwm_pid _socat_pid
+    local _fn="life_supervise_xephyr" _cell=$1 _user=$2 _socket=$3
+    local _xephyr_pid _socat_pid _bspwm_pid _fifo _disp _count=0
+    local _jsock="$D_QX11/$_cell/.X11-unix/X$_socket"
 
     trap_init
 
-    # Launch Xephyr, grab the pid for monitoring, and trap the process
-	Xephyr -extension MIT-SHM -extension XVideo -extension XVideo-MotionCompensation -extension GLX \
-		-resizeable -terminate -no-host-grab :$_socket > /dev/null 2>&1 &
-	_xephyr_pid=$!
-    sleep 0.2  # Give a moment for Xephyr session to launch
-	trap_push "kill -15 $_xephyr_pid $TRAP_SIGS"
-	mute ps -p "$_xephyr_pid" || exit 0
+    # Bridge first. socat only dials Xephyr when a client connects, so it can listen ahead of it
+    socat UNIX-LISTEN:$_jsock,fork,unlink-close,mode=0666 UNIX-CONNECT:/tmp/.X11-unix/X$_socket &
+    _socat_pid=$!
+    trap_push "kill -15 $_socat_pid"
 
-	# The Xephyr window_id is needed for monitoring/cleanup
-	_winlist=$(xprop -root _NET_CLIENT_LIST | sed 's/.*# //' | tr ',' '\n' | tail -r)
-	for _wid in $_winlist; do
-		xprop -id "$_wid" | grep -Eqs "WM_NAME.*Xephyr.*:$_socket" \
-		&& window_id="$_wid" && break
-	done
+    # -displayfd: Xephyr writes its display number to fd 3 at the moment it accepts clients.
+    # The read returns then, or fails on EOF if Xephyr died first. No sleep, nothing connects
+    make_tmp _fifo ; rm -f $_fifo ; mkfifo $_fifo || exit 1
+    Xephyr -extension MIT-SHM -extension XVideo -extension XVideo-MotionCompensation -extension GLX \
+        -resizeable -terminate -no-host-grab -displayfd 3 :$_socket 3> $_fifo > /dev/null 2>&1 &
+    _xephyr_pid=$!
+    trap_push "kill -15 $_xephyr_pid"
+    read -r _disp < $_fifo ; rm -f $_fifo
+    [ "$_disp" = "$_socket" ] || exit 1
 
-	# Link the sockets together
-	socat \
-		UNIX-LISTEN:$D_QX11/$_cell/.X11-unix/X$_socket,fork,unlink-close,mode=0666 \
-		UNIX-CONNECT:/tmp/.X11-unix/X$_socket &
-	_socat_pid="$!"
-	trap_push "kill -15 $_socat_pid $TRAP_SIGS"
+    # socat had all of Xephyr's startup to bind. Confirm by the socket node, never by connecting
+    until [ -S "$_jsock" ] ; do
+        [ $_count -lt 50 ] || exit 1
+        sleep .1 ; _count=$(( _count + 1 ))
+    done
 
-	# Push the Xresources and DPI to the Xephyr instance
-	[ "$_xresources" ] && env DISPLAY=:$_socket xrdb -merge $_xresources
-	[ "$_dpi" ] && echo "Xft.dpi: $_dpi" | env DISPLAY=:$_socket xrdb -merge
+    # bspwm must be the FIRST connection. -terminate ends Xephyr when its last connection closes,
+    # so any earlier client or probe (xrdb, xdpyinfo, a bare connect) would take the display down
+    jexec -l -U $_user $_cell env DISPLAY=:$_socket bspwm -c /usr/local/etc/X11/bspwmrc &
+    _bspwm_pid=$!
+    trap_push "kill -15 $_bspwm_pid"
 
-	# Launch a simple window manager for scaling/resizing to the full Xephyr size
-	jexec -l -U $_user $_cell env DISPLAY=:$_socket bspwm -c /usr/local/etc/X11/bspwmrc &
-	_bspwm_pid="$!"
-	trap_push "kill -15 $_bspwm_pid $TRAP_SIGS"
-
-	# Monitor both the window, and the existence of the jail,
-	while sleep 1 ; do
-		xprop -id "$window_id" | grep -Eqs ".*Xephyr.*:$_socket" || exit 0
-		jls | grep -Eqs "[ \t]${_cell}[ \t]" || exit 0
-	done
-	exit 0
+    # Xephyr exits when its window is closed. Monitor that, and the existence of the jail
+    while sleep 1 ; do
+        hush kill -0 $_xephyr_pid || exit 0
+        jls | grep -Eqs "[ \t]${_cell}[ \t]" || exit 0
+    done
+    exit 0
 }
 
 life_supervise_ephmjail() {
