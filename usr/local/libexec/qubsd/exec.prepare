@@ -71,7 +71,7 @@ main() {
     execute_commands "$_CMDS" || return $(THROW $?)
 
     # Successful completion of all tasks. Keep RT_CTX by removing it from the trap stack
-    ! echo_grep -q "$DRY_RUN" '(true|TRUE|True)' && trap_pop
+    is_dry_run || trap_pop
 
     return 0
 }

@@ -26,3 +26,18 @@ exec 9>&1
 [ -d "$D_QTMP" ] || mkdir -p $D_QTMP
 [ -f "$DEBUG_PATH" ] && rm -f $DEBUG_PATH
 [ -f "$LOG_PATH" ]   && rm -f $LOG_PATH
+
+# Sanitize user env variables immediately
+: ${DRY_RUN:=false}  # [true|false] Do not execute, just print commands to the console
+: ${VERBOSE:=false}  # [true|false] Print commands to console before running them
+case $DRY_RUN in
+    TRUE|True|true) DRY_RUN=true ;;  # Standardize to single possible value for non-verbose matching
+    FALSE|False|false) DRY_RUN=false ;;
+    *) echo "env variable < DRY_RUN > must be <true|false>" && exit 1
+esac
+case $VERBOSE in
+    TRUE|True|true) VERBOSE=true ;;
+    FALSE|False|false) VERBOSE=false ;;
+    *) echo "env variable < VERBOSE > must be <true|false>" && exit 1
+esac
+
