@@ -279,8 +279,7 @@ main() {
     local _fn="main"
 
     parse_args "$@" || return $(THROW $?)
-_resolve_compat_vars
-exit 0
+
 	# Make sure the CELL is running
     is_cell_running $CELL || compose_start_cell_cmds "$CELL" || return $(THROW $?)
 
