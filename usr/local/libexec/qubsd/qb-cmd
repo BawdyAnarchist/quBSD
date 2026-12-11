@@ -148,6 +148,8 @@ compose_xresources_modifications() {
 }
 
 create_ephmjail() {
+    local _fn="create_ephmjail"
+
 	# Must reassign the CELL and _USER names to the ephm, for later commands to work properly
 	[ "$_USER" = "$CELL" ] && _USER="EPHM-$CELL" && cycle_user="true"
 	_TEMPLCELL="$CELL"
@@ -194,7 +196,7 @@ _resolve_runtime_variables() {
 }
 
 compose_jail_commands() {
-    local _socket _display _x11
+    local _fn="compose_jail_commands" _socket _display _x11
 
     # KEEP FOR LATER, after qb-create is finished
     # Ephemeral jails live for a short timeframe, then die when stopped or window is closed
@@ -236,6 +238,7 @@ compose_jail_commands() {
 }
 
 compose_vm_commands() {
+    local _fn="compose_vm_commands"
 
 	# Handle the vnc viewer port
 	if [ ! "$VNC" = "false" ] ; then

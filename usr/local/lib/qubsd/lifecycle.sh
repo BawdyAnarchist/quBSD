@@ -259,7 +259,7 @@ life_supervise_xephyr() {
 }
 
 life_await_xephyr_launch() {
-    local _fn="prepare_and_launch_xephyr" _cell="$1" _user="$2" _socket="$3" _count=0
+    local _fn="life_await_xephyr_launch" _cell="$1" _user="$2" _socket="$3" _count=0
 
     # The one gate. bspwm opens its control socket only after its X connection is up (jail ->
     # nullfs -> socat -> Xephyr) and it owns the root window. So bspc reaching it proves the
