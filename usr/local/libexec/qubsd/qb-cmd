@@ -142,20 +142,13 @@ _resolve_socket() {
 }
 
 compose_xresources_modifications() {
-    local _fn="compose_xresources_modifications" _xresources
+    local _fn="compose_xresources_modifications"
 
-    # Look for .Xresources in the jail
-    case $_USER in
-        root) _xresources="$R_MNT/root/.Xresources" ;;
-        *) _xresources="$R_MNT/home/$_USER/.Xresources" ;;
-    esac
-
-    # If not found in jail, fall back to host's file, or unset entirely if not found
-    [ -f "$_xresources" ] || _xresources="$HOME/.Xresources"
-    [ -f "$_xresources" ] || unset _xresources
-
-    # Xresources and DPI go in only now. bspwm holds the display open, so xrdb cant close it
-    [ "$_xresources" ] && append _CMDS "quiet env DISPLAY=:$_socket xrdb -merge $_xresources"
+    # Host defaults first. Then the cell's own file on top: read inside the jail, merged without cpp
+    [ -f "$HOME/.Xresources" ] \
+        && append _CMDS "quiet env DISPLAY=:$_socket xrdb -merge $HOME/.Xresources"
+    append _CMDS "jexec -l -U $_USER $CELL /bin/cat .Xresources 2>/dev/null 9>&- \
+        | quiet env DISPLAY=:$_socket xrdb -nocpp -merge"
     [ "$_DPI" ] && append _CMDS "echo Xft.dpi: $_DPI | quiet env DISPLAY=:$_socket xrdb -merge"
     return 0
 }
