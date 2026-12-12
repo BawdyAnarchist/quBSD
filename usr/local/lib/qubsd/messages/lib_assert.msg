@@ -98,7 +98,7 @@ Require:  <-1|0|1|2|3>
 /END/
 
 :assert_shell:
-Invalid shell name
+Require an absolute path using only: <A-Za-z0-9/._+->
 /END/
 
 :assert_taps:

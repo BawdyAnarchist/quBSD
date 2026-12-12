@@ -89,7 +89,7 @@ _resolve_runtime_variables() {
 	# Resolve remaining variables that may not be clear just yet
 	[ "$_POPUP" ] && _CMD=$(op_create_popup -im "Enter command for $CELL\\\n$_USER@$CELL: # ")
 	[ -n "$_COMPAT" ] && _resolve_compat_vars
-    : ${_SHELL:=$(query_cell_shell $CELL $_USER)}  # This should come after COMPAT
+    [ "$_SHELL" ] || _SHELL=$(query_cell_shell $CELL $_USER) || return $(THROW $?)
 
 	# Make sure the user has a home directory
 	[ ! "$_USER" = "root" ] && [ ! -d "$R_MNT/home/$_USER" ] && [ ! -d "$P_MNT/home/$_USER" ] \

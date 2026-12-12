@@ -228,9 +228,9 @@ assert_seclvl() {
 }
 
 assert_shell() {
-    local $_fn="assert_shell"
+    local _fn="assert_shell"
     case "$1" in    # absolute path, ordinary path characters only
-        [!/]*|*[!A-Za-z0-9/._+-]*) return $(THROW 36 $_fn) ;;
+        ''|[!/]*|*[!A-Za-z0-9/._+-]*) return $(THROW 36 $_fn) ;;
     esac
 }
 
