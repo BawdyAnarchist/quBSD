@@ -768,9 +768,9 @@ static void process_x_events(Nest *n, XEvent *event)
 
             } else if (c->evtype == XI_RawKeyRelease) {   // Reset after release
                 if (re->detail == g_keys.ctrl_l || re->detail == g_keys.ctrl_r)
-                    g_clip.ctrl_dn = 1;
+                    g_clip.ctrl_dn = 0;
                 else if (re->detail == g_keys.shift_l || re->detail == g_keys.shift_r)
-                    g_clip.shift_dn = 1;
+                    g_clip.shift_dn = 0;
             } else if (c->evtype == XI_RawButtonPress) {  // Middle-click paste
                 if ((int)re->detail == Button2 && g_clip.t_copy > 0)
                     g_clip.t_paste = TIMESPEC_MS(ts);
