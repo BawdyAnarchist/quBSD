@@ -281,6 +281,8 @@ query_cell_shell() {
     # Fallback to the 0env default, or if not found, use hardcoded
     [ -z "$_val" ] && _val=$(hush awk -F':' '{print $10}' ${P_MNT%/*}/0env/$OV_PW_L)
     [ -z "$_val" ] && _val="/bin/csh"
+
+    assert_shell "$_val" || return $(THROW $?)
     echo "$_val" && return 0
 }
 

@@ -4,6 +4,19 @@
 #######################################  COMMAND EXECUTION  #######################################
 ###################################################################################################
 
+# Properly quotes all commands in a way that preserves inner quotation marks after eval.
+# Necessary for proper, safe, and more straight-forward command construction.
+quote() {
+    local _s="$1" _out=""
+    while : ; do
+        case "$_s" in
+            *\'*) _out="$_out${_s%%\'*}'\\''" ; _s="${_s#*\'}" ;;
+            *)    _out="$_out$_s" ; break ;;
+        esac
+    done
+    printf "'%s'" "$_out"
+}
+
 # Reduce verbosity of appending new commands to a command stack. Slightly arcane, but good magic.
 # _cmdvar holds the name of the variable containing the execution stack. Caller should ALWAYS quote
 # the full `$2' argument (command). The result is appending a new command to a newline.
@@ -76,9 +89,8 @@ life_stop_cell() {
 
     case $_type:$QB_DRY_RUN in
         JAIL:true) append _CMDS "jail -r $_cell" && return 0 ;;
-        VM:true) append _CMDS "/bin/sh $QLEXEC/exec.bhyve $_cell stop" && return 0 ;;
-        JAIL) jail -r $_cell || return $(THROW $?) ;;
-        VM)   /bin/sh $QLEXEC/exec.bhyve $_cell stop || return $(THROW $?) ;;
+        JAIL:false) jail -r $_cell || return $(THROW $?) ;;
+        VM:*) /bin/sh $QLEXEC/exec.bhyve $_cell stop || return $(THROW $?) ;;
         *)    return $(THROW 7 _generic "Cell < $_cell > is neither a jail nor a VM") ;;
     esac
     return 0

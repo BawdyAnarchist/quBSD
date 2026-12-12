@@ -52,7 +52,8 @@ CODE  LEVEL      DESCRIPTION
 33    assert     ppt formatting failure
 34    assert     taps formatting failure
 35    assert     vcpus formatting failure
-36-   assert     <UNUSED>
+36    assert     value returned for shell is unsafe
+37-   assert     <UNUSED>
 -49   assert     <UNUSED>
 
 50    compose    <UNUSED>
