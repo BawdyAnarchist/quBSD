@@ -282,7 +282,7 @@ query_cell_shell() {
     [ -z "$_val" ] && _val=$(hush awk -F':' '{print $10}' ${P_MNT%/*}/0env/$OV_PW_L)
     [ -z "$_val" ] && _val="/bin/csh"
 
-    assert_shell "$_val" || return $(THROW $?)
+    assert_shell "$_val" || return $(THROW $? $_fn)
     echo "$_val" && return 0
 }
 
