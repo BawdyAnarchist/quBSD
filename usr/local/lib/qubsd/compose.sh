@@ -204,6 +204,9 @@ compose_remove_interface_cmds() {
     query_onjails       # Side effects: cached global ONJAILS
 
     for _intf in $_intfs ; do
+        # _intf may have been supplied by the jail itself. Sanitize it before append
+        case "$_intf" in [!A-Za-z]*|*[!A-Za-z0-9_.]*) continue ;; esac
+
         # A tap part of fstat (connected to running bhyve VM) would hang on `ifconfig destroy`
         [ -z "${_intf##tap*}" ] && echo_grep -q "$RT_TAPS" "$_intf" \
             && _action=down || _action=destroy

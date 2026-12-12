@@ -487,7 +487,7 @@ query_all_taps() {
 
 query_mtu_extif() {
     local _fn="query_mtu_extif"
-    hush ifconfig -j "$1" -ag EXT_IF | sed -En "s/.*mtu ([^ \t]+)/\1/p"
+    hush ifconfig -j "$1" -ag EXT_IF | sed -En "s/.*[[:space:]]mtu ([0-9]+).*/\1/p"
 }
 
 

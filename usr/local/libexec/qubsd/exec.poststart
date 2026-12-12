@@ -37,6 +37,10 @@ compose_flags_commands() {
     done
 
     for _c in $(hush ls -1 $R_MNT/compat) ; do
+        # Obtaining values from places controlled by the cell. Sanitize them before append
+        case "$_c" in *[!A-Za-z0-9._-]*) continue ;; esac   # plain names only
+        [ -L "$R_MNT/compat/$_c" ] && continue              # and not a symlink
+
         for _dir in $_dirs ; do
             _d=$R_MNT/compat/$_c/$_dir
             [ -e "$_d" ] || continue
