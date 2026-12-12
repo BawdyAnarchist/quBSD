@@ -7,7 +7,7 @@
 
 # Query the user for continuation. Optional $1='-s' to require a hard-type `yes' to continue
 op_user_continue() {
-    local _fn="query_user_continue" _response
+    local _fn="op_user_continue" _response
     [ "$1" ] && [ ! "$1" = '-s' ] && return $(THROW _internal2 "$1" $_fn)
 
     printf "%b" "    CONTINUE? (Y/n): "
