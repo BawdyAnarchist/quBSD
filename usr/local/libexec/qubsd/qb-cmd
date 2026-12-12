@@ -9,30 +9,30 @@ trap_init
 parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG
 
-	while getopts d:DehHlL:pqrs:u:ywW _opt ; do case $_opt in
-		d) _DPI="$OPTARG" ;;
-		D) export QB_DRY_RUN=true ;;
-		e) _EPHM="true" ;;
-		h) WARN usage ; cat $ERR ; exit 0 ;;
+    while getopts d:DehHlL:pqrs:u:ywW _opt ; do case $_opt in
+        d) _DPI="$OPTARG" ;;
+        D) export QB_DRY_RUN=true ;;
+        e) _EPHM="true" ;;
+        h) WARN usage ; cat $ERR ; exit 0 ;;
         H) [ -z "$_XENV" ] && _XENV=host || return $(THROW 4 mut_excl_opts '[-H|-y|-w|-W]') ;;
-		l) _COMPAT="/compat/ubuntu" ;;
-		L) _COMPAT="$OPTARG" ;;
-		p) _POPUP="true" ;;
-		q) _REDIRECT=' > /dev/null 2>&1 &' ;;
-		r) _USER="root" ;;
-		s) _SHELL="$OPTARG" ;;
-		u) _USER="$OPTARG" ;;
+        l) _COMPAT="/compat/ubuntu" ;;
+        L) _COMPAT="$OPTARG" ;;
+        p) _POPUP="true" ;;
+        q) _REDIRECT=' > /dev/null 2>&1 &' ;;
+        r) _USER="root" ;;
+        s) _SHELL="$OPTARG" ;;
+        u) _USER="$OPTARG" ;;
         y) [ -z "$_XENV" ] && _XENV=none || return $(THROW 4 mut_excl_opts '[-H|-y|-w|-W]') ;;
         w) [ -z "$_XENV" ] && _XENV=new  || return $(THROW 4 mut_excl_opts '[-H|-y|-w|-W]') ;;
         W) [ -z "$_XENV" ] && _XENV=same || return $(THROW 4 mut_excl_opts '[-H|-y|-w|-W]') ;;
-		*) exit 1 ;;
-	esac  ;  done  ;  shift $(( OPTIND - 1 ))
+        *) exit 1 ;;
+    esac  ;  done  ;  shift $(( OPTIND - 1 ))
 
-	CELL="$1" ; shift
-	_CMD="$@"
+    CELL="$1" ; shift
+    _CMD="$@"
 
     : ${CELL:=$(query_xwin_cellname)}   # If no cell provided, grab from active window
-	: "${_USER:=$CELL}"      # If no user provided, assume same as cellname
+    : "${_USER:=$CELL}"      # If no user provided, assume same as cellname
 
     ctx_bootstrap_cell $CELL || return $(THROW $?)
 }
@@ -45,6 +45,7 @@ _is_x11_app() {
 
     # `jexec -l` gives the jail a clean env, so the binary name is passed as $1, not exported
     _cmd=$(echo "$_CMD" | awk '{print $1}')
+    is_dry_run && ! is_cell_running $CELL && return 1   # -D on a stopped cell: nothing to probe
 
     if [ "$_COMPAT" ] ; then
         # Use library resolution to figure out if we're dealing with an X11 app
@@ -71,28 +72,28 @@ EOF
 _resolve_compat_vars() {
     local _fn="_resolve_compat_vars" _shell
 
-	_SHELL=${_SHELL:="/bin/bash"}   # Default to bash if user didnt specify a shell
+    _SHELL=${_SHELL:="/bin/bash"}   # Default to bash if user didnt specify a shell
     _COMPAT="/compat/${_COMPAT#*compat/}"  # Fix formatting ("/compat/linux" vs "linux")
 
-	# Robust/resilient for various combos of _USER_CMD, including default if not included
-	case "${_USER}_${_CMD}" in
-		root_)  _CMDMOD='' ;;
-		root_*) _CMDMOD="-c '$_CMD'" ;;
-		*_)     _CMDMOD="-c 'su - $_USER'" ;;
-		*_*)    _CMDMOD="-c 'su -c \"$_CMD\"' $_USER" ;;
-	esac
+    # Robust/resilient for various combos of _USER_CMD, including default if not included
+    case "${_USER}_${_CMD}" in
+        root_)  _CMDMOD=  ;;
+        root_*) _CMDMOD="-c $(quote "$_CMD")" ;;
+        *_)     _CMDMOD="-c 'su - $_USER'" ;;
+        *_*)    _CMDMOD="-c $(quote "su -c $(quote "$_CMD") $_USER")" ;;
+    esac
 }
 
 _resolve_runtime_variables() {
     local _fn="_resolve_runtime_variables"
 
-	# Resolve remaining variables that may not be clear just yet
-	[ "$_POPUP" ] && _CMD=$(op_create_popup -im "Enter command for $CELL\\\n$_USER@$CELL: # ")
-	[ -n "$_COMPAT" ] && _resolve_compat_vars
+    # Resolve remaining variables that may not be clear just yet
+    [ "$_POPUP" ] && _CMD=$(op_create_popup -im "Enter command for $CELL\\\n$_USER@$CELL: # ")
+    [ -n "$_COMPAT" ] && _resolve_compat_vars
     [ "$_SHELL" ] || _SHELL=$(query_cell_shell $CELL $_USER) || return $(THROW $?)
 
-	# Make sure the user has a home directory
-	[ ! "$_USER" = "root" ] && [ ! -d "$R_MNT/home/$_USER" ] && [ ! -d "$P_MNT/home/$_USER" ] \
+    # Make sure the user has a home directory
+    [ ! "$_USER" = "root" ] && [ ! -d "$R_MNT/home/$_USER" ] && [ ! -d "$P_MNT/home/$_USER" ] \
         && return $(THROW 4 no_home "$_USER")
 
     # If no XENV was explicitly passed, then see if _CMD (if given), is an X11 app
@@ -143,15 +144,15 @@ _resolve_socket() {
 compose_xresources_modifications() {
     local _fn="compose_xresources_modifications" _xresources
 
-	# Look for .Xresources in the jail
+    # Look for .Xresources in the jail
     case $_USER in
         root) _xresources="$R_MNT/root/.Xresources" ;;
         *) _xresources="$R_MNT/home/$_USER/.Xresources" ;;
     esac
 
     # If not found in jail, fall back to host's file, or unset entirely if not found
-	[ -f "$_xresources" ] || _xresources="$HOME/.Xresources"
-	[ -f "$_xresources" ] || unset _xresources
+    [ -f "$_xresources" ] || _xresources="$HOME/.Xresources"
+    [ -f "$_xresources" ] || unset _xresources
 
     # Xresources and DPI go in only now. bspwm holds the display open, so xrdb cant close it
     [ "$_xresources" ] && append _CMDS "quiet env DISPLAY=:$_socket xrdb -merge $_xresources"
@@ -162,31 +163,31 @@ compose_xresources_modifications() {
 create_ephmjail() {
     local _fn="create_ephmjail"
 
-	# Must reassign the CELL and _USER names to the ephm, for later commands to work properly
-	[ "$_USER" = "$CELL" ] && _USER="EPHM-$CELL" && cycle_user="true"
-	_TEMPLCELL="$CELL"
-	CELL="EPHM-$CELL"
+    # Must reassign the CELL and _USER names to the ephm, for later commands to work properly
+    [ "$_USER" = "$CELL" ] && _USER="EPHM-$CELL" && cycle_user="true"
+    _TEMPLCELL="$CELL"
+    CELL="EPHM-$CELL"
 
-	_cycle=0
-	while ! validate_cellname "$CELL" $R_ZFS/$CELL $U_ZFS/$CELL ; do  # Find an available jail name
-		_cycle=$(( _cycle + 1 ))
-		CELL="${CELL}_${_cycle}"
-		[ -n "$cycle_user" ] && _USER="${_USER}_${_cycle}"
-	done
+    _cycle=0
+    while ! validate_cellname "$CELL" $R_ZFS/$CELL $U_ZFS/$CELL ; do  # Find an available jail name
+        _cycle=$(( _cycle + 1 ))
+        CELL="${CELL}_${_cycle}"
+        [ -n "$cycle_user" ] && _USER="${_USER}_${_cycle}"
+    done
 
     WARN ephm "$CELL" ; cat $ERR ; clear_err
 
-	# Create dispjail and disable the no_destroy protection
-	if ! $QLEXEC/qb-create -y -p GATEWAY=none -p IPV4=none -p NO_DESTROY=false \
-			-p AUTOSNAP=false -c dispjail -t $_TEMPLCELL $CELL > /dev/null 2>&1 ; then
+    # Create dispjail and disable the no_destroy protection
+    if ! $QLEXEC/qb-create -y -p GATEWAY=none -p IPV4=none -p NO_DESTROY=false \
+            -p AUTOSNAP=false -c dispjail -t $_TEMPLCELL $CELL > /dev/null 2>&1 ; then
         return $(THROW 4 ephm_fail $CELL)
-	fi
+    fi
 
-	# Monitor for any EPHM ps TT that are open, with detached script. Will destroy EPHM after.
-	export CELL QCOMMON
-	daemon -t "Ephemeral: $CELL " -o /dev/null -- /bin/sh << 'EOF'
-		. $QCOMMON
-		life_supervise_ephmjail
+    # Monitor for any EPHM ps TT that are open, with detached script. Will destroy EPHM after.
+    export CELL QCOMMON
+    daemon -t "Ephemeral: $CELL " -o /dev/null -- /bin/sh << 'EOF'
+        . $QCOMMON
+        life_supervise_ephmjail
 EOF
 }
 
@@ -206,7 +207,7 @@ compose_jail_commands() {
             append _CMDS \
                 "TRY jexec -l -U root $CELL chroot $_COMPAT $_SHELL $_CMDMOD 9>&- $_REDIRECT"
         else
-            append _CMDS "TRY jexec -l -U $_USER $CELL /bin/sh -c '$_CMD' 9>&- $_REDIRECT"
+            append _CMDS "TRY jexec -l -U $_USER $CELL /bin/sh -c $(quote "$_CMD") 9>&- $_REDIRECT"
         fi
         return 0
     fi
@@ -220,7 +221,7 @@ compose_jail_commands() {
         same) : ;;  # No action, all variables ready
         host) append _CMDS "WARN host_x11 $CELL ; cat $ERR ; clear_err" ;;
         new)
-            append _CMDS "daemon -t 'Xephyr: $_socket, Jail: $CELL, Command: $_CMD, ' \
+            append _CMDS "daemon -t $(quote "Xephyr: $_socket, Jail: $CELL, Command: $_CMD, ") \
                 -o /dev/null -- /bin/sh -c \
                 '. $QCOMMON ; life_supervise_xephyr $CELL $_USER $_socket' 9>&-"
             append _CMDS "life_await_xephyr_launch $CELL $_USER $_socket"
@@ -228,14 +229,15 @@ compose_jail_commands() {
         ;;
     esac
 
-	# Run the jexec command
+    # Run the jexec command
     if [ "$_COMPAT" ] ; then
-        append _CMDS "TRY jexec -l -U root   $CELL chroot $_COMPAT $_SHELL -c \
-            'su -c \"$_display $_CMD\" $CELL' > /dev/null 2>&1 9>&- &"
+        append _CMDS "TRY jexec -l -U root $CELL chroot $_COMPAT $_SHELL -c \
+            $(quote "su -c $(quote "$_display $_CMD") $_USER") > /dev/null 2>&1 9>&- &"
     else
         append _CMDS "TRY jexec -l -U $_USER $CELL $_display /bin/sh -c \
-            '$_CMD' > /dev/null 2>&1 9>&- &"
+            $(quote "$_CMD") > /dev/null 2>&1 9>&- &"
     fi
+
     return 0
 }
 
@@ -268,7 +270,7 @@ main() {
 
     parse_args "$@" || return $(THROW $?)
 
-	# Make sure the CELL is running. Bootstrap covers an edge case: jail has never been started,
+    # Make sure the CELL is running. Bootstrap covers an edge case: jail has never been started,
     # so no R_MNT exists. A secondary bootstrap after start, fixes the globals for later parsing
     if ! is_cell_running $CELL ; then
         life_start_cell "$CELL" || return $(THROW $?)
@@ -276,7 +278,7 @@ main() {
     fi
 
     case $TYPE in
-	    HOST) clear_err && trap - $TRAP_SIGS && append _CMDS "exec xterm" ;;
+        HOST) clear_err && trap - $TRAP_SIGS && append _CMDS "exec xterm" ;;
         JAIL) compose_jail_commands || return $(THROW $?) ;;
         VM) compose_vm_commands || return $(THROW $?) ;;
     esac

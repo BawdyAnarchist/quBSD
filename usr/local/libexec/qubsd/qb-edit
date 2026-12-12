@@ -80,7 +80,7 @@ _compose_del_param() {
 _compose_add_param() {
     local _fn="_compose_add_param" _tmpfile
     make_tmp _tmpfile
-    append _CMDS "{ cat $FILE ; echo $PARAM=\\\"$VALUE\\\" ;} | sort > $_tmpfile && mv $_tmpfile $FILE"
+    append _CMDS "{ cat $FILE ; echo $(quote "$PARAM=\"$VALUE\"") ;} | sort > $_tmpfile && mv $_tmpfile $FILE"
 }
 # Putting this sed command into a variable would be escape-char hell. Offload to function
 _CMD_jconf_mod() {
