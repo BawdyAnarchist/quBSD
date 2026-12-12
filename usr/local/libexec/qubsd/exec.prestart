@@ -1,7 +1,8 @@
 #!/bin/sh
 
-# Prestart must perform chroot functions in the jail's environment. Which cant be done by host.
+# Prestart must perform functions in the jail's environment. Which cant be done by host.
 # Nothing can be imported yet, as the jail env wont have the libs. Delayed until trap door.
+# IMPORTANT!: We dont use chroot for the overlay. jexec in created is much more secure.
 
 perform_overlay() {
 	# Link all files in the overlay, to their counterpart in the jail environment
@@ -72,7 +73,7 @@ main1() {
 
    ctx_load_file $RT_CTX || return $(THROW $?)
 
-	# Overlay must be symlinked with reference to the jail's root, not host (chroot).
+	# Copy/prepare the script to be run later by exec.created
 	cp "$0" $R_MNT/tmp/qb_prestart.sh && chmod +x $R_MNT/tmp/qb_prestart.sh
 
 	# Pop exec.release from the trap
@@ -81,12 +82,11 @@ main1() {
 }
 
 
-#### Using a trap door to perform chroot, preserves syntax highlighting ####
+# Trap door keeps the script self-contained
 [ "$1" = "--trapdoor" ] && main2
 
 
-#### Proceed with the normal, host side of the script ####
-
+# Proceed with normal, host side of the script
 . $2   # Source the libary
 
 CELL=$1
