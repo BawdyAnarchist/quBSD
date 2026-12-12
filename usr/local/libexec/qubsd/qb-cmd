@@ -39,32 +39,33 @@ parse_args() {
 
 # Tests if the proposed _cmd provided by the user is an x11 app (and thus needs a window)
 _is_x11_app() {
-    local _fn="_is_x11_app" _cmd _pfx
+    local _fn="_is_x11_app" _cmd
 
     [ "$_CMD" ] || return 2  # No _CMD was given, so we never presume it to be an X11 app
 
-    # If the jail doesn't have R_MNT (likely not running), use the ROOTENV to check if x11 app
-    if [ ! -d "$R_MNT" ] ; then
-        _pfx=root_
-        ctx_bootstrap_cell $ROOTENV $_pfx
-    fi
+    # `jexec -l` gives the jail a clean env, so the binary name is passed as $1, not exported
+    _cmd=$(echo "$_CMD" | awk '{print $1}')
 
-	# Use libraries resolution to figure out if we're dealing with an X11 app
-    export _cmd=$(echo "$_CMD" | awk '{print $1}')
-	if [ -z "$_COMPAT" ] ; then
-		# Have to use some gymnastics to be certain we're at the actual pkg name, not just the binary
-        chroot "$(ctx_get ${_pfx}R_MNT)" /bin/sh -s << 'EOF'
-			_pkg=$(which $_cmd | xargs pkg which -q)
-			[ -z "$_pkg" ] && exit 3
-			pkg info -d $_pkg | grep -Eqs 'libX11|libxcb|qt5|libgtk|gui|x11' && exit 0
+    if [ "$_COMPAT" ] ; then
+        # Use library resolution to figure out if we're dealing with an X11 app
+        jexec -l -U root $CELL chroot "$_COMPAT" /bin/sh -s -- "$_cmd" 9>&- << 'EOF'
+            _bin=$(which "$1" 2>/dev/null)
+            [ -z "$_bin" ] && exit 3
+            ldd "$_bin" 2>/dev/null | grep -Eqs 'libX11\.so|libxcb\.so'
 EOF
-		return $?
-	else
-        chroot "$(ctx_get ${_pfx}R_MNT)/$_COMPAT" $_SHELL -s << 'EOF'
-		ldd "$(which $_cmd 2>/dev/null)" 2>/dev/null | grep -Eqs 'libX11\.so|libxcb\.so' && exit 0
+        return $?
+    else
+        # Have to use some gymnastics to be certain we're at the actual pkg name, not just the binary
+        # stdin is this script, so pkg gets /dev/null (keeps a bootstrap prompt from eating it)
+        jexec -l -U root $CELL /bin/sh -s -- "$_cmd" 9>&- << 'EOF'
+            _bin=$(which "$1" 2>/dev/null)
+            [ -z "$_bin" ] && exit 3
+            _pkg=$(pkg which -q "$_bin" 2>/dev/null < /dev/null)
+            [ -z "$_pkg" ] && exit 3
+            pkg info -d "$_pkg" 2>/dev/null < /dev/null | grep -Eqs 'libX11|libxcb|qt[56]|gtk|gui|x11'
 EOF
-		return $?
-	fi
+        return $?
+    fi
 }
 
 _resolve_compat_vars() {
