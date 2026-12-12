@@ -4,16 +4,9 @@
 # Nothing can be imported yet, as the jail env wont have the libs. Delayed until trap door.
 
 perform_overlay() {
-	# Get all the files in the overlay directory
+	# Link all files in the overlay, to their counterpart in the jail environment
 	for _file in $(find "/rw" -type f | sed "s:^/rw::") ; do
-
-		# Flags down for jail init (flags will be reapplied after jail boot)
-		if	[ -d "$(dirname $_file)" ] ; then
-			chflags noschg "$(dirname $_file)"
-			[ -e "$_file" ] && chflags noschg $_file
-		else
-			mkdir -p $(dirname $_file)  # Ensure directory exists on the root filesystem
-		fi
+		[ -d "$(dirname $_file)" ] || mkdir -p $(dirname $_file)
 		ln -sf "/rw/${_file}" "${_file}"
 	done
 }
