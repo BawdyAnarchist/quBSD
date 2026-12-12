@@ -23,7 +23,7 @@ main() {
     mute ctx_load_file $RT_CTX || return $(THROW $?)
 
     # Run the overlay and pw merge script from exec.prestart
-    append _CMDS "TRY jexec -l -U root $CELL /bin/sh -c '/tmp/qb_prestart.sh --trapdoor'"
+    append _CMDS "TRY jexec -l -U root $CELL /bin/sh -c '/tmp/qb_prestart.sh --trapdoor' 9>&-"
 
     # Single unified network construction for CELL, based on its config
     compose_network_construction_cmds $CELL || return $(THROW $?)
