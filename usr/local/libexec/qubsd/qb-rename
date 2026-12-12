@@ -52,7 +52,7 @@ retreive_data() {
         restarts="$(echo $restarts | tr ' ' '\n' | sort -u)"
         WARN onjails $CELL "$restarts"
         cat $ERR && clear_err
-        query_user_continue || return $(THROW $? exiting)
+        op_user_continue || return $(THROW $? exiting)
     fi
 }
 

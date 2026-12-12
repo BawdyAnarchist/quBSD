@@ -5,6 +5,20 @@
 # could theoretically live compositionally, but their complexity in _CMDS is prohibitive.
 
 
+# Query the user for continuation. Optional $1='-s' to require a hard-type `yes' to continue
+op_user_continue() {
+    local _fn="query_user_continue" _response
+    [ "$1" ] && [ ! "$1" = '-s' ] && return $(THROW _internal2 "$1" $_fn)
+
+    printf "%b" "    CONTINUE? (Y/n): "
+    read _response
+    case "$1:$_response" in
+        '-s':yes|'-s':YES) return 0 ;;
+        :y|:yes|:Y|:YES) return 0 ;;
+        *) return 2 ;;
+    esac
+}
+
 # Hand the persist zvol back to the VM. dev volmode hides guest partitions/labels from host
 op_umount_vm_persist() {
     local _fn="op_umount_vm_persist" _dset _dev _count=0
@@ -270,7 +284,7 @@ rootstrap_bsdvm() {
 		# pkg and installs are more complete/correct with chroot, but requires devfs, resolv, and ldconfig
 		mount -t devfs devfs $alt_mnt/dev
 		cp /etc/resolv.conf $alt_mnt/etc
-		chroot $alt_mnt /etc/rc.d/ldconfig forcerestart
+		chroot $alt_mnt /etc/rc.d/ldconfig forcerestart  # hypothetically chroot could be insecure, but this is a new env and should be fine.
 		pkg -c $alt_mnt bootstrap -yf
 		pkg -c $alt_mnt install -y vim tmux automount fusefs-exfat fusefs-ext2 fusefs-ifuse fusefs-jmtpfs
 		umount $alt_mnt/dev
@@ -327,3 +341,4 @@ configure_bsdvm_zusr() {
 	rm -r $mnt
 	zfs set volmode=dev $vm_zusr
 }
+

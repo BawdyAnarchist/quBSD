@@ -94,19 +94,6 @@ is_needpop() {
     ! ps -p $$ -o state | grep -qs -- '+' && is_xorg_running && return 0 || return 2
 }
 
-# Query the user for continuation. Optional $1='-s' to require a hard-type `yes' to continue
-query_user_continue() {
-    local _fn="query_user_continue" _response
-    [ "$1" ] && [ ! "$1" = '-s' ] && return $(THROW _internal2 "$1" $_fn)
-
-    printf "%b" "    CONTINUE? (Y/n): "
-    read _response
-    case "$1:$_response" in
-        '-s':yes|'-s':YES) return 0 ;;
-        :y|:yes|:Y|:YES) return 0 ;;
-        *) return 2 ;;
-    esac
-}
 
 
 ####################################################################################################
