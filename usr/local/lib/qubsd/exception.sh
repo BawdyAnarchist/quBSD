@@ -141,16 +141,6 @@ make_tmp() {
     eval trap_push \"rm -f \${$_name}\"
 }
 
-# User-Interactive response subroutine
-response_subr() {
-    local _fn="response_subr" _query="$1"
-    cat $ERR
-    clear_err
-    if [ "$_query" = "-r" ] ; then
-        printf "\n  Would you like to continue? (Y/n): "
-        is_user_response && return 0 || return $(THROW 2)
-    fi
-}
 
 
 ############################ DEBUG FUNCTIONS FOR DEEPER ERROR PROBING ##############################
