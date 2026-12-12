@@ -4,14 +4,12 @@
 ---
 
 ## Variables
-
 CAPS: Critical globals from 1) constants.sh ; 2) cell PARAMETERS expect to live through a script lifecycle ; or 3) parse_args level key globals for the lifecycle of an exec or qb script.
-\_CAPS: The execution commands intended for system mutation at the end of a script lifecycle. These should always wrap if necessary, as otherwise `DRY_RUN` and `VERBOSE` console printing becomes cumbersome
 lower: Lesser global variables assigned in the process of an exec or qb script.
 \_lower: Always local to a function.
 \_\_lower: Dynamically scoped by the caller via a _helper_function, for sibling functions of the caller.
 
-Library functions are generally all snake\_case. Functions which serve as helpers for only one function (for cleaner modularization) should be proceeded with an underscore: `_lib_helper_func()`. Only the exception system of: THROW, WARN, PASS, MUTE, and CLEAR receive CAPS SNAKE\_CASE, due to both their unique nature as flow interruption, and MACROS.
+Library functions are generally all snake\_case. Functions which serve as helpers for only one function (for cleaner modularization) should be proceeded with an underscore: `_lib_helper_func()`. Only the exception system of: THROW, WARN, PASS, TRY, FATAL receive CAPS SNAKE\_CASE, due to both their unique nature.
 
 ### Passing context PARAMETERS into library functions
 The eval-based context.sh system can bootstraps multiple cells in the same script without clobber. It's also convenient to avoid prop-drilling.
@@ -20,45 +18,50 @@ The eval-based context.sh system can bootstraps multiple cells in the same scrip
 3. If you must bootstrap new params, use a unique lowercase prefix: `ctx_bootstrap_cell $_rootenv rcc_`
 4. These bootstrapped contexts are considered dispensable and clobber-able
 5. Even so best practice is to unset that prefix at the end of the function (not always necessary)
-6. Be wary of calling these kinds of function to the background in parallel. Consider exec if necessary.
+6. Be very careful of calling these functions to the background in parallel, unless strong prefix deconfliction is implemented.
 
 ## Functions
 Use snake\_case for ordinary functions, but use a leading underscore for \_helper\_functions.
 
 ## Script flow
-The general idea is to push actual system mutations until the very last moment. This is common for a complex architecture. The script flow should usually look like:
-Bootstrap => Validate => Resolution/Derivation => Compose Commands => Write Context => Execute
+Generally speaking, scripts seek to ingest, bootstrap, and assert/validate as early as possible, often in parse_args. Scripts are compositional in nature, deferring system mutation until the last moment. `append _CMDS` is the preferred way of composing state mutations, which is then executed via `execute_commands "$_CMDS"`. This enables DRY_RUN as a convenient tool for testing changes before running them.
 
-This is by no means a "hard" requirement. Don't be rigid. Context may be written early in some cases or late in others, but the general idea is: Prepare => Execute.
+However, some future composition might depend on a state mutation (such as starting a cell). Or in other cases, a command might be too complex, multi-line, or too much "quote and escape hell" to append(). It's acceptable to wrap those calls in a separate function, and `append _CMDS <function>`. As a last resort, conduct a state mutation before `execute_commands()`. qb-cmd is an example where state is mutated early in the script, particularly to construct the {jid}{socket} for Xephyr, followed by a full compose-then-execute pipeline.
 
-Execution was designed explicitly for `exec_cmd "$1"`. Obviously you must use quotes around the command. There are two very useful options: `DRY_RUN` and `VERBOSE` passed as env variables ahead of time. This either prints the commands to be run without execution; or prints each command the moment before execution.
+## exception.sh
+There are a number of MACRO-like functions here, which fundamentally alter code flow as opposed to modifying variables, inputs/outputs, or switches. For this reason they are in CAPS. The THROW/PASS/FATAL system provides for:
+- useful return codes for callers
+- caller flexibility to accept/reject certain errors
+- optional stack trace on failure
+- message percolation through the call stack
+- Non THROW user level messages (warnings or otherwise)
 
-## THROW and TRACE systems
-These are clever, but safe, powerful, and easy to use. They're also an innovation, enabling straightforward exception policy rarely/ever seen in shell scripts, much less POSIXy scripts. Due to its special nature of interrupting code flow, it should be placed in CAPS. Same for WARN.
+THROW has the form:
+` || return $(THROW _code message_type "$data" $data2" ...)`
+` || return $(THROW 1 _generic "Specific message to write to $ERR")`
+` || return $(THROW $?)` # Percolates failures from below without changing the return code
 
-It always takes the form of:
-` || eval $(THROW _code message_type "$data" $data2" ...)`
-` || eval $(THROW 1 _generic "Failed to write runtime context")`
+PASS ignores specific return codes when the caller knows they're acceptable:
+`my_funct || PASS "11,121" || return $(THROW $?)` # Comma separated for PASS "$1"
 
-It depends on the user to "percolate" up critical failures/flows. The primitives were largely constructed carefully with THROW, but it's up to the dev to ensure the `resolve_`, `compose_`, (etc), functions they write, insert the THROW syntax at the right places to percolate up to main.
+TRY is for moments when you know a \_CMDS line might fail in `execute_commands`, but you do not wish to exit the script with error. Otherwise, *any failure in exec_cmd() will cause the entire script to exit*.
 
-Main must always take this form:
-`main || { cat $ERR ; exit 1 ;}`
-
-THROW is inherently safe by enforcing that the provided return code is a positive integer. Thus, you can't accidentally push a dangerous command to the ` || eval ` portion (which you might've intended as `message_type`)
-
-$ERR is a constants.sh global for each script invocation, where both THROW and WARN dump messages. When TRACE is enabled, it also dumps the variable: `$_fn`. Thus, all functions (even ones without throw) ALWAYS get `_fn=func_name`, as a matter of convention. The visual separation is also nice, AND, it's the correct spot to define the `_local_vars` that are used, on the same line.
-
-CLEAR is occassionally needed when a WARN is discarded in favor of some alternative path, to not pollute the $ERR file
-
-MUTE is rarely used, if/when you know that some error is harmless and you want clean up the $ERR file regardless.
+Main should have the form:
+`main "$@" || FATAL`
 
 ## Library Notes
+**common.sh** - Entrance point for sourcing all libs. Also sanitizes/standardizes QB_DRY_RUN and QB_VERBOSE
+**assert.sh** - Pure semantic sanitization. Context unaware.
+**query.sh** - Returns data about both quBSD config state, and system state. Many calls will create a cache stored in a GLOBAL. Validations are never performed, but some minimal assertions are sometimes performed. Callers should be aware of the context of, and how they use the data returned from these queries.
+**context.sh** - Global namespace deconfliction, bootstrapping of configuration (lazy loading), and writing the runtime context to disk. Note - writing RT_CTX is not considered a true system state mutation.
+**validate.sh** - Context aware sanitization, with optional validation at the config level (level 2), or runtime level (level 3)
+**compose.sh** - Larger more complex compositional pipelines. These are often shared between scripts, but not always. \_resolve() functions might also live here that serve the compose functions.
+**ops.sh** - Operational level helpers for system mutations. These serve the higher level functions/scripts, but don't fit cleanly into other libraries.
+**lifecycle.sh** - Coordinators and/or supervisors for high level functions of system operation.
 
-query.sh - Seeks to THROW only on missing args. This is primitives level protection against higher level mistakes.
-assert.sh - Doesnt need to THROW on missing args, the syntax IS the requirement.
-validate.sh - Almost entirely references query.sh and assert.sh; plus some additional logic where necessary.
-*In combination, these primitives provide broad protection in the face of missing args, and invalid user inputs, and helps avoid repeated verifications. That doesn't mean you should never issue additional safety checks, it just means, be mindful of loop costs, and whether or not a previous validation has you covered already.*
-
-
-
+## Host/Cell boundary
+Assume a running cell might be compromised. Scripts run as host root, and `_CMDS` are eval'd.
+1. Never `chroot` into a cell from host. That's the cell's binaries running as host root. Use `jexec`. Configuring a pristine rootenv is the exception.
+2. Values pulled from a cell (file contents, dir names, interface names, `ifconfig -j` output) get sanitized BEFORE they reach `append`: an `assert_`, a strict `case`, or digits-only parsing.
+3. Don't read/write a cell's files from host, if the cell can do it itself via `jexec`. Symlinks inside a cell resolve against host when host follows them.
+4. fd 9 is the host's debug probe. Close it on anything launched into a cell or daemonized: `9>&-`
