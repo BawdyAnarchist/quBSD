@@ -62,12 +62,15 @@ merge_passwd() {
 	[ -d "/compat/ubuntu" ] && export user && chroot /compat/ubuntu /bin/bash -c \
 		"/usr/sbin/userdel \$(getent passwd 1001 | cut -d: -f1) > /dev/null 2>&1 \
 		; /usr/sbin/useradd -u 1001 -d /home/${user} -s /bin/bash ${user} > /dev/null 2>&1"
+
+    return 0
 }
 
 main2() {
    local _fn="main2"
 	perform_overlay
 	merge_passwd
+	rm -rf "/tmp/qb_prestart.sh"  # Clean up the tmp file
 	exit 0
 }
 
@@ -78,10 +81,8 @@ main1() {
 
 	# Overlay must be symlinked with reference to the jail's root, not host (chroot).
 	cp "$0" $R_MNT/tmp/qb_prestart.sh && chmod +x $R_MNT/tmp/qb_prestart.sh
-	chroot $R_MNT /bin/sh /tmp/qb_prestart.sh --trapdoor
 
-	# Cleanup tmp file. Pop exec.release from the trap
-	rm -f "$R_MNT/tmp/qb_prestart.sh"
+	# Pop exec.release from the trap
 	trap_pop
    return 0
 }

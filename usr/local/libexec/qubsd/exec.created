@@ -21,6 +21,9 @@ main() {
     # bootstrap only needs level 2. Otherwise established runtime might conflict with validation
     mute ctx_load_file $RT_CTX || return $(THROW $?)
 
+    # Run the overlay and pw merge script from exec.prestart
+    append _CMDS "TRY jexec -l -U root $CELL /bin/sh -c '/tmp/qb_prestart.sh --trapdoor'"
+
     # Single unified network construction for CELL, based on its config
     compose_network_construction_cmds $CELL || return $(THROW $?)
 
