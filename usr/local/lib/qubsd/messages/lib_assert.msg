@@ -97,6 +97,10 @@ Require:  <none|sys|all>
 Require:  <-1|0|1|2|3>
 /END/
 
+:assert_shell:
+Invalid shell name
+/END/
+
 :assert_taps:
 Require: Integer greater than 0
 /END/
