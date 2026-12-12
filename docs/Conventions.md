@@ -9,24 +9,26 @@ lower: Lesser global variables assigned in the process of an exec or qb script.
 \_lower: Always local to a function.
 \_\_lower: Dynamically scoped by the caller via a _helper_function, for sibling functions of the caller.
 
-Library functions are generally all snake\_case. Functions which serve as helpers for only one function (for cleaner modularization) should be proceeded with an underscore: `_lib_helper_func()`. Only the exception system of: THROW, WARN, PASS, TRY, FATAL receive CAPS SNAKE\_CASE, due to both their unique nature.
+## Functions
+Library functions are generally all snake\_case. Functions which serve as helpers for only one function (for cleaner modularization) should be preceded with an underscore: `_lib_helper_func()`. Only the exception functions: THROW, WARN, PASS, TRY, FATAL should be in CAPS SNAKE\_CASE, due to their unique nature.
+
+With the exception of the above CAPS macro-ish functions, all others must begin with the following line:
+`local _fn="funct_name"`
+
 
 ### Passing context PARAMETERS into library functions
-The eval-based context.sh system can bootstraps multiple cells in the same script without clobber. It's also convenient to avoid prop-drilling.
-1. Lib functions may direcly use PARAMETERS, but they should always come included with `_pfx=$1`
+The eval-based context.sh system can bootstrap multiple cells in the same script without clobber. It's also convenient to avoid prop-drilling.
+1. Lib functions may directly use PARAMETERS, but they should always come included with `_pfx=$1`
 2. Define local-vars at the top with example:  `_rootenv=$(ctx_get ${_pfx}ROOTENV)`
 3. If you must bootstrap new params, use a unique lowercase prefix: `ctx_bootstrap_cell $_rootenv rcc_`
 4. These bootstrapped contexts are considered dispensable and clobber-able
 5. Even so best practice is to unset that prefix at the end of the function (not always necessary)
 6. Be very careful of calling these functions to the background in parallel, unless strong prefix deconfliction is implemented.
 
-## Functions
-Use snake\_case for ordinary functions, but use a leading underscore for \_helper\_functions.
-
 ## Script flow
-Generally speaking, scripts seek to ingest, bootstrap, and assert/validate as early as possible, often in parse_args. Scripts are compositional in nature, deferring system mutation until the last moment. `append _CMDS` is the preferred way of composing state mutations, which is then executed via `execute_commands "$_CMDS"`. This enables DRY_RUN as a convenient tool for testing changes before running them.
+Generally speaking, scripts seek to ingest, bootstrap, and assert/validate as early as possible, often in parse_args. Scripts are compositional in nature, deferring system mutation until the last moment. `append _CMDS` is the preferred way of composing state mutations, which is then executed via `execute_commands "$_CMDS"`. This enables dry\_run as a convenient tool for testing changes before running them.
 
-However, some future composition might depend on a state mutation (such as starting a cell). Or in other cases, a command might be too complex, multi-line, or too much "quote and escape hell" to append(). It's acceptable to wrap those calls in a separate function, and `append _CMDS <function>`. As a last resort, conduct a state mutation before `execute_commands()`. qb-cmd is an example where state is mutated early in the script, particularly to construct the {jid}{socket} for Xephyr, followed by a full compose-then-execute pipeline.
+However, some future composition might depend on a state mutation (such as starting a cell). Or in other cases, a command might be too complex, multi-line, or too much "quote and escape hell" to append(). It's acceptable to wrap those calls in a separate function, and `append _CMDS <function>`. As a last resort, conduct a state mutation before `execute_commands()`. qb-cmd is an example where state is mutated early in the script, particularly to construct the {jid}{socket} for Xephyr, followed by a full compose-then-execute pipeline. Furthermore, the `quote()` function is available for handling free-form strings (user commands, param values) that go into append.
 
 ## exception.sh
 There are a number of MACRO-like functions here, which fundamentally alter code flow as opposed to modifying variables, inputs/outputs, or switches. For this reason they are in CAPS. The THROW/PASS/FATAL system provides for:
@@ -37,9 +39,10 @@ There are a number of MACRO-like functions here, which fundamentally alter code 
 - Non THROW user level messages (warnings or otherwise)
 
 THROW has the form:
-` || return $(THROW _code message_type "$data" $data2" ...)`
+` || return $(THROW _code message_id "$data" "$data2" ...)`   # \_code is defined in docs/fault_matrix.txt ; message\_id lives in lib/qubsd/messages
 ` || return $(THROW 1 _generic "Specific message to write to $ERR")`
 ` || return $(THROW $?)` # Percolates failures from below without changing the return code
+Function TRACE depends on the `local _fn="funct_name"` convention.
 
 PASS ignores specific return codes when the caller knows they're acceptable:
 `my_funct || PASS "11,121" || return $(THROW $?)` # Comma separated for PASS "$1"
@@ -51,13 +54,13 @@ Main should have the form:
 
 ## Library Notes
 **common.sh** - Entrance point for sourcing all libs. Also sanitizes/standardizes QB_DRY_RUN and QB_VERBOSE
-**assert.sh** - Pure semantic sanitization. Context unaware.
+**assert.sh** - Pure syntax sanitization. Context unaware.
 **query.sh** - Returns data about both quBSD config state, and system state. Many calls will create a cache stored in a GLOBAL. Validations are never performed, but some minimal assertions are sometimes performed. Callers should be aware of the context of, and how they use the data returned from these queries.
 **context.sh** - Global namespace deconfliction, bootstrapping of configuration (lazy loading), and writing the runtime context to disk. Note - writing RT_CTX is not considered a true system state mutation.
 **validate.sh** - Context aware sanitization, with optional validation at the config level (level 2), or runtime level (level 3)
 **compose.sh** - Larger more complex compositional pipelines. These are often shared between scripts, but not always. \_resolve() functions might also live here that serve the compose functions.
 **ops.sh** - Operational level helpers for system mutations. These serve the higher level functions/scripts, but don't fit cleanly into other libraries.
-**lifecycle.sh** - Coordinators and/or supervisors for high level functions of system operation.
+**lifecycle.sh** - Coordinators and/or supervisors for high level functions of system operation. Also, the append and execution model.
 
 ## Host/Cell boundary
 Assume a running cell might be compromised. Scripts run as host root, and `_CMDS` are eval'd.
