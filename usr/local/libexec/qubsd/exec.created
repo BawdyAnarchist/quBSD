@@ -9,10 +9,11 @@ trap_push "$QLEXEC/exec.release $CELL"   # Cleanup mounts and runtime
 
 # resolvconf defaults to resolv.conf, but this file often has schg flags. Use a symlink instead
 compose_resolvconf_cmds() {
-    local _r_mnt=$(ctx_get R_MNT)
+    local _fn="compose_resolvconf_cmds"
     _resolv="/var/run/resolvconf/resolv.conf"
-    append _CMDS "chroot $_r_mnt /bin/sh -c 'ln -sf $_resolv /etc/resolv.conf'"
-    append _CMDS "echo 'resolv_conf=$_resolv' > $_r_mnt/etc/resolvconf.conf"
+    append _CMDS "jexec -l -U root $CELL /bin/ln -sf $_resolv /etc/resolv.conf 9>&-"
+    append _CMDS "jexec -l -U root $CELL /bin/sh -c \
+        $(quote "echo resolv_conf=$_resolv > /etc/resolvconf.conf") 9>&-"
 }
 
 main() {
