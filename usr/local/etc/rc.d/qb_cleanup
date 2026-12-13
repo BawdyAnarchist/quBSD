@@ -13,44 +13,33 @@ rcvar="${name}_enable"
 start_cmd="${name}_start"
 
 qb_cleanup_start() {
-	cleanup_files
-	cleanup_disps
-}
+    local _r_zfs _p_zfs
 
-cleanup_files() {
 	# Remove and replace the runtime directory
 	mute rm -rf $QRUN
 	mute mkdir $QRUN
 
-	# Empty the contents of the quBSD log directory
-	mute rm -rf $(dirname $QLOG)
+    # Get the base default mountpoint where EPHM cells would be created
+    _r_zfs=$(query_file_keyval R_ZFS $QETC/defaults.base.conf)
+    _p_zfs=$(query_file_keyval P_ZFS $QETC/defaults.base.conf)
 
-	# Make sure the directory exists
-	mute mkdir -p $(dirname $QLOG)
-}
-
-cleanup_disps() {
 	# Unmount EPHM datasets which may still be mounted
 	for _mount in $(mount | awk '/EPHM/ {print $3}') ; do
 		umount -f $_mount
 	done
 
 	# Remove lingering EPHM datasets in qubsd's zroot
-	for _ephm in $(zfs list -Hro name "$R_ZFS" | grep "${R_ZFS}/EPHM-") ; do
+	for _ephm in $(zfs list -Hro name "$_r_zfs" | grep -i "ephm") ; do
 		mute zfs destroy -rRf $_ephm
 	done
 
 	# Remove lingering EPHM datasets in qubsd's zusr
-	for _ephm in $(zfs list -Hrt all -o name "$U_ZFS" | grep -i "ephm") ; do
+	for _ephm in $(zfs list -Hrt all -o name "$_p_zfs" | grep -i "ephm") ; do
 		mute zfs destroy -rRf $_ephm
 	done
 
 	# Remove anything that starts with ^EPHM in jail.conf.d/jails
 	mute rm -rf $D_JAILS/EPHM*
-}
-
-qb_cleanup_stop() {
-	qb_cleanup_start
 }
 
 load_rc_config $name

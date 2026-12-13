@@ -28,13 +28,13 @@ parse_args() {
         *) exit 1 ;;
     esac  ;  done  ;  shift $(( OPTIND - 1 ))
 
-    CELL="$1" ; shift
+    _CELL="$1" ; shift
     _UCMD="$@"  # (U)ser supplied CMD (_UCMD)
 
-    : ${CELL:=$(query_xwin_cellname)}   # If no cell provided, grab from active window
-    : "${_USER:=$CELL}"      # If no user provided, assume same as cellname
+    : ${_CELL:=$(query_xwin_cellname)}   # If no cell provided, grab from active window
+    : "${_USER:=$_CELL}"      # If no user provided, assume same as cellname
 
-    ctx_bootstrap_cell $CELL || return $(THROW $?)
+    ctx_bootstrap_cell $_CELL || return $(THROW $?)
 }
 
 # Tests if the proposed _cmd provided by the user is an x11 app (and thus needs a window)
@@ -45,11 +45,11 @@ _is_x11_app() {
 
     # `jexec -l` gives the jail a clean env, so the binary name is passed as $1, not exported
     _cmd=$(echo "$_UCMD" | awk '{print $1}')
-    is_dry_run && ! is_cell_running $CELL && return 1   # -D on a stopped cell: nothing to probe
+    is_dry_run && ! is_cell_running $_CELL && return 1   # -D on a stopped cell: nothing to probe
 
     if [ "$_COMPAT" ] ; then
         # Use library resolution to figure out if we're dealing with an X11 app
-        jexec -l -U root $CELL chroot "$_COMPAT" /bin/sh -s -- "$_cmd" 9>&- << 'EOF'
+        jexec -l -U root $_CELL chroot "$_COMPAT" /bin/sh -s -- "$_cmd" 9>&- << 'EOF'
             _bin=$(which "$1" 2>/dev/null)
             [ -z "$_bin" ] && exit 3
             ldd "$_bin" 2>/dev/null | grep -Eqs 'libX11\.so|libxcb\.so'
@@ -58,7 +58,7 @@ EOF
     else
         # Have to use some gymnastics to be certain we're at the actual pkg name, not just the binary
         # stdin is this script, so pkg gets /dev/null (keeps a bootstrap prompt from eating it)
-        jexec -l -U root $CELL /bin/sh -s -- "$_cmd" 9>&- << 'EOF'
+        jexec -l -U root $_CELL /bin/sh -s -- "$_cmd" 9>&- << 'EOF'
             _bin=$(which "$1" 2>/dev/null)
             [ -z "$_bin" ] && exit 3
             _pkg=$(pkg which -q "$_bin" 2>/dev/null < /dev/null)
@@ -88,9 +88,9 @@ _resolve_runtime_variables() {
     local _fn="_resolve_runtime_variables"
 
     # Resolve remaining variables that may not be clear just yet
-    [ "$_POPUP" ] && _UCMD=$(op_create_popup -im "Enter command for $CELL\\\n$_USER@$CELL: # ")
+    [ "$_POPUP" ] && _UCMD=$(op_create_popup -im "Enter command for $_CELL\\\n$_USER@$_CELL: # ")
     [ -n "$_COMPAT" ] && _resolve_compat_vars
-    [ "$_SHELL" ] || _SHELL=$(query_cell_shell $CELL $_USER) || return $(THROW $?)
+    [ "$_SHELL" ] || _SHELL=$(query_cell_shell $_CELL $_USER) || return $(THROW $?)
 
     # Make sure the user has a home directory
     [ ! "$_USER" = "root" ] && [ ! -d "$R_MNT/home/$_USER" ] && [ ! -d "$P_MNT/home/$_USER" ] \
@@ -113,28 +113,28 @@ _resolve_socket() {
         host)
             # Make sure the proper nullfs mount is present
             mount | grep -Eqs "/tmp/.X11-unix on $R_MNT/tmp/.X11-unix" \
-                || return $(THROW 4 no_host_x11_mount $CELL $D_JAILS/$CELL)
+                || return $(THROW 4 no_host_x11_mount $_CELL $D_JAILS/$_CELL)
             query_x11_host_socket || return $(THROW $?)
         ;;
         new)
             # Don't verify on dry run with stopped jail. Only failures will happen
-            is_dry_run && ! is_cell_running $CELL && return 0
+            is_dry_run && ! is_cell_running $_CELL && return 0
 
             # Make sure the proper nullfs mount is present
-            mount | grep -Eqs "$D_QX11/$CELL/.X11-unix on $R_MNT/tmp/.X11-unix" \
-                || return $(THROW 4 no_jail_x11_mount $CELL $D_JAILS/$CELL)
+            mount | grep -Eqs "$D_QX11/$_CELL/.X11-unix on $R_MNT/tmp/.X11-unix" \
+                || return $(THROW 4 no_jail_x11_mount $_CELL $D_JAILS/$_CELL)
 
-            _jid=$(query_jail_id $CELL) || return $(THROW $?)
+            _jid=$(query_jail_id $_CELL) || return $(THROW $?)
             while [ $_int -le 99 ] ; do
                 _socket="${_jid}${_int}"
                 [ ! -e "/tmp/.X11-unix/X$_socket" ] \
-                    && [ ! -e "$D_QX11/$CELL/.X11-unix/X$_socket" ] \
+                    && [ ! -e "$D_QX11/$_CELL/.X11-unix/X$_socket" ] \
                     && _int=success && break
                 _int=$(( _int + 1 ))
             done
 
             # Don't error if it was just a DRY_RUN. Continue and emit cmds with no socket
-            [ "$_int" = "success" ] || return $(THROW 4 socket_fail "$CELL")
+            [ "$_int" = "success" ] || return $(THROW 4 socket_fail "$_CELL")
             echo $_socket
         ;;
     esac
@@ -147,7 +147,7 @@ compose_xresources_modifications() {
     # Host defaults first. Then the cell's own file on top: read inside the jail, merged without cpp
     [ -f "$HOME/.Xresources" ] \
         && append _CMDS "quiet env DISPLAY=:$_socket xrdb -merge $HOME/.Xresources"
-    append _CMDS "jexec -l -U $_USER $CELL /bin/cat .Xresources 2>/dev/null 9>&- \
+    append _CMDS "jexec -l -U $_USER $_CELL /bin/cat .Xresources 2>/dev/null 9>&- \
         | quiet env DISPLAY=:$_socket xrdb -nocpp -merge"
     [ "$_DPI" ] && append _CMDS "echo Xft.dpi: $_DPI | quiet env DISPLAY=:$_socket xrdb -merge"
     return 0
@@ -156,31 +156,31 @@ compose_xresources_modifications() {
 create_ephmjail() {
     local _fn="create_ephmjail"
 
-    # Must reassign the CELL and _USER names to the ephm, for later commands to work properly
-    [ "$_USER" = "$CELL" ] && _USER="EPHM-$CELL" && cycle_user="true"
-    _TEMPLCELL="$CELL"
-    CELL="EPHM-$CELL"
+    # Must reassign the _CELL and _USER names to the ephm, for later commands to work properly
+    [ "$_USER" = "$_CELL" ] && _USER="EPHM-$_CELL" && cycle_user="true"
+    _TEMPLCELL="$_CELL"
+    _CELL="EPHM-$_CELL"
 
     _cycle=0
-    while ! validate_cellname "$CELL" $R_ZFS/$CELL $U_ZFS/$CELL ; do  # Find an available jail name
+    while ! validate_cellname "$_CELL" $R_ZFS/$_CELL $P_ZFS/$_CELL ; do  # Find an available jail name
         _cycle=$(( _cycle + 1 ))
-        CELL="${CELL}_${_cycle}"
+        _CELL="${_CELL}_${_cycle}"
         [ -n "$cycle_user" ] && _USER="${_USER}_${_cycle}"
     done
 
-    WARN ephm "$CELL" ; cat $ERR ; clear_err
+    WARN ephm "$_CELL" ; cat $ERR ; clear_err
 
     # Create dispjail and disable the no_destroy protection
     if ! $QLEXEC/qb-create -y -p GATEWAY=none -p IPV4=none -p NO_DESTROY=false \
-            -p AUTOSNAP=false -c dispjail -t $_TEMPLCELL $CELL > /dev/null 2>&1 ; then
-        return $(THROW 4 ephm_fail $CELL)
+            -p AUTOSNAP=false -c dispjail -t $_TEMPLCELL $_CELL > /dev/null 2>&1 ; then
+        return $(THROW 4 ephm_fail $_CELL)
     fi
 
     # Monitor for any EPHM ps TT that are open, with detached script. Will destroy EPHM after.
-    export CELL QCOMMON
-    daemon -t "Ephemeral: $CELL " -o /dev/null -- /bin/sh << 'EOF'
+    export _CELL QCOMMON
+    daemon -t "Ephemeral: $_CELL " -o /dev/null -- /bin/sh << 'EOF'
         . $QCOMMON
-        life_supervise_ephmjail
+        life_supervise_ephmjail $_CELL
 EOF
 }
 
@@ -198,9 +198,9 @@ compose_jail_commands() {
         : ${_UCMD:=$_SHELL}
         if [ "$_COMPAT" ] ; then
             append _CMDS \
-                "TRY jexec -l -U root $CELL chroot $_COMPAT $_SHELL $_CMDMOD 9>&- $_REDIRECT"
+                "TRY jexec -l -U root $_CELL chroot $_COMPAT $_SHELL $_CMDMOD 9>&- $_REDIRECT"
         else
-            append _CMDS "TRY jexec -l -U $_USER $CELL /bin/sh -c $(quote "$_UCMD") 9>&- $_REDIRECT"
+            append _CMDS "TRY jexec -l -U $_USER $_CELL /bin/sh -c $(quote "$_UCMD") 9>&- $_REDIRECT"
         fi
         return 0
     fi
@@ -212,22 +212,22 @@ compose_jail_commands() {
 
     case $_XENV in
         same) : ;;  # No action, all variables ready
-        host) append _CMDS "WARN host_x11 $CELL ; cat $ERR ; clear_err" ;;
+        host) append _CMDS "WARN host_x11 $_CELL ; cat $ERR ; clear_err" ;;
         new)
-            append _CMDS "daemon -t $(quote "Xephyr: $_socket, Jail: $CELL, Command: $_UCMD, ") \
+            append _CMDS "daemon -t $(quote "Xephyr: $_socket, Jail: $_CELL, Command: $_UCMD, ") \
                 -o /dev/null -- /bin/sh -c \
-                '. $QCOMMON ; life_supervise_xephyr $CELL $_USER $_socket' 9>&-"
-            append _CMDS "life_await_xephyr_launch $CELL $_USER $_socket"
+                '. $QCOMMON ; life_supervise_xephyr $_CELL $_USER $_socket' 9>&-"
+            append _CMDS "life_await_xephyr_launch $_CELL $_USER $_socket"
             compose_xresources_modifications
         ;;
     esac
 
     # Run the jexec command
     if [ "$_COMPAT" ] ; then
-        append _CMDS "TRY jexec -l -U root $CELL chroot $_COMPAT $_SHELL -c \
+        append _CMDS "TRY jexec -l -U root $_CELL chroot $_COMPAT $_SHELL -c \
             $(quote "su -c $(quote "$_display $_UCMD") $_USER") > /dev/null 2>&1 9>&- &"
     else
-        append _CMDS "TRY jexec -l -U $_USER $CELL $_display /bin/sh -c \
+        append _CMDS "TRY jexec -l -U $_USER $_CELL $_display /bin/sh -c \
             $(quote "$_UCMD") > /dev/null 2>&1 9>&- &"
     fi
 
@@ -238,23 +238,23 @@ compose_vm_commands() {
     local _fn="compose_vm_commands" _vncport _had="$_CMDS"
 
     # exec.bhyve only returns once bhyve is up. Not ready here means another start is in flight
-    is_dry_run || is_bhyve_ready $CELL \
-        || return $(THROW 4 _generic "VM < $CELL > is still starting. Try again in a moment")
+    is_dry_run || is_bhyve_ready $_CELL \
+        || return $(THROW 4 _generic "VM < $_CELL > is still starting. Try again in a moment")
 
     # VNC viewer, detached. The fbuf port is on the launch line, which exec.bhyve keeps in runtime
     # for the life of the VM. DRY_RUN on a stopped VM has no launch line, so the port stays blank
     if [ "$VNC" = "true" ] && is_xorg_running ; then
-        _vncport=$(hush sed -En 's/.*fbuf,tcp=[^:]*:([0-9]+).*/\1/p' $D_RUNTM/$CELL/bhyve.cmd)
+        _vncport=$(hush sed -En 's/.*fbuf,tcp=[^:]*:([0-9]+).*/\1/p' $D_RUNTM/$_CELL/bhyve.cmd)
         { [ "$_vncport" ] || is_dry_run ;} \
             && append _CMDS "vncviewer 127.0.0.1:$_vncport > /dev/null 2>&1 9>&- &"
     fi
 
     # tmux console, in the foreground, so it goes last. The PARAM named TMUX is still exported
     # if we were called from inside tmux (see exec.bhyve), and tmux would use it as a socket path
-    [ "$TMUX" = "true" ] && append _CMDS "env -u TMUX /usr/local/bin/tmux attach -t =$CELL"
+    [ "$TMUX" = "true" ] && append _CMDS "env -u TMUX /usr/local/bin/tmux attach -t =$_CELL"
 
     # Nothing was added: no console, and no framebuffer (or no Xorg to view it with)
-    [ "$_CMDS" = "$_had" ] && return $(THROW 4 no_comm_device $CELL)
+    [ "$_CMDS" = "$_had" ] && return $(THROW 4 no_comm_device $_CELL)
     return 0
 }
 
@@ -263,11 +263,11 @@ main() {
 
     parse_args "$@" || return $(THROW $?)
 
-    # Make sure the CELL is running. Bootstrap covers an edge case: jail has never been started,
+    # Make sure the _CELL is running. Bootstrap covers an edge case: jail has never been started,
     # so no R_MNT exists. A secondary bootstrap after start, fixes the globals for later parsing
-    if ! is_cell_running $CELL ; then
-        life_start_cell "$CELL" || return $(THROW $?)
-        ctx_bootstrap_cell $CELL || return $(THROW $?)
+    if ! is_cell_running $_CELL ; then
+        life_start_cell "$_CELL" || return $(THROW $?)
+        ctx_bootstrap_cell $_CELL || return $(THROW $?)
     fi
 
     case $TYPE in

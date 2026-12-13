@@ -51,10 +51,10 @@ parse_args() {
         _FILE=$D_QCONF/defaults.$(conv_to_lower $TYPE).conf   # Defaults file to operate on
     fi
 
-    PTYPE=$(conv_to_upper $(query_param_type $_PARAM))
-    case $PTYPE in
-        JAIL) [ "$TYPE" = "JAIL" ] || return $(THROW 4 type $_PARAM $PTYPE ${_FILE##*/} $TYPE) ;;
-        VM)   [ "$TYPE" = "VM" ]   || return $(THROW 4 type $_PARAM $PTYPE ${_FILE##*/} $TYPE) ;;
+    _PTYPE=$(conv_to_upper $(query_param_type $_PARAM))
+    case $_PTYPE in
+        JAIL) [ "$TYPE" = "JAIL" ] || return $(THROW 4 type $_PARAM $_PTYPE ${_FILE##*/} $TYPE) ;;
+        VM)   [ "$TYPE" = "VM" ]   || return $(THROW 4 type $_PARAM $_PTYPE ${_FILE##*/} $TYPE) ;;
     esac
     # Certain _PARAMS are excluded from being defaults, either for safety or sensibility
     [ "$_DEFAULT" ] && echo_grep -qd , "$PARAMS_EXCL_DEFAULT" "$_PARAM" \

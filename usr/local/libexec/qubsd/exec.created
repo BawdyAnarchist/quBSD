@@ -2,17 +2,16 @@
 
 . $2  # Passed by base.conf
 
-CELL=$1
-RT_CTX=$D_RUNTM/$CELL/ctx.conf
+_CELL=$1
+RT_CTX=$D_RUNTM/$_CELL/ctx.conf
 trap_init
-trap_push "$QLEXEC/exec.release $CELL"   # Cleanup mounts and runtime
+trap_push "$QLEXEC/exec.release $_CELL"   # Cleanup mounts and runtime
 
 # resolvconf defaults to resolv.conf, but this file often has schg flags. Use a symlink instead
 compose_resolvconf_cmds() {
-    local _fn="compose_resolvconf_cmds"
-    _resolv="/var/run/resolvconf/resolv.conf"
-    append _CMDS "jexec -l -U root $CELL /bin/ln -sf $_resolv /etc/resolv.conf 9>&-"
-    append _CMDS "jexec -l -U root $CELL /bin/sh -c \
+    local _fn="compose_resolvconf_cmds" _resolv="/var/run/resolvconf/resolv.conf"
+    append _CMDS "jexec -l -U root $_CELL /bin/ln -sf $_resolv /etc/resolv.conf 9>&-"
+    append _CMDS "jexec -l -U root $_CELL /bin/sh -c \
         $(quote "echo resolv_conf=$_resolv > /etc/resolvconf.conf") 9>&-"
 }
 
@@ -23,10 +22,10 @@ main() {
     mute ctx_load_file $RT_CTX || return $(THROW $?)
 
     # Run the overlay and pw merge script from exec.prestart
-    append _CMDS "TRY jexec -l -U root $CELL /bin/sh -c '/tmp/qb_prestart.sh --trapdoor' 9>&-"
+    append _CMDS "TRY jexec -l -U root $_CELL /bin/sh -c '/tmp/qb_prestart.sh --trapdoor' 9>&-"
 
-    # Single unified network construction for CELL, based on its config
-    compose_network_construction_cmds $CELL || return $(THROW $?)
+    # Single unified network construction for _CELL, based on its config
+    compose_network_construction_cmds $_CELL || return $(THROW $?)
 
     # Mechanism for resolvconf to make updates after jail start is complete
     compose_resolvconf_cmds

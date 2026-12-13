@@ -324,7 +324,7 @@ configure_bsdvm_zusr() {
 	local mnt="/mnt/$_VM"
 
 	# Create the zvol, filesystem, and mount it
-	zfs create -o atime=off $U_ZFS/$_VM
+	zfs create -o atime=off $P_ZFS/$_VM
 	zfs create -V $volsize -o volmode=geom $vm_zusr
 	newfs -L zusr $zvol	  # Creates a label used in qubsd-init to identify the primary persistence drive
 	mkdir -p $mnt

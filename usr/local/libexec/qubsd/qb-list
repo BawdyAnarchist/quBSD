@@ -64,11 +64,11 @@ retrieve_data() {
 write_results() {
     local _fn="write_results" _param _val _results
 
-    make_tmp RESULTS
+    make_tmp _RESULTS
 
     # Writing parameters (no cell) is easier, do them first
     if [ -z "$_CELL" ] ; then
-        echo "$_PARAMS"   >> $RESULTS
+        echo "$_PARAMS"   >> $_RESULTS
         return 0
     fi
 
@@ -77,18 +77,18 @@ write_results() {
     # For just a single param, there's room to print the snapshots too
     if [ "$_PARAM" ] ; then
         _param=$(ctx_get $_PARAM)
-        echo "$_CELL $_PARAM $_param"                              >> $RESULTS
-        [ "$_ZFS" ]   && echo "$DATASETS"                         >> $RESULTS
-        [ "$_SNAPS" ] && echo "$ROOTSNAPS"    | awk '{print $1}'  >> $RESULTS
-        [ "$_SNAPS" ] && echo "$PERSISTSNAPS" | awk '{print $1}'  >> $RESULTS
+        echo "$_CELL $_PARAM $_param"                              >> $_RESULTS
+        [ "$_ZFS" ]   && echo "$DATASETS"                         >> $_RESULTS
+        [ "$_SNAPS" ] && echo "$ROOTSNAPS"    | awk '{print $1}'  >> $_RESULTS
+        [ "$_SNAPS" ] && echo "$PERSISTSNAPS" | awk '{print $1}'  >> $_RESULTS
         return 0
     fi
 
     # All _PARAMS + SNAPS can be quite long. If [-s], prioritize only _SNAPS.
     if [ "$_SNAPS" ] ; then
-        [ "$_ZFS" ]   && echo "$DATASETS"                         >> $RESULTS
-        [ "$_SNAPS" ] && echo "$ROOTSNAPS"    | awk '{print $1}'  >> $RESULTS
-        [ "$_SNAPS" ] && echo "$PERSISTSNAPS" | awk '{print $1}'  >> $RESULTS
+        [ "$_ZFS" ]   && echo "$DATASETS"                         >> $_RESULTS
+        [ "$_SNAPS" ] && echo "$ROOTSNAPS"    | awk '{print $1}'  >> $_RESULTS
+        [ "$_SNAPS" ] && echo "$PERSISTSNAPS" | awk '{print $1}'  >> $_RESULTS
         return 0
     fi
 
@@ -99,16 +99,16 @@ write_results() {
 
         # Make special notation of lines which source from the default, vs directly
         if echo_grep -q "$_NON_DEFAULTS" $_param ; then
-            echo "$_CELL $_param $_val"     >> $RESULTS
+            echo "$_CELL $_param $_val"     >> $_RESULTS
         else
-            echo "#default $_param $_val"  >> $RESULTS
+            echo "#default $_param $_val"  >> $_RESULTS
         fi
-        _results=$(cat "$RESULTS" | sort)
-        echo "$_results" > $RESULTS
+        _results=$(cat "$_RESULTS" | sort)
+        echo "$_results" > $_RESULTS
     done
 
     # There's always room to print the _ZFS datasets at the bottom
-    [ "$_ZFS" ] && echo "$DATASETS"  >> $RESULTS
+    [ "$_ZFS" ] && echo "$DATASETS"  >> $_RESULTS
     return 0
 }
 
@@ -118,7 +118,7 @@ main() {
     parse_args "$@" || return $(THROW $?)
     retrieve_data   || return $(THROW $?)
     write_results
-    cat $RESULTS | column -t
+    cat $_RESULTS | column -t
 }
 
 main "$@" || FATAL

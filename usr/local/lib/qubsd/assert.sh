@@ -113,10 +113,11 @@ assert_integer() {
 
 # Checks that $1 is integer, and comparison boundaries are valid
 # Prefer this implementation because error reporting is vastly better than [ x -gt y ] inbuilt
+# NOTE: _G and _L are local -> an exception to conventions.sh; for _opt congruency and readability
 assert_int_comparison() {
-    local _fn="assert_int_comparison" _opts OPTARG OPTIND _val _g _G _l _L
+    local _fn="assert_int_comparison" _opt OPTARG OPTIND _val _g _G _l _L
 
-    while getopts :g:G:l:L: opts ; do case $opts in
+    while getopts :g:G:l:L: opt ; do case $opt in
         g) assert_integer "$OPTARG" && _g="$OPTARG" || return $(THROW 13 _internal3 "$OPTARG") ;;
         G) assert_integer "$OPTARG" && _G="$OPTARG" || return $(THROW 13 _internal3 "$OPTARG") ;;
         l) assert_integer "$OPTARG" && _l="$OPTARG" || return $(THROW 13 _internal3 "$OPTARG") ;;

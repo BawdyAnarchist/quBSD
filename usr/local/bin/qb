@@ -5,18 +5,18 @@
 . /usr/local/lib/qubsd/common.sh
 
 main() {
-    [ -z "$subcmd" ] && return $(THROW 1 _generic "qb: ERROR: No command provided")
-    case $subcmd in
+    [ -z "$_SUBCMD" ] && return $(THROW 1 _generic "qb: ERROR: No command provided")
+    case $_SUBCMD in
         help|-h|-H|--h|--help) return $(THROW 1 usage) ;;
     esac
 
-    if [ -x "$QLEXEC/qb-$subcmd" ] ; then
+    if [ -x "$QLEXEC/qb-$_SUBCMD" ] ; then
         shift
-        exec "$QLEXEC/qb-$subcmd" "$@"
+        exec "$QLEXEC/qb-$_SUBCMD" "$@"
     else
-        return $(THROW 1 _generic "qb: ERROR: < $subcmd > not found. Use [-h] for command list")
+        return $(THROW 1 _generic "qb: ERROR: < $_SUBCMD > not found. Use [-h] for command list")
     fi
 }
 
-subcmd="$1"
+_SUBCMD="$1"
 main "$@" || FATAL

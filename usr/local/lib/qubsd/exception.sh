@@ -45,7 +45,7 @@ THROW() {
     fi
 
     # Include the trace
-    case $TRACE in true|True|TRUE) _msg="[$_fn][$_err_code]: $_msg" ;; esac
+    case $QB_TRACE in true|True|TRUE) _msg="[$_fn][$_err_code]: $_msg" ;; esac
 
     # Print to $ERR, and echo the return code command.
     [ "$_msg" ] && printf "$_msg\n" "$@" | sed "s/^/  /" >> $ERR
@@ -76,7 +76,7 @@ WARN() {
     fi
 
     # Include the trace, print to $ERR, and indicate [0] (no error)
-    case $TRACE in true|TRUE|True) _msg="[$_fn][0]: $_msg" ;; esac
+    case $QB_TRACE in true|TRUE|True) _msg="[$_fn][0]: $_msg" ;; esac
 
     # Don't indent the :usage: message. Otherwise, yes indent to align to other potential WARN and THROW
     [ "$_msg" ] && [ ! "$_msg_code" = "usage" ] && _msg=$(printf "$_msg\n" "$@" | sed "s/^/  /")
@@ -102,7 +102,7 @@ TRY() { "$@" ; return 0 ;}
 
 FATAL() {
     local _exit=$?
-    [ -z "$QUIET" ] && [ -f "$ERR" ] && cat $ERR
+    [ -z "$QB_QUIET" ] && [ -f "$ERR" ] && cat $ERR
     exit $_exit
 }
 

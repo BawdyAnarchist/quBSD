@@ -285,6 +285,7 @@ life_await_xephyr_launch() {
 
 life_supervise_ephmjail() {
     local _fn="life_supervise_ephmjail" _cell="$1"
+    assert_args_set 1 "$_cell" || return $(THROW $?)
 
 	# X11 windows can take a moment launch. Ineligant solution, but wait 3 secs before check-loop
 	sleep 5
@@ -296,10 +297,10 @@ life_supervise_ephmjail() {
 
 	# Destroy sequence
 	life_stop_cell "$_cell" > /dev/null 2>&1
-	zfs destroy -rRf ${R_ZFS}/$_cell > /dev/null 2>&1
-	zfs destroy -rRf ${U_ZFS}/$_cell > /dev/null 2>&1
+	zfs destroy -rRf $R_ZFS/$_cell > /dev/null 2>&1
+	zfs destroy -rRf $P_ZFS/$_cell > /dev/null 2>&1
 	sed -i '' -E "/^${_cell}[[:blank:]]/d" $QCONF
-	rm ${JCONF}/${_cell}
+	rm $JCONF/$_cell
 	rm_errfiles
 	exit 0
 }

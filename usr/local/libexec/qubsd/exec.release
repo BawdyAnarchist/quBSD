@@ -2,10 +2,10 @@
 
 . $2  # Passed by base.conf
 
-CELL=$1
-RT_CTX=$D_RUNTM/$CELL/ctx.conf
+_CELL=$1
+RT_CTX=$D_RUNTM/$_CELL/ctx.conf
 trap_init
-trap_push "rm -rf $D_RUNTM/$CELL"
+trap_push "rm -rf $D_RUNTM/$_CELL"
 
 # Extra safety mechanism to prevent lingering mounts or cleanup rare kill -9
 compose_cleanup_cmds() {
@@ -16,7 +16,7 @@ compose_cleanup_cmds() {
     [ "$_mounts" ] && append _CMDS "umount -f $_mounts"
 
     # Clean up the jail's /var/run directory
-    append _CMDS "hush rm -rf $D_RUNTM/$CELL"
+    append _CMDS "hush rm -rf $D_RUNTM/$_CELL"
 
     # Determine the mount status of the persistence
     if [ "$P_MNT" ] ; then
@@ -26,7 +26,7 @@ compose_cleanup_cmds() {
 
     # If dhcp is never found for, exec.poststart runs forever, and stays even after jail -r
     # Neither pkill -15; nor pkill -9; nor kill -15 work here. Only kill -9
-    _proc=$(hush pgrep -f "exec.poststart $CELL")
+    _proc=$(hush pgrep -f "exec.poststart $_CELL")
     [ "$_proc" ] && append _CMDS "kill -9 $_proc"
 }
 
@@ -37,12 +37,12 @@ compose_commands() {
 
     # Only clone/reclone for non-rootjails. Otherwise we'll destroy the rootjail
     if [ ! "$CLASS" = "rootjail" ] ; then
-        compose_reclone_root_cmds $CELL || return $(THROW $?)
+        compose_reclone_root_cmds $_CELL || return $(THROW $?)
     fi
 
     # Only destroy persistent for dispjails. Disps have no P_MNT after reclone.
     if [ "$CLASS" = "dispjail" ] ; then
-        compose_reclone_persist_cmds $CELL || return $(THROW $?)
+        compose_reclone_persist_cmds $_CELL || return $(THROW $?)
     else
         # Fork and silence to reduce user lag. No libs avail after fork
         [ -d "$P_MNT" ] && append _CMDS "exec chflags -fR noschg $P_MNT > /dev/null 2>&1"
@@ -53,7 +53,7 @@ main() {
     local _fn="main"
 
     # bootstrap only needs level 2. Otherwise established runtime might conflict with validation
-    mute ctx_load_file $RT_CTX || ctx_bootstrap_cell -l 2 -r $CELL || return $(THROW $?)
+    mute ctx_load_file $RT_CTX || ctx_bootstrap_cell -l 2 -r $_CELL || return $(THROW $?)
 
     compose_commands || return $(THROW $?)
 

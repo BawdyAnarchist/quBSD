@@ -5,80 +5,83 @@
 # IMPORTANT!: We dont use chroot for the overlay. jexec in created is much more secure.
 
 perform_overlay() {
-	# Link all files in the overlay, to their counterpart in the jail environment
-	for _file in $(find "/rw" -type f | sed "s:^/rw::") ; do
-		[ -d "$(dirname $_file)" ] || mkdir -p $(dirname $_file)
-		ln -sf "/rw/${_file}" "${_file}"
-	done
+    local _fn="perform_overlay" _file
+
+    # Link all files in the overlay, to their counterpart in the jail environment
+    for _file in $(find "/rw" -type f | sed "s:^/rw::") ; do
+        [ -d "$(dirname $_file)" ] || mkdir -p $(dirname $_file)
+        ln -sf "/rw/${_file}" "${_file}"
+    done
 }
 
 merge_passwd() {
-	# Perform upsert for the overlay master.passwd.local and group.local
+    local _fn="merge_passwd" _line _pwd_sys _grp_sys _pwd_local _grp_local
 
-	local pwd_sys="/etc/master.passwd"
-	local grp_sys="/etc/group"
-	local pwd_local="/etc/master.passwd.local"
-	local grp_local="/etc/group.local"
+    # Perform upsert for the overlay master.passwd.local and group.local
+    _pwd_sys="/etc/master.passwd"
+    _grp_sys="/etc/group"
+    _pwd_local="/etc/master.passwd.local"
+    _grp_local="/etc/group.local"
 
-	# If there's a user for the rootjail at 1001, remove it.
-	pw userdel -u 1001 2>/dev/null
+    # If there's a user for the rootjail at 1001, remove it.
+    pw userdel -u 1001 2>/dev/null
 
-	# Loop over each user in the .local file, and perform upsert
-	[ -e "$pwd_local" ] && while IFS=':' read -r _line ; do
-		case "$_line" in ""|'#'*) continue ;; esac   # Skip empty lines/comments
-		local user="${_line%%:*}"
+    # Loop over each user in the .local file, and perform upsert
+    [ -e "$_pwd_local" ] && while IFS=':' read -r _line ; do
+        case "$_line" in ""|'#'*) continue ;; esac   # Skip empty lines/comments
+        local _user="${_line%%:*}"
 
-		# Upsert logic for the user
-		if grep -Eqs "^${user}:" "$pwd_sys"; then
-		   sed -i '' -E "s|^${user}:.*|${_line}|" "$pwd_sys"
-		else
-		   echo "$_line" >> "$pwd_sys"
-		fi
-	done < $pwd_local
+        # Upsert logic for the _user
+        if grep -Eqs "^${_user}:" "$_pwd_sys"; then
+           sed -i '' -E "s|^${_user}:.*|${_line}|" "$_pwd_sys"
+        else
+           echo "$_line" >> "$_pwd_sys"
+        fi
+    done < $_pwd_local
 
-	# Loop over each group in the .local file, and perform upsert
-	[ -e "$grp_local" ] && while IFS=':' read -r _line ; do
-		case "$_line" in ""|'#'*) continue ;; esac   # Skip empty lines/comments
-		local group="${_line%%:*}"
+    # Loop over each group in the .local file, and perform upsert
+    [ -e "$_grp_local" ] && while IFS=':' read -r _line ; do
+        case "$_line" in ""|'#'*) continue ;; esac   # Skip empty lines/comments
+        local group="${_line%%:*}"
 
-		# Upsert logic for the group
-		if grep -Eqs "^${group}:" "$grp_sys"; then
-		   sed -i '' -E "s|^${group}:.*|${_line}|" "$grp_sys"
-		else
-		   echo "$_line" >> "$grp_sys"
-		fi
-	done < $grp_local
+        # Upsert logic for the group
+        if grep -Eqs "^${group}:" "$_grp_sys"; then
+           sed -i '' -E "s|^${group}:.*|${_line}|" "$_grp_sys"
+        else
+           echo "$_line" >> "$_grp_sys"
+        fi
+    done < $_grp_local
 
-	# Reconstruct the database after changes
-	pwd_mkdb -p $pwd_sys
+    # Reconstruct the database after changes
+    pwd_mkdb -p $_pwd_sys
 
-	# Check for compat, and apply the user there as well
-	[ -d "/compat/ubuntu" ] && export user && chroot /compat/ubuntu /bin/bash -c \
-		"/usr/sbin/userdel \$(getent passwd 1001 | cut -d: -f1) > /dev/null 2>&1 \
-		; /usr/sbin/useradd -u 1001 -d /home/${user} -s /bin/bash ${user} > /dev/null 2>&1"
+    # Check for compat, and apply the _user there as well
+    [ -d "/compat/ubuntu" ] && export _user && chroot /compat/ubuntu /bin/bash -c \
+        "/usr/sbin/userdel \$(getent passwd 1001 | cut -d: -f1) > /dev/null 2>&1 \
+        ; /usr/sbin/useradd -u 1001 -d /home/${_user} -s /bin/bash ${_user} > /dev/null 2>&1"
 
     return 0
 }
 
 main2() {
-   local _fn="main2"
-	perform_overlay
-	merge_passwd
-	rm -rf "/tmp/qb_prestart.sh"  # Clean up the tmp file
-	exit 0
+    local _fn="main2"
+    perform_overlay
+    merge_passwd
+    rm -rf "/tmp/qb_prestart.sh"  # Clean up the tmp file
+    exit 0
 }
 
 main1() {
-   local _fn="main1"
+    local _fn="main1"
 
-   ctx_load_file $RT_CTX || return $(THROW $?)
+    ctx_load_file $RT_CTX || return $(THROW $?)
 
-	# Copy/prepare the script to be run later by exec.created
-	cp "$0" $R_MNT/tmp/qb_prestart.sh && chmod +x $R_MNT/tmp/qb_prestart.sh
+    # Copy/prepare the script to be run later by exec.created
+    cp "$0" $R_MNT/tmp/qb_prestart.sh && chmod +x $R_MNT/tmp/qb_prestart.sh
 
-	# Pop exec.release from the trap
-	trap_pop
-   return 0
+    # Pop exec.release from the trap
+    trap_pop
+    return 0
 }
 
 
@@ -89,10 +92,10 @@ main1() {
 # Proceed with normal, host side of the script
 . $2   # Source the libary
 
-CELL=$1
-RT_CTX=$D_RUNTM/$CELL/ctx.conf
+_CELL=$1
+RT_CTX=$D_RUNTM/$_CELL/ctx.conf
 trap_init
-trap_push "$QLEXEC/exec.release $CELL"   # Cleanup mounts and runtime
+trap_push "$QLEXEC/exec.release $_CELL"   # Cleanup mounts and runtime
 
 main1 || FATAL
 exit 0   # Script exits success, to not abort jail startup

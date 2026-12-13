@@ -57,8 +57,8 @@ parse_args() {
     # Measured columns are numbers, most useful with the largest on top. The rest sort as text.
     # [-h] understands the K/M/G suffixes. [-s] keeps cells with equal values in name order
     case $_col in
-        PID|DISK|SNAP|RAM|CPU) SORT="-s -b -hr -k $_key,$_key" ;;
-        *)                     SORT="-s -b -f -k $_key,$_key"  ;;
+        PID|DISK|SNAP|RAM|CPU) _SORT="-s -b -hr -k $_key,$_key" ;;
+        *)                     _SORT="-s -b -f -k $_key,$_key"  ;;
     esac
 
     # Define the lines and colors ahead of time. These variables make printing much easier later on
@@ -252,7 +252,7 @@ print_data() {
     # Assemble the whole frame beforehand, so that the terminal is only blank for an instant
     {
         # Sort -b ignores leading spaces, -f ignores case. Header is highlighted after alignment
-        { echo "$_COLS" ; sort $SORT $_TMP1 ; [ "$_HOST_STATS" ] && echo "$_HOST_STATS" ;} \
+        { echo "$_COLS" ; sort $_SORT $_TMP1 ; [ "$_HOST_STATS" ] && echo "$_HOST_STATS" ;} \
             | column -t | sed "1s/.*/${_HI_ON}&${_HI_OFF}/"
 
         printf "$_AWIN\n" "${_XWIN:--}"   # Print name of the active X window

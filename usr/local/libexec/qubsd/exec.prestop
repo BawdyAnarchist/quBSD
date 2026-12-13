@@ -2,17 +2,17 @@
 
 . $2  # Passed by base.conf
 
-CELL=$1
-RT_CTX=$D_RUNTM/$CELL/ctx.conf
+_CELL=$1
+RT_CTX=$D_RUNTM/$_CELL/ctx.conf
 trap_init
 
 compose_commands() {
     local _fn="compose_commands" _intfs
 
     # Remove interfaces and handle files modification for those interfaces
-    _intfs=$(ifconfig -j $CELL -g tap ; ifconfig -j $CELL -g epair)
+    _intfs=$(ifconfig -j $_CELL -g tap ; ifconfig -j $_CELL -g epair)
 
-    compose_remove_interface_cmds "$_intfs" "$CELL"
+    compose_remove_interface_cmds "$_intfs" "$_CELL"
 
     # /rw system files might be schg, but needed by rc.shutdown.
     append _CMDS "chflags -fR noschg $P_MNT/rw"
@@ -23,7 +23,7 @@ main() {
     local _fn="main"
 
     # bootstrap only needs level 2. Otherwise established runtime might conflict with validation
-    mute ctx_load_file $RT_CTX || ctx_bootstrap_cell -l 2 -r $CELL || return $(THROW $?)
+    mute ctx_load_file $RT_CTX || ctx_bootstrap_cell -l 2 -r $_CELL || return $(THROW $?)
 
     compose_commands
 

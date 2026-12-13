@@ -2,20 +2,20 @@
 
 . $2  # Passed by base.conf
 
-CELL=$1
-RT_CTX=$D_RUNTM/$CELL/ctx.conf
+_CELL=$1
+RT_CTX=$D_RUNTM/$_CELL/ctx.conf
 trap_init
 
 compose_rctl_commands() {
     local _fn="compose_rctl_commands"
 
     # Establish max memory allocation and jail CPUs
-    [ "$MAXMEM" = "none" ] || append _CMDS "rctl -a jail:${CELL}:memoryuse:deny=${MAXMEM}"
-    [ "$CPUSET" = "none" ] || append _CMDS "cpuset -j $CELL -cl $CPUSET"
+    [ "$MAXMEM" = "none" ] || append _CMDS "rctl -a jail:${_CELL}:memoryuse:deny=${MAXMEM}"
+    [ "$CPUSET" = "none" ] || append _CMDS "cpuset -j $_CELL -cl $CPUSET"
 }
 
 compose_flags_commands() {
-    local _fn="compose_flags_commands" _dirs _dir _d _cmds_chflags
+    local _fn="compose_flags_commands" _dirs _dir _d _cmds_chflags _c
 
     # Rootjail file protections can prevent updates, installs, and disrupt appjail starts
     [ "$CLASS" = "rootjail" ] && return 0
@@ -53,14 +53,14 @@ compose_flags_commands() {
     append _CMDS "$(echo "$_cmds_chflags" | sed -E 's|//|/|g')"  # Removes double // directory paths
 
     # exec.poststart is always sent to background. Don't report seclvl change
-    append _CMDS "quiet jexec -l -U root $CELL sysctl kern.securelevel=$SECLVL"
+    append _CMDS "quiet jexec -l -U root $_CELL sysctl kern.securelevel=$SECLVL"
 }
 
 main() {
     local _fn="main"
 
     # bootstrap only needs level 2. Otherwise established runtime might conflict with validation
-    mute ctx_load_file $RT_CTX || ctx_bootstrap_cell -l 2 -r $CELL || return $(THROW $?)
+    mute ctx_load_file $RT_CTX || ctx_bootstrap_cell -l 2 -r $_CELL || return $(THROW $?)
 
     compose_rctl_commands
     compose_flags_commands
