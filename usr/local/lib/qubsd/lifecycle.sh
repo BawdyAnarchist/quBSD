@@ -174,7 +174,7 @@ life_bhyve_created() {
     # DRY_RUN never launched it. Pretend, so that the commands for its clients get printed too
     is_dry_run && ONVMS=$(printf "%b" "$ONVMS" "\n0 daemon: bhyve: $_cell")
 
-    # Single unified network construction for CELL, based on its config. (52: VM-to-VM, skipped)
+    # Single unified network construction for cell, based on its config. (52: VM-to-VM, skipped)
     compose_network_construction_cmds $_cell $_pfx || PASS 52 || return $(THROW $?)
 
     [ "$_CMDS" ] || return 0   # No gateway, and no running clients
@@ -284,21 +284,22 @@ life_await_xephyr_launch() {
 }
 
 life_supervise_ephmjail() {
-    local _fn="life_supervise_ephmjail"
+    local _fn="life_supervise_ephmjail" _cell="$1"
+
 	# X11 windows can take a moment launch. Ineligant solution, but wait 3 secs before check-loop
 	sleep 5
 
 	# ps -o tt tty -> is associated with terminals/windows. Keepalive until all are gone
 	while sleep 1 ; do
-		ps -axJ ${CELL} -o tt -o command | tail -n +2 | grep -v 'dbus' | grep -qv ' -' || break
+		ps -axJ ${_cell} -o tt -o command | tail -n +2 | grep -v 'dbus' | grep -qv ' -' || break
 	done
 
 	# Destroy sequence
-	life_stop_cell "$CELL" > /dev/null 2>&1
-	zfs destroy -rRf ${R_ZFS}/$CELL > /dev/null 2>&1
-	zfs destroy -rRf ${U_ZFS}/$CELL > /dev/null 2>&1
-	sed -i '' -E "/^${CELL}[[:blank:]]/d" $QCONF
-	rm ${JCONF}/${CELL}
+	life_stop_cell "$_cell" > /dev/null 2>&1
+	zfs destroy -rRf ${R_ZFS}/$_cell > /dev/null 2>&1
+	zfs destroy -rRf ${U_ZFS}/$_cell > /dev/null 2>&1
+	sed -i '' -E "/^${_cell}[[:blank:]]/d" $QCONF
+	rm ${JCONF}/${_cell}
 	rm_errfiles
 	exit 0
 }

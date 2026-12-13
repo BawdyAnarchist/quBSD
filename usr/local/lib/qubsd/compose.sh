@@ -70,7 +70,7 @@ compose_stop_cell_cmds() {
 ###########################################  NETWORKING  ###########################################
 
 # These helpers are needed so that the primary cmd functions can used downward-scoped variables
-# and for clean designation of when the CELL is a gateway, vs when it is a client.
+# and for clean designation of when the cell is a gateway, vs when it is a client.
 _resolve_cl_context() {
     local _fn="_resolve_cl_context" _pfx="$2"
     unset __cl __cl_cut __cl_type __cl_ipv4 __cl_mtu __cl_gw __cl_extif __cl_isgw
@@ -348,16 +348,16 @@ compose_network_construction_cmds() {
 
     # Set all necessary context elements
     _resolve_cl_context $_cell $_pfx       # Downward scoped client variables
-    _clients=$(query_gw_clients "$_cell")  # List of clients that rely on CELL as gateway
+    _clients=$(query_gw_clients "$_cell")  # List of clients that rely on cell as gateway
     ctx_unset "gw_"                        # Clean prefix. Ensures no stale values creep through
 
-    # Commands that connect CELL to its gateway. GW must be running && ctx.conf must be available
+    # Commands that connect cell to its gateway. GW must be running && ctx.conf must be available
     if is_cell_running $__cl_gw && ctx_load_runtime $__cl_gw "gw_" ; then
         _resolve_gw_context $__cl_gw "gw_"  # Downward scoped gateway variables
         compose_vif_cmds
     fi
 
-    # Commands that connect CELL to its clients
+    # Commands that connect cell to its clients
     ctx_unset "gw_"                   # Clean prefix. Ensures no stale values creep through
     for _client in $_clients ; do
         # Necessary context elements. Clean the prefix, file must load, downward scope cl variables
