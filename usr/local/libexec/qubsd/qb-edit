@@ -182,11 +182,8 @@ compose_modify() {
 
 compose_warn() {
     local _fn="compose_warn"
-    if [ -s "$ERR" ] ; then
-        _err="$(cat $ERR)" && clear_err
-        MSG -e warning_header
-        printf "%b" "cat \"$ERR\" ; echo \"$_err\""
-    fi
+    [ -s "$ERR" ] && append _CMDS "MSG warning_header ; MSG -pc"
+    return 0
 }
 
 main() {

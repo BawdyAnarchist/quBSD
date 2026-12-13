@@ -10,7 +10,7 @@ CAPS: Globals defined via libraries (with a few exceptions). This includes not o
 \_\_lower: Dynamically scoped by the caller via a _helper_function, for sibling functions of the caller.
 
 ## Functions
-Library functions are generally all snake\_case. Functions which serve as helpers for only one function (for cleaner modularization) should be preceded with an underscore: `_lib_helper_func()`. Only the exception functions: THROW, WARN, PASS, TRY, FATAL should be in CAPS SNAKE\_CASE, due to their unique nature.
+Library functions are generally all snake\_case. Functions which serve as helpers for only one function (for cleaner modularization) should be preceded with an underscore: `_lib_helper_func()`. Only the exception functions: THROW, MSG, PASS, TRY, FATAL should be in CAPS SNAKE\_CASE, due to their unique nature.
 
 With the exception of the above CAPS macro-ish functions, all others must begin with the following line:
 `local _fn="funct_name"`
@@ -51,6 +51,8 @@ TRY is for moments when you know a \_CMDS line might fail in `execute_commands`,
 
 Main should have the form:
 `main "$@" || FATAL`
+
+MSG can be used to print messages immediately for the user, or to add a message silently to ERR for later use.
 
 ## Library Notes
 **common.sh** - Entrance point for sourcing all libs. Also sanitizes/standardizes QB_DRY_RUN and QB_VERBOSE
