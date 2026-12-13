@@ -57,7 +57,7 @@ Integer required.
 /END/
 
 :assert_int_comparison:
-Integer comparison failure. %s not %s %s
+Integer comparison failure. %s %s %s
 /END/
 
 :assert_ipv4:
