@@ -7,28 +7,27 @@ trap_init
 parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG _return=0
     while getopts fhn _opt ; do case $_opt in
-        f) FORCE="true" ;;
+        f) _FORCE="true" ;;
         h) WARN usage ; cat $ERR ; exit 0 ;;
-        n) NO_RESTART="true" ;;
+        n) _NO_RESTART="true" ;;
         *) exit 1 ;;
    esac  ;  done  ;  shift $(( OPTIND - 1 ))
 
-    CELL="$1"
-    NEWNAME="$2"
-    ctx_bootstrap_cell -l 2 $CELL || _return=$?
+    _CELL="$1"
+    _NEWNAME="$2"
+    ctx_bootstrap_cell -l 2 $_CELL || _return=$?
     if [ "$_return" -ne 0 ] ; then
         [ "$_return" -lt 50 ] && return $(THROW $_return)
-        [ -z "$FORCE" ] && return $(THROW $_return invalid "$CELL")
+        [ -z "$_FORCE" ] && return $(THROW $_return invalid "$_CELL")
     fi
 
-    R_DSET_NEW=$R_ZFS/$NEWNAME
-    R_MNT_NEW=${R_MNT%/$CELL}/$NEWNAME
-    [ "$P_DSET" ] && P_DSET_NEW=$P_ZFS/$NEWNAME
-    [ "$P_MNT" ] && P_MNT_NEW=${P_MNT%/$CELL}/$NEWNAME
-    JCONF_OLD=$D_JAILS/$CELL
-    JCONF_NEW=$D_JAILS/$NEWNAME
+    _R_DSET_NEW=$R_ZFS/$_NEWNAME
+    [ "$P_DSET" ] && _P_DSET_NEW=$P_ZFS/$_NEWNAME
+    [ "$P_MNT" ] && _P_MNT_NEW=${P_MNT%/$_CELL}/$_NEWNAME
+    _JCONF_OLD=$D_JAILS/$_CELL
+    _JCONF_NEW=$D_JAILS/$_NEWNAME
 
-    validate_cellname_new $NEWNAME $R_DSET_NEW $P_DSET_NEW || return $(THROW $?)
+    validate_cellname_new $_NEWNAME $_R_DSET_NEW $_P_DSET_NEW || return $(THROW $?)
 
 }
 
@@ -36,21 +35,21 @@ retreive_data() {
     local _fn="retreive_data" _cell
 
     # Finds jails dependent on the jail to be renamed
-    clients=$(query_gw_clients $CELL)
-    root_for=$(query_rootenv_children $CELL)
-    tmpl_for=$(query_template_children $CELL)
+    _CLIENTS=$(query_gw_clients $_CELL)
+    _ROOT_FOR=$(query_rootenv_children $_CELL)
+    _TMPL_FOR=$(query_template_children $_CELL)
 
     # Figure out which jails should be restarted
-    for _cell in $CELL $clients $root_for $tmpl_for ; do
+    for _cell in $_CELL $_CLIENTS $_ROOT_FOR $_TMPL_FOR ; do
         if is_cell_running "$_cell" ; then
-            [ "$_cell" = "$CELL" ] && restarts="$_cell $restarts" && continue
-            [ "$NO_RESTART" ] || restarts="$restarts $_cell"
+            [ "$_cell" = "$_CELL" ] && _RESTARTS="$_cell $_RESTARTS" && continue
+            [ "$_NO_RESTART" ] || _RESTARTS="$_RESTARTS $_cell"
         fi
     done
 
-    if [ "$restarts" ] ; then
-        restarts="$(echo $restarts | tr ' ' '\n' | sort -u)"
-        WARN onjails $CELL "$restarts"
+    if [ "$_RESTARTS" ] ; then
+        _RESTARTS="$(echo $_RESTARTS | tr ' ' '\n' | sort -u)"
+        WARN onjails $_CELL "$_RESTARTS"
         cat $ERR && clear_err
         op_user_continue || return $(THROW $? exiting)
     fi
@@ -59,8 +58,8 @@ retreive_data() {
 compose_primary_commands() {
     local _fn="compose_primary_commands" _cell _ov=$OV _persist=
 
-    # Primary cell always gets stopped. With [-n] don't restart clients/children
-    for _cell in $restarts ; do
+    # Primary cell always gets stopped. With [-n] don't restart _CLIENTS/children
+    for _cell in $_RESTARTS ; do
         compose_stop_cell_cmds $_cell
     done
 
@@ -70,41 +69,41 @@ compose_primary_commands() {
     [ "$TYPE" = "VM" ] && _ov=$OV_VM && is_zfs_exist $P_DSET/persist && _persist=true
 
     # Modify the datasets first, in case of zfs failure (only copy files after zfs success)
-    is_zfs_exist $R_DSET && append _CMDS "zfs rename -f $R_DSET $R_DSET_NEW"
+    is_zfs_exist $R_DSET && append _CMDS "zfs rename -f $R_DSET $_R_DSET_NEW"
 
     if is_zfs_exist $P_DSET ; then
         [ "$_persist" ] && append _CMDS "op_umount_vm_persist $P_DSET/persist"
-        append _CMDS "zfs rename -f $P_DSET $P_DSET_NEW"
-        [ "$TYPE" = "VM" ] && append _CMDS "zfs inherit mountpoint $P_DSET_NEW"
-        [ "$_persist" ] && append _CMDS "op_mount_vm_persist $P_DSET_NEW/persist $P_MNT_NEW"
+        append _CMDS "zfs rename -f $P_DSET $_P_DSET_NEW"
+        [ "$TYPE" = "VM" ] && append _CMDS "zfs inherit mountpoint $_P_DSET_NEW"
+        [ "$_persist" ] && append _CMDS "op_mount_vm_persist $_P_DSET_NEW/persist $_P_MNT_NEW"
 
         # Fix username. Fails silently if the directory (mount) doesnt exist or is unavailable
-        append _CMDS "op_rename_user $NEWNAME $CELL $P_MNT_NEW $_ov"
+        append _CMDS "op_rename_user $_NEWNAME $_CELL $_P_MNT_NEW $_ov"
     fi
 
     # Modify qconf. Rootenvs use self for their own ROOTENV entry
-    [ -e "$D_CELLS/$CELL" ] && append _CMDS "mv $D_CELLS/$CELL $D_CELLS/$NEWNAME"
-    [ "$ROOTENV" = "$CELL" ] && append _CMDS "quiet $QLEXEC/qb-edit -F -c $NEWNAME -p ROOTENV $NEWNAME"
+    [ -e "$D_CELLS/$_CELL" ] && append _CMDS "mv $D_CELLS/$_CELL $D_CELLS/$_NEWNAME"
+    [ "$ROOTENV" = "$_CELL" ] && append _CMDS "quiet $QLEXEC/qb-edit -F -c $_NEWNAME -p ROOTENV $_NEWNAME"
 
     # Modify jail.conf
-    if [ -e "$JCONF_OLD" ] ; then
+    if [ -e "$_JCONF_OLD" ] ; then
         # The jail block inside of the jail.conf is named too: `<cell> {`
-        append _CMDS "mv $JCONF_OLD $JCONF_NEW"
-        append _CMDS "sed -i '' -E \"/^[[:blank:]]*$CELL[[:blank:]]*[{]/s/$CELL/$NEWNAME/\" $JCONF_NEW"
+        append _CMDS "mv $_JCONF_OLD $_JCONF_NEW"
+        append _CMDS "sed -i '' -E \"/^[[:blank:]]*$_CELL[[:blank:]]*[{]/s/$_CELL/$_NEWNAME/\" $_JCONF_NEW"
     fi
 }
 
 compose_update_dependency_commands() {
     local _fn="compose_update_dependency_commands" _cell
 
-    for _cell in $root_for ; do
-        append _CMDS "quiet $QLEXEC/qb-edit -F -c $_cell -p ROOTENV $NEWNAME"
+    for _cell in $_ROOT_FOR ; do
+        append _CMDS "quiet $QLEXEC/qb-edit -F -c $_cell -p ROOTENV $_NEWNAME"
     done
-    for _cell in $tmpl_for ; do
-        append _CMDS "quiet $QLEXEC/qb-edit -F -c $_cell -p TEMPLATE $NEWNAME"
+    for _cell in $_TMPL_FOR ; do
+        append _CMDS "quiet $QLEXEC/qb-edit -F -c $_cell -p TEMPLATE $_NEWNAME"
     done
-    for _cell in $clients ; do
-        append _CMDS "quiet $QLEXEC/qb-edit -F -c $_cell -p GATEWAY $NEWNAME"
+    for _cell in $_CLIENTS ; do
+        append _CMDS "quiet $QLEXEC/qb-edit -F -c $_cell -p GATEWAY $_NEWNAME"
     done
 }
 
@@ -113,7 +112,7 @@ compose_restart_commands() {
     local _fn="compose_restart_commands" _cell
 
     return 0
-    #qb-start $restarts
+    #qb-start $_RESTARTS
 }
 
 main() {

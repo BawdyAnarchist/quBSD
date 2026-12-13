@@ -7,22 +7,22 @@ trap_init
 parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG _level=2
     while getopts dhru _opt ; do case $_opt in
-        d) [ -z "$ACTION" ] && ACTION="down"   || return $(THROW 4 mut_excl_opts '[-d|-u|-r]') ;;
+        d) [ -z "$_ACTION" ] && _ACTION="down"   || return $(THROW 4 mut_excl_opts '[-d|-u|-r]') ;;
         h) WARN usage ; cat $ERR ; exit 0 ;;
-        u) [ -z "$ACTION" ] && ACTION="up"     || return $(THROW 4 mut_excl_opts '[-d|-u|-r]') ;;
-        r) [ -z "$ACTION" ] && ACTION="revert" || return $(THROW 4 mut_excl_opts '[-d|-u|-r]') ;;
+        u) [ -z "$_ACTION" ] && _ACTION="up"     || return $(THROW 4 mut_excl_opts '[-d|-u|-r]') ;;
+        r) [ -z "$_ACTION" ] && _ACTION="revert" || return $(THROW 4 mut_excl_opts '[-d|-u|-r]') ;;
         *) exit 1 ;;  # getopts handles the warning
     esac  ;  done  ;  shift $(( OPTIND - 1 ))
 
-    case $ACTION in down|up|revert) : ;; *) return $(THROW 4 missing_opt '[-d|-u|-r]') ;; esac
+    case $_ACTION in down|up|revert) : ;; *) return $(THROW 4 missing_opt '[-d|-u|-r]') ;; esac
 
-    CELL="$1"
-    ctx_bootstrap_cell $CELL  || return $(THROW $?)  # Bootstrap provides the root/persist mountpoints
+    _CELL="$1"
+    ctx_bootstrap_cell $_CELL  || return $(THROW $?)  # Bootstrap provides the root/persist mountpoints
 }
 
 compose_commands() {
     local _fn="compose_commands" _dir
-    case $ACTION in
+    case $_ACTION in
         down)
             [ -e "$R_MNT" ] && append _CMDS "chflags -R noschg $R_MNT"
             [ -e "$P_MNT" ] && append _CMDS "chflags -R noschg $P_MNT"
@@ -37,7 +37,7 @@ compose_commands() {
         revert) # First bring flags down (normal jail release), then if jail is on, run poststart
             [ -e "$R_MNT" ] && append _CMDS "chflags -R noschg $R_MNT"
             [ -e "$P_MNT" ] && append _CMDS "chflags -R noschg $P_MNT"
-            is_cell_running $CELL && append _CMDS "${QLEXEC}/exec.poststart $CELL $QCOMMON"
+            is_cell_running $_CELL && append _CMDS "${QLEXEC}/exec.poststart $_CELL $QCOMMON"
         ;;
     esac
 }

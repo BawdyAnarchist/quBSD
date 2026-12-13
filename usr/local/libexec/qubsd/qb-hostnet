@@ -7,21 +7,21 @@ trap_init
 parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG
 	while getopts dht:u _opt ; do case $_opt in
-        d) ACTION=down ;;
+        d) _ACTION=down ;;
         h) WARN usage ; cat $ERR ; exit 0 ;;
-        t) TIMEOUT="$OPTARG" ;;
-        u) [ -z "$ACTION" ] && ACTION="up" || return $(THROW 4 mut_excl_opts '[-d|-u]') ;;
+        t) _TIMEOUT="$OPTARG" ;;
+        u) [ -z "$_ACTION" ] && _ACTION="up" || return $(THROW 4 mut_excl_opts '[-d|-u]') ;;
         *) exit 1 ;;  # getopts handles the warning
     esac  ;  done  ;  shift $(( OPTIND - 1 ))
 
-    TIMEOUT="${TIMEOUT:=300}"
-    PF_PASS="$QETC/pf_pass.conf"
-    PF_BLOCK="$QETC/pf.conf"
+    _TIMEOUT="${_TIMEOUT:=300}"
+    _PF_PASS="$QETC/pf_pass.conf"
+    _PF_BLOCK="$QETC/pf.conf"
 
 	# Sanitize options/inputs
-    case "$ACTION" in up|down) : ;; *) return $(THROW 4 missing_opt '[-u|-d]') ;; esac
-    assert_int_comparison -g 0 $TIMEOUT || return $(THROW $?)
-    [ "$TIMEOUT" -eq 0 ] && WARN no_timeout
+    case "$_ACTION" in up|down) : ;; *) return $(THROW 4 missing_opt '[-u|-d]') ;; esac
+    assert_int_comparison -g 0 $_TIMEOUT || return $(THROW $?)
+    [ "$_TIMEOUT" -eq 0 ] && WARN no_timeout
 
     return 0
 }
@@ -29,14 +29,14 @@ parse_args() {
 timeout_wait_loop() {
     local _fn="timeout_wait_loop"
 
-    sleep $TIMEOUT
+    sleep $_TIMEOUT
 
     # Check that there aren't still freebsd-update or pkg commands being run (includes pkgbase)
     while pgrep -qf '/usr/sbin/freebsd-update' || pgrep -q 'pkg' ; do
         sleep 10
     done
 
-    pfctl -f $PF_BLOCK
+    pfctl -f $_PF_BLOCK
 }
 
 compose_commands() {
@@ -45,21 +45,21 @@ compose_commands() {
     # Kill any potentially conflicting process of qb-hostnet
 	quiet pgrep -f "/bin/sh $0" && append _CMDS "pkill -f '/bin/sh $0'"
 
-    case $ACTION in
+    case $_ACTION in
         up)
             # Make sure the GATEWAY is running (bootstrap loads dset & mounts, but is harmless here)
             ctx_bootstrap_cell -P GATEWAY -l 3 host
             is_cell_running "$GATEWAY" || compose_start_cell_cmds "$GATEWAY" || return $(THROW $? gateway)
 
             # Ports 21 22 53 80 123 443 (FTP SSH DNS HTTP NTP HTTPS)
-		    append _CMDS "pfctl -f $PF_PASS"
+		    append _CMDS "pfctl -f $_PF_PASS"
 
-            # TIMEOUT of 0 means do not revert (no more _CMDS to add)
-	        [ "$TIMEOUT" = "0" ] && cat $ERR && return 0
+            # _TIMEOUT of 0 means do not revert (no more _CMDS to add)
+	        [ "$_TIMEOUT" = "0" ] && cat $ERR && return 0
             append _CMDS "timeout_wait_loop &"
         ;;
 
-        down) append _CMDS "pfctl -f $PF_BLOCK" ;;  # Set pf to the restrictive file
+        down) append _CMDS "pfctl -f $_PF_BLOCK" ;;  # Set pf to the restrictive file
     esac
 }
 
