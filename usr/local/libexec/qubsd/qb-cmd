@@ -29,7 +29,7 @@ parse_args() {
     esac  ;  done  ;  shift $(( OPTIND - 1 ))
 
     CELL="$1" ; shift
-    _CMD="$@"
+    _UCMD="$@"  # (U)ser supplied CMD (_UCMD)
 
     : ${CELL:=$(query_xwin_cellname)}   # If no cell provided, grab from active window
     : "${_USER:=$CELL}"      # If no user provided, assume same as cellname
@@ -41,10 +41,10 @@ parse_args() {
 _is_x11_app() {
     local _fn="_is_x11_app" _cmd
 
-    [ "$_CMD" ] || return 2  # No _CMD was given, so we never presume it to be an X11 app
+    [ "$_UCMD" ] || return 2  # No _UCMD was given, so we never presume it to be an X11 app
 
     # `jexec -l` gives the jail a clean env, so the binary name is passed as $1, not exported
-    _cmd=$(echo "$_CMD" | awk '{print $1}')
+    _cmd=$(echo "$_UCMD" | awk '{print $1}')
     is_dry_run && ! is_cell_running $CELL && return 1   # -D on a stopped cell: nothing to probe
 
     if [ "$_COMPAT" ] ; then
@@ -75,12 +75,12 @@ _resolve_compat_vars() {
     _SHELL=${_SHELL:="/bin/bash"}   # Default to bash if user didnt specify a shell
     _COMPAT="/compat/${_COMPAT#*compat/}"  # Fix formatting ("/compat/linux" vs "linux")
 
-    # Robust/resilient for various combos of _USER_CMD, including default if not included
-    case "${_USER}_${_CMD}" in
+    # Robust/resilient for various combos of _USER_UCMD, including default if not included
+    case "${_USER}_${_UCMD}" in
         root_)  _CMDMOD=  ;;
-        root_*) _CMDMOD="-c $(quote "$_CMD")" ;;
+        root_*) _CMDMOD="-c $(quote "$_UCMD")" ;;
         *_)     _CMDMOD="-c 'su - $_USER'" ;;
-        *_*)    _CMDMOD="-c $(quote "su -c $(quote "$_CMD") $_USER")" ;;
+        *_*)    _CMDMOD="-c $(quote "su -c $(quote "$_UCMD") $_USER")" ;;
     esac
 }
 
@@ -88,7 +88,7 @@ _resolve_runtime_variables() {
     local _fn="_resolve_runtime_variables"
 
     # Resolve remaining variables that may not be clear just yet
-    [ "$_POPUP" ] && _CMD=$(op_create_popup -im "Enter command for $CELL\\\n$_USER@$CELL: # ")
+    [ "$_POPUP" ] && _UCMD=$(op_create_popup -im "Enter command for $CELL\\\n$_USER@$CELL: # ")
     [ -n "$_COMPAT" ] && _resolve_compat_vars
     [ "$_SHELL" ] || _SHELL=$(query_cell_shell $CELL $_USER) || return $(THROW $?)
 
@@ -96,7 +96,7 @@ _resolve_runtime_variables() {
     [ ! "$_USER" = "root" ] && [ ! -d "$R_MNT/home/$_USER" ] && [ ! -d "$P_MNT/home/$_USER" ] \
         && return $(THROW 4 no_home "$_USER")
 
-    # If no XENV was explicitly passed, then see if _CMD (if given), is an X11 app
+    # If no XENV was explicitly passed, then see if _UCMD (if given), is an X11 app
     [ -z $_XENV ] && { _is_x11_app && _XENV=new || _XENV=none ;}
 
     return 0
@@ -195,18 +195,18 @@ compose_jail_commands() {
 
     # Commands are simple without graphical environment
     if [ "$_XENV" = "none" ] ; then
-        : ${_CMD:=$_SHELL}
+        : ${_UCMD:=$_SHELL}
         if [ "$_COMPAT" ] ; then
             append _CMDS \
                 "TRY jexec -l -U root $CELL chroot $_COMPAT $_SHELL $_CMDMOD 9>&- $_REDIRECT"
         else
-            append _CMDS "TRY jexec -l -U $_USER $CELL /bin/sh -c $(quote "$_CMD") 9>&- $_REDIRECT"
+            append _CMDS "TRY jexec -l -U $_USER $CELL /bin/sh -c $(quote "$_UCMD") 9>&- $_REDIRECT"
         fi
         return 0
     fi
 
     # From here on assumes an X11 window will be required
-    : ${_CMD:=xterm}
+    : ${_UCMD:=xterm}
     _socket=$(_resolve_socket) || return $(THROW $?)
     _display="env DISPLAY=:$_socket"
 
@@ -214,7 +214,7 @@ compose_jail_commands() {
         same) : ;;  # No action, all variables ready
         host) append _CMDS "WARN host_x11 $CELL ; cat $ERR ; clear_err" ;;
         new)
-            append _CMDS "daemon -t $(quote "Xephyr: $_socket, Jail: $CELL, Command: $_CMD, ") \
+            append _CMDS "daemon -t $(quote "Xephyr: $_socket, Jail: $CELL, Command: $_UCMD, ") \
                 -o /dev/null -- /bin/sh -c \
                 '. $QCOMMON ; life_supervise_xephyr $CELL $_USER $_socket' 9>&-"
             append _CMDS "life_await_xephyr_launch $CELL $_USER $_socket"
@@ -225,10 +225,10 @@ compose_jail_commands() {
     # Run the jexec command
     if [ "$_COMPAT" ] ; then
         append _CMDS "TRY jexec -l -U root $CELL chroot $_COMPAT $_SHELL -c \
-            $(quote "su -c $(quote "$_display $_CMD") $_USER") > /dev/null 2>&1 9>&- &"
+            $(quote "su -c $(quote "$_display $_UCMD") $_USER") > /dev/null 2>&1 9>&- &"
     else
         append _CMDS "TRY jexec -l -U $_USER $CELL $_display /bin/sh -c \
-            $(quote "$_CMD") > /dev/null 2>&1 9>&- &"
+            $(quote "$_UCMD") > /dev/null 2>&1 9>&- &"
     fi
 
     return 0
