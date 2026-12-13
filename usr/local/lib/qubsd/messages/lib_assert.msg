@@ -11,7 +11,7 @@ Require bareword, containing only <a-zA-Z/._->, and must not start with a dash
 Invalid BHYVE option. Permissible: <AaCDeHhPSuWwxY>
 /END/
 
-:assert_bhyveopts2:
+:assert_bhyveopts_2:
 BHYVE options contains a duplicate character
 /END/
 

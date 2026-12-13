@@ -171,7 +171,7 @@ assert_ipv4() {
         || return $(THROW 15 _fail2 IPV4 "$_val" "Use CIDR notation (with subnet)")
 
     # With the $_extra flag, reserve a.b.c.1 (ending in .1) for the gateway
-    [ "$_a3" = "1" ] && return $(THROW 15 ${_fn}_2)
+    [ "$_a3" = "1" ] && return $(THROW 15 ${_fn}_2 "$_val")
     return 0
 }
 
