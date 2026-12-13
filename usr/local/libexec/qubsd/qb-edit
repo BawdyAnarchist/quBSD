@@ -165,8 +165,10 @@ compose_modify() {
         MTU) [ "$_DEFAULT" ] && WARN mtu ;;  # It's not recommended to set default MTU
         PPT) [ "$_old_val" ] && _VALUE="$_old_val $_VALUE" ;;  # If pre-existing PPT, just += $_VALUE
         DEVFS_RULE)
-            append _CMDS "sed -i '' -E \"/.*devfs_ruleset=/d\" $D_JAILS/$_CELL"
-            append _CMDS "_CMD_jconf_mod"  # sed here is too complex. Run function as standalone
+            if [ "$_CELL" ] ; then   # Defaults have no jail.conf of their own
+                append _CMDS "sed -i '' -E \"/.*devfs_ruleset=/d\" $D_JAILS/$_CELL"
+                append _CMDS "_CMD_jconf_mod"  # sed here is too complex. Run function as standalone
+            fi
         ;;
     esac
 
