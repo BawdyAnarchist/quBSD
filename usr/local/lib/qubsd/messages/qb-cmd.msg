@@ -1,3 +1,10 @@
+:dpi:
+[-d dpi] must be an integer
+/END/
+
+:bareword:
+Option [-%s] must be a "bareword"
+/END/
 
 :ephm:
 Creating/launching ephmeral jail: < %s >. Might take a moment

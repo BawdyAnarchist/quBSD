@@ -3,6 +3,10 @@
 Argument missing or blank
 /END/
 
+:assert_bareword:
+Require bareword, containing only <a-zA-Z/._->, and must not start with a dash
+/END/
+
 :assert_bhyveopts_1:
 Invalid BHYVE option. Permissible: <AaCDeHhPSuWwxY>
 /END/
@@ -95,10 +99,6 @@ Require:  <none|sys|all>
 
 :assert_seclvl:
 Require:  <-1|0|1|2|3>
-/END/
-
-:assert_shell:
-Require an absolute path using only: <A-Za-z0-9/._+->
 /END/
 
 :assert_taps:

@@ -15,6 +15,13 @@ assert_args_set() {
     return 0
 }
 
+assert_bareword() {
+    local _fn="assert_bareword"
+    case "$1" in    # alnum, dash, underscore, period, slash; no leading dash
+        ''|-*|*[!A-Za-z0-9/._-]*) return $(THROW 36 $_fn) ;;
+    esac
+}
+
 assert_bhyveopts() {
     local _fn="assert_bhyveopts" _val="$1"
     _val=$(echo "$_val" | sed -E 's/^-//')   # Remove the leading dash
@@ -228,17 +235,11 @@ assert_seclvl() {
     esac
 }
 
-assert_shell() {
-    local _fn="assert_shell"
-    case "$1" in    # absolute path, ordinary path characters only
-        ''|[!/]*|*[!A-Za-z0-9/._+-]*) return $(THROW 36 $_fn) ;;
-    esac
-}
-
 assert_taps() {
     local _fn="assert_taps"
     assert_int_comparison -g 0 -- "$1" || return $(THROW 34 $_fn)
 }
+
 assert_time_format() {
     local _fn="assert_time_format" _val="$1"
     echo "$_val" | grep -Eqs "^[1-9]+[0-9]*(s|m|H|D|W|Y)\$" || return $(THROW 20 $_fn)

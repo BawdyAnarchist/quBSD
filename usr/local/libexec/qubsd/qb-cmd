@@ -10,18 +10,18 @@ parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG
 
     while getopts d:DehHlL:pqrs:u:ywW _opt ; do case $_opt in
-        d) _DPI="$OPTARG" ;;
+        d) _DPI="$OPTARG" ; assert_integer "$_DPI" || return $(THROW $? dpi) ;;
         D) export QB_DRY_RUN=true ;;
         e) _EPHM="true" ;;
         h) WARN usage ; cat $ERR ; exit 0 ;;
         H) [ -z "$_XENV" ] && _XENV=host || return $(THROW 4 mut_excl_opts '[-H|-y|-w|-W]') ;;
         l) _COMPAT="/compat/ubuntu" ;;
-        L) _COMPAT="$OPTARG" ;;
+        L) _COMPAT="$OPTARG" ; assert_bareword "$_COMPAT" || return $(THROW $? bareword $_opt) ;;
         p) _POPUP="true" ;;
         q) _REDIRECT=' > /dev/null 2>&1 &' ;;
         r) _USER="root" ;;
-        s) _SHELL="$OPTARG" ;;
-        u) _USER="$OPTARG" ;;
+        s) _SHELL="$OPTARG" ; assert_bareword "$_SHELL" || return $(THROW $? bareword $_opt) ;;
+        u) _USER="$OPTARG"  ; assert_bareword "$_USER"  || return $(THROW $? bareword $_opt) ;;
         y) [ -z "$_XENV" ] && _XENV=none || return $(THROW 4 mut_excl_opts '[-H|-y|-w|-W]') ;;
         w) [ -z "$_XENV" ] && _XENV=new  || return $(THROW 4 mut_excl_opts '[-H|-y|-w|-W]') ;;
         W) [ -z "$_XENV" ] && _XENV=same || return $(THROW 4 mut_excl_opts '[-H|-y|-w|-W]') ;;
