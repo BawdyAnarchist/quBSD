@@ -12,7 +12,7 @@ rcvar="${name}_enable"
 start_cmd="${name}_start"
 
 qb_cleanup_start() {
-	/bin/sh /usr/local/libexec/qb-cleanup
+	/bin/sh /usr/local/libexec/qubsd/qb-cleanup
 }
 
 load_rc_config $name

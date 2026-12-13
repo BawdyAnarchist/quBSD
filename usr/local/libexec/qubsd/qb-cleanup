@@ -5,37 +5,38 @@
 compose_cleanup_commands() {
     local _fn="compose_cleanup_commands" _r_zfs _p_zfs _mount _ephm
 
-	# Remove and replace the runtime directory
-	append _CMDS "rm -rf $QRUN"
-    . $QCOMMON  # Sourcing again re-creates the QRUN directory structure
+    # Remove and replace the runtime directory structure
+    append _CMDS "rm -rf $QRUN"
+    append _CMDS "mkdir -p $D_RUNTM $D_QERR $D_QX11 $D_XFER $D_QTMP"
 
     # Get the base default mountpoint where EPHM cells would be created
     _r_zfs=$(query_file_keyval R_ZFS $DEF_BASE)
     _p_zfs=$(query_file_keyval P_ZFS $DEF_BASE)
 
-	# Unmount EPHM datasets which may still be mounted
-	for _mount in $(mount | awk '/EPHM/ {print $3}') ; do
-		append _CMDS "umount -f $_mount"
-	done
+    # Unmount EPHM datasets which may still be mounted
+    for _mount in $(mount | awk '/EPHM/ {print $3}') ; do
+        append _CMDS "TRY umount -f $_mount"
+    done
 
-	# Remove lingering EPHM datasets in qubsd's zroot
-	for _ephm in $(zfs list -Hro name "$_r_zfs" | grep -E "^$_r_zfs/EPHM-") ; do
-		append _CMDS "zfs destroy -rRf $_ephm"
-	done
+    # Remove lingering EPHM datasets in qubsd's zroot
+    for _ephm in $(hush zfs list -Hro name "$_r_zfs" | grep -E "^$_r_zfs/EPHM-") ; do
+        append _CMDS "TRY zfs destroy -rRf $_ephm"
+    done
 
-	# Remove lingering EPHM datasets in qubsd's zusr
-	for _ephm in $(zfs list -Hro name "$_p_zfs" | grep -E "^$_p_zfs/EPHM-") ; do
-		append _CMDS "zfs destroy -rRf $_ephm"
-	done
+    # Remove lingering EPHM datasets in qubsd's zusr
+    for _ephm in $(hush zfs list -Hro name "$_p_zfs" | grep -E "^$_p_zfs/EPHM-") ; do
+        append _CMDS "TRY zfs destroy -rRf $_ephm"
+    done
 
-	# Remove anything that starts with ^EPHM in jail.conf.d/jails
-	append _CMDS "rm -rf $D_JAILS/EPHM*"
+    # Remove anything that starts with ^EPHM in jail.conf.d/jails
+    append _CMDS "rm -rf $D_JAILS/EPHM*"
+    return 0
 }
 
 main() {
     local _fn="main"
 
-    compose_cleanup_commands
+    compose_cleanup_commands || return $(THROW $?)
     execute_commands "$_CMDS" || return $(THROW $?)
     return 0
 }
