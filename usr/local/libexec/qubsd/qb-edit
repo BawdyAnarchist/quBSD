@@ -14,7 +14,7 @@ parse_args() {
         d) _DEFAULT="$OPTARG" ; assert_optarg || return $(THROW $?) ;;
         D) _DELETE="true" ;;
         F) _FORCE="true" ;;
-        h) WARN usage ; cat $ERR ; exit 0 ;;
+        h) MSG usage ; exit 0 ;;
         p) _PARAM="$OPTARG" ; assert_optarg || return $(THROW $?) ;;
         *) exit 1 ;;  # getopts handles the warning
     esac ; done ; shift $(( OPTIND - 1 ))
@@ -132,10 +132,10 @@ compose_delete() {
 
     # THROW if there were errors (but clear ERR to avoid long list of repeat err msgs)
     if [ "$_err_msg" ] && [ "$_FORCE" ] ; then
-        clear_err && WARN deletion_errors "$_err_msg" $_PARAM "$_badcells"
+        clear_err && MSG -e deletion_errors "$_err_msg" $_PARAM "$_badcells"
     elif [ "$_err_msg" ] && [ -z "$_FORCE" ] ; then
         clear_err
-        WARN deletion_errors "$_err_msg" $_PARAM "$_badcells"
+        MSG -e deletion_errors "$_err_msg" $_PARAM "$_badcells"
         return $(THROW 4 use_force)
     fi
 }
@@ -156,13 +156,13 @@ compose_modify() {
     # Intercept ERR before THROW for msg enrichement. `case` allows future expansion if necessary
     case $RC in
         151) # Defaults should not receive CIDR IPV4.
-            [ "$_DEFAULT" ] && clear_err && WARN ipv4 ${_FILE##*/}
+            [ "$_DEFAULT" ] && clear_err && MSG -e ipv4 ${_FILE##*/}
         ;;
     esac
 
     # _PARAMS that require special handling.
     case $_PARAM in
-        MTU) [ "$_DEFAULT" ] && WARN mtu ;;  # It's not recommended to set default MTU
+        MTU) [ "$_DEFAULT" ] && MSG -e mtu ;;  # It's not recommended to set default MTU
         PPT) [ "$_old_val" ] && _VALUE="$_old_val $_VALUE" ;;  # If pre-existing PPT, just += $_VALUE
         DEVFS_RULE)
             if [ "$_CELL" ] ; then   # Defaults have no jail.conf of their own
@@ -172,7 +172,7 @@ compose_modify() {
         ;;
     esac
 
-    # We THROW not only for hard failures, but even just WARNs
+    # We THROW not only for hard failures, but even just MSGs
     is_path_exist -s "$ERR" && { [ "$_FORCE" ] || return $(THROW $? use_force) ;}
 
     # Modify the QCONF
@@ -184,7 +184,7 @@ compose_warn() {
     local _fn="compose_warn"
     if [ -s "$ERR" ] ; then
         _err="$(cat $ERR)" && clear_err
-        WARN warning_header
+        MSG -e warning_header
         printf "%b" "cat \"$ERR\" ; echo \"$_err\""
     fi
 }
@@ -201,5 +201,4 @@ main() {
 }
 
 main "$@" || FATAL
-
 exit 0

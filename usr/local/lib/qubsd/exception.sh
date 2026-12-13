@@ -15,72 +15,77 @@ mute() {                            # Suppress all stdout, and revert any $ERR w
 # Remove the $ERR file
 clear_err() { rm -f $ERR ; return 0 ;}
 
+# Helper function for THROW and MSG, to compile the _msg to be dispositioned
+# Dynamically scoped from the caller: _msg _msg_code _err_code _args. Positionals are the printf args
+_get_msg() {
+    # Find the message in $MESSAGES. It must be surrounded by colons `:_msg_code:`
+    _msg=$(awk -v code=":$_msg_code:" '
+        $1 == code { found=1; next }
+        found && /^\/END\// { exit }
+        found { print }' $MESSAGES 2>/dev/null)
+
+    if [ -z "$_msg" ] ; then
+        _msg="Internal error, function <$_fn>. Message <$_msg_code> not found. Check \$MESSAGES"
+    else
+        # The count of '%s' in the $MESSAGE should match the positionals passed to THROW/MSG
+        # WARNING: Usage of '%' in a message will cause printf errors, unless its a literal '%%'
+        _args=$(echo "$_msg" | awk '{n += gsub(/%s/, "&")} END{print n+0}')
+        if [ "$_args" = "$#" ] ; then
+            _msg=$(printf "$_msg\n" "$@")
+        else
+            _msg="Internal error, function <$_fn>. Message <$_msg_code> wants $_args args, got $#"
+        fi
+    fi
+
+    # Include the trace, then echo back the result
+    case $QB_TRACE in true|True|TRUE) _msg="[$_fn][$_err_code]: $_msg" ;; esac
+    [ "$_msg" ] && printf '%s\n' "$_msg"
+    return 0
+}
+
 # Primary error, message, and tracing system
 THROW() {
-    local _err_code="$1" _msg_code="$2" _msg _args IFS
+    local _err_code="$1" _msg_code="$2" _msg= _args= IFS
     unset IFS  # Prevent any custom/stray IFS from causing delimiting errors
 
-    # printf needs "$@". Shift out the control codes.
+    # Assign codes and shift, so that "$@" works with printf
     [ "$_err_code" ] && shift && [ "$_msg_code" ] && shift
 
     # _err_code must have a positive integer value. This guarantees correct return behavior.
-    ! echo $_err_code | grep -Eqs '^[ \t]*[0-9]+[ \t]*$' \
+    ! echo $_err_code | grep -Eqs '^[[:space:]]*[0-9]+[[:space:]]*$' \
         && _err_code=9 && _msg="Internal error: THROW called with missing or invalid error code"
 
-    # Find the message in $MESSAGES. It must be surrounded by colons `:_msg_code:`
-    if [ "$_msg_code" ] && [ ! "$_err_code" = 9 ]; then
-        _msg=$(awk -v code=":$_msg_code:" '
-            $1 == code { found=1; next }
-            found && /^\/END\// { exit }
-            found { print }' $MESSAGES 2>/dev/null)
+    # A bare `THROW $?` has no _msg_code. It only produces a _msg under QB_TRACE
+    [ -z "$_msg" ] && [ "$_msg_code" ] && _msg=$(_get_msg "$@")
 
-        if [ -z "$_msg" ] ; then
-            _msg="Internal error: Message not found. Check \$MESSAGES"
-        else
-            # The count of '%s' in the $MESSAGE should match the positionals passed to THROW
-            # WARNING: Usage of '%' in a message will cause printf errors, unless its a literal '%%'
-            _args=$(echo "$_msg" | awk '{n += gsub(/%s/, "&")} END{print n+0}')
-            [ "$_args" = "$#" ] || _msg="Internal Error: THROW arg_count ($_args) != MESSAGES arg_count ($#)"
-        fi
-    fi
-
-    # Include the trace
-    case $QB_TRACE in true|True|TRUE) _msg="[$_fn][$_err_code]: $_msg" ;; esac
-
-    # Print to $ERR, and echo the return code command.
-    [ "$_msg" ] && printf "$_msg\n" "$@" | sed "s/^/  /" >> $ERR
+    # Write _msg to $ERR with a 2-space indentation
+    [ "$_msg" ] && printf '%s\n' "$_msg" | sed "s/^/  /" >> $ERR
     echo "$_err_code"
 }
 
-# Warning system writes to the same $ERR file as THROW
-WARN() {
-    local _msg_code="$1" _msg _trace _args IFS
+# User messaging system. Default is to print the message, without touching $ERR
+#   -e: Send the message to $ERR instead of the screen
+#   -p: Print $ERR      -c: Clear $ERR when done
+MSG() {
+    local IFS _opt OPTIND OPTARG _clear= _errfile= _printerr= _msg_code _err_code=0 _msg= _args=
     unset IFS  # Prevent any custom/stray IFS from causing delimiting errors
-    [ "$_msg_code" ] && shift  # printf needs "$@". Shift out the control codes.
 
-    # Find the message in $MESSAGES. It must be surrounded by colons `:_msg_code:`
-    if [ "$_msg_code" ] ; then
-        _msg=$(awk -v code=":$_msg_code:" '
-            $1 == code { found=1; next }
-            found && /^\/END\// { exit }
-            found { print }' $MESSAGES 2>/dev/null)
+    while getopts cep _opt ; do case $_opt in
+        c) _clear=true ;;
+        e) _errfile=true ;;
+        p) _printerr=true ;;
+    esac ; done ; shift $(( OPTIND - 1 ))
 
-        if [ -z "$_msg" ] ; then
-            _msg="Internal error: Message not found. Check \$MESSAGES"
-        else
-            # The count of '%s' in the $MESSAGE should match the positionals passed to THROW
-            # WARNING: Usage of '%' in a message will cause printf errors, unless its a literal '%%'
-            _args=$(echo "$_msg" | awk '{n += gsub(/%s/, "&")} END{print n+0}')
-            [ "$_args" = "$#" ] || _msg="Internal Error: THROW arg_count ($_args) != MESSAGES arg_count ($#)"
-        fi
-    fi
+    # Assign _msg_code and shift so that "$@" works with printf. :usage: does not get indented
+    _msg_code="$1" ; [ "$#" -gt 0 ] && shift
+    [ "$_msg_code" ] && _msg=$(_get_msg "$@")
+    [ "$_msg" ] && [ ! "$_msg_code" = "usage" ] && _msg=$(printf '%s\n' "$_msg" | sed "s/^/  /")
 
-    # Include the trace, print to $ERR, and indicate [0] (no error)
-    case $QB_TRACE in true|TRUE|True) _msg="[$_fn][0]: $_msg" ;; esac
-
-    # Don't indent the :usage: message. Otherwise, yes indent to align to other potential WARN and THROW
-    [ "$_msg" ] && [ ! "$_msg_code" = "usage" ] && _msg=$(printf "$_msg\n" "$@" | sed "s/^/  /")
-    [ "$_msg" ] && echo "$_msg" >> $ERR
+    [ "$_msg" ] && [ "$_errfile" ] && printf '%s\n' "$_msg" >> $ERR
+    [ "$_printerr" ] && [ -f "$ERR" ] && cat $ERR
+    [ "$_msg" ] && [ -z "$_errfile" ] && printf '%s\n' "$_msg"
+    [ "$_clear" ] && clear_err
+    return 0
 }
 
 # Means of ignoring specific error codes. Simultaneous [-c] clear_err $ERR, if desired.

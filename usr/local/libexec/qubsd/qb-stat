@@ -12,7 +12,7 @@ parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG _conf="$QETC/qb-stat.conf" _col _func _key _i=0
     while getopts c:h _opt ; do case $_opt in
         c) _COLM="$OPTARG" ; assert_optarg || return $(THROW $?) ;;
-        h) WARN usage ; cat $ERR ; exit 0 ;;
+        h) MSG usage ; exit 0 ;;
         *) exit 1 ;;  # getopts handles the warning
     esac  ;  done  ;  shift $(( OPTIND - 1 ))
 

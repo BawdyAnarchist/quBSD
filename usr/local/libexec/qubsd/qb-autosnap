@@ -8,7 +8,7 @@ parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG
     while getopts dhs: _opt ; do case $_opt in
         d) _DESTROY=true ;;
-        h) WARN usage ; cat $ERR ; exit 0 ;;
+        h) MSG usage ; exit 0 ;;
         s) _TTL="$OPTARG" ; assert_optarg || return $(THROW $?) ;;
         *) exit 1 ;;  # getopts handles the warning
     esac ; done ; shift $(( OPTIND - 1 ))

@@ -8,7 +8,7 @@ parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG _pos1 _pos2 _level=2
     while getopts c:hp:sz _opt ; do case $_opt in
         c) _CELL="$OPTARG" ; assert_optarg || return $(THROW $?) ;;
-        h) WARN usage ; cat $ERR ; exit 0 ;;
+        h) MSG usage ; exit 0 ;;
         p) _PARAM="$OPTARG" ; assert_optarg || return $(THROW $?) ;;
         s) _SNAPS="true" ;;
         z) _ZFS="true" ;;

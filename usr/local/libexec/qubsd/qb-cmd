@@ -13,7 +13,7 @@ parse_args() {
         d) _DPI="$OPTARG" ; assert_integer "$_DPI" || return $(THROW $? dpi) ;;
         D) export QB_DRY_RUN=true ;;
         e) _EPHM="true" ;;
-        h) WARN usage ; cat $ERR ; exit 0 ;;
+        h) MSG usage ; exit 0 ;;
         H) [ -z "$_XENV" ] && _XENV=host || return $(THROW 4 mut_excl_opts '[-H|-y|-w|-W]') ;;
         l) _COMPAT="/compat/ubuntu" ;;
         L) _COMPAT="$OPTARG" ; assert_bareword "$_COMPAT" || return $(THROW $? bareword $_opt) ;;
@@ -168,7 +168,7 @@ create_ephmjail() {
         [ -n "$cycle_user" ] && _USER="${_USER}_${_cycle}"
     done
 
-    WARN ephm "$_CELL" ; cat $ERR ; clear_err
+    MSG ephm "$_CELL"
 
     # Create dispjail and disable the no_destroy protection
     if ! $QLEXEC/qb-create -y -p GATEWAY=none -p IPV4=none -p NO_DESTROY=false \
@@ -212,7 +212,7 @@ compose_jail_commands() {
 
     case $_XENV in
         same) : ;;  # No action, all variables ready
-        host) append _CMDS "WARN host_x11 $_CELL ; cat $ERR ; clear_err" ;;
+        host) append _CMDS "MSG host_x11 $_CELL" ;;
         new)
             append _CMDS "daemon -t $(quote "Xephyr: $_socket, Jail: $_CELL, Command: $_UCMD, ") \
                 -o /dev/null -- /bin/sh -c \

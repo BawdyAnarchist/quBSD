@@ -8,7 +8,7 @@ parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG _return=0
     while getopts fhn _opt ; do case $_opt in
         f) _FORCE="true" ;;
-        h) WARN usage ; cat $ERR ; exit 0 ;;
+        h) MSG usage ; exit 0 ;;
         n) _NO_RESTART="true" ;;
         *) exit 1 ;;
    esac  ;  done  ;  shift $(( OPTIND - 1 ))
@@ -47,8 +47,7 @@ retreive_data() {
 
     if [ "$_RESTARTS" ] ; then
         _RESTARTS="$(echo $_RESTARTS | tr ' ' '\n' | sort -u)"
-        WARN onjails $_CELL "$_RESTARTS"
-        cat $ERR && clear_err
+        MSG onjails $_CELL "$_RESTARTS"
         op_user_continue || return $(THROW $? exiting)
     fi
 }
@@ -128,7 +127,7 @@ main() {
     execute_commands "$_CMDS" || return $(THROW $?)
 
     # Inform rename is complete
-    is_dry_run || { WARN complete ; cat $ERR ;}
+    is_dry_run || { MSG complete ; cat $ERR ;}
     return 0
 }
 

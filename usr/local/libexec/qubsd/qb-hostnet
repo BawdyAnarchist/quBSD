@@ -8,7 +8,7 @@ parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG
 	while getopts dht:u _opt ; do case $_opt in
         d) _ACTION=down ;;
-        h) WARN usage ; cat $ERR ; exit 0 ;;
+        h) MSG usage ; exit 0 ;;
         t) _TIMEOUT="$OPTARG" ;;
         u) [ -z "$_ACTION" ] && _ACTION="up" || return $(THROW 4 mut_excl_opts '[-d|-u]') ;;
         *) exit 1 ;;  # getopts handles the warning
@@ -21,7 +21,6 @@ parse_args() {
 	# Sanitize options/inputs
     case "$_ACTION" in up|down) : ;; *) return $(THROW 4 missing_opt '[-u|-d]') ;; esac
     assert_int_comparison -g 0 $_TIMEOUT || return $(THROW $?)
-    [ "$_TIMEOUT" -eq 0 ] && WARN no_timeout
 
     return 0
 }
@@ -55,7 +54,7 @@ compose_commands() {
 		    append _CMDS "pfctl -f $_PF_PASS"
 
             # _TIMEOUT of 0 means do not revert (no more _CMDS to add)
-	        [ "$_TIMEOUT" = "0" ] && cat $ERR && return 0
+	        [ "$_TIMEOUT" = "0" ] && MSG no_timeout
             append _CMDS "timeout_wait_loop &"
         ;;
 
