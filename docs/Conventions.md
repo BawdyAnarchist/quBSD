@@ -4,8 +4,8 @@
 ---
 
 ## Variables
-CAPS: Critical globals from 1) constants.sh ; 2) cell PARAMETERS expect to live through a script lifecycle ; or 3) parse_args level key globals for the lifecycle of an exec or qb script.
-lower: Lesser global variables assigned in the process of an exec or qb script.
+CAPS: Globals defined via libraries. This includes not only those defined in constants.sh, but PARAMS from context.sh, and cached globals assigned in query.sh. However, anything that can be a CAPS global should be listed in constants.sh, under some other grouping. For example: PARAMS_BASE, or QUERY (cached globals).
+\_CAPS: These globals fall only under the scope of individual scripts. We keep the capitalization so that it's very obvious we're dealing with a global, and the underscore to easily delineate that it's not a library-defined global.
 \_lower: Always local to a function.
 \_\_lower: Dynamically scoped by the caller via a _helper_function, for sibling functions of the caller.
 
