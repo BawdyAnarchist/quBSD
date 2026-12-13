@@ -4,7 +4,7 @@
 ---
 
 ## Variables
-CAPS: Globals defined via libraries (with a few exceptions). This includes not only those defined in constants.sh, but PARAMS from context.sh, and cached globals assigned in query.sh. RT_CTX is an exception, because it can't be defined until the cell has been provided. Except for the env variables: QB_DRY_RUN, QB_VERBOSE, QB_TRACE, QB_QUIET ... anything that can be a CAPS global should be listed in constants.sh, under some other grouping. For example: PARAMS_BASE, or QUERY (cached globals).
+CAPS: Globals defined via libraries (with a few exceptions). This includes not only those defined in constants.sh, but PARAMS from context.sh, and cached globals assigned in query.sh. RT_CTX is an exception, because it can't be defined until the cell has been provided. Except for `$RC` from exception.sh, and the env variables: QB_DRY_RUN, QB_VERBOSE, QB_TRACE, QB_QUIET, ... anything that can be a CAPS global should be listed in constants.sh, under some other grouping. For example: PARAMS_BASE, or QUERY (cached globals).
 \_CAPS: These globals fall only under the scope of individual scripts. We keep the capitalization so that it's very obvious we're dealing with a global, and the underscore to easily delineate that it's not a library-defined global. NOTE: \_CMDS and \_BHYVE are both lib and script assigned. They're the exceptions to the rule.
 \_lower: Always local to a function.
 \_\_lower: Dynamically scoped by the caller via a _helper_function, for sibling functions of the caller.

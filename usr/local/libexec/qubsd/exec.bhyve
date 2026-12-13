@@ -18,7 +18,7 @@ unset TMUX
 _CELL=$1
 _OPT=$2
 RT_CTX=$D_RUNTM/$_CELL/ctx.conf
-RT_CMD=$D_RUNTM/$_CELL/bhyve.cmd          # The launch line, handed from start to the trapdoor
+_RT_CMD=$D_RUNTM/$_CELL/bhyve.cmd          # The launch line, handed from start to the trapdoor
 _EXEC="/bin/sh $QLEXEC/exec.bhyve $_CELL"  # Self invocation: trapdoor, cleanup trap, and reboot
 trap_init
 
@@ -41,7 +41,7 @@ spawn_trapdoor() {
     if is_dry_run ; then
         append _CMDS "$_BHYVE"   # Not run from here. Printed, because the trapdoor would run it
     else
-        echo "$_BHYVE" > $RT_CMD || return $(THROW 1 _generic "Failed to write: $RT_CMD")
+        echo "$_BHYVE" > $_RT_CMD || return $(THROW 1 _generic "Failed to write: $_RT_CMD")
     fi
 
     execute_commands "$_CMDS" || return $(THROW $?)
@@ -67,7 +67,7 @@ await_bhyve() {
 run_bhyve() {
     local _fn="run_bhyve" _launch _pid _rc
 
-    _launch=$(hush cat $RT_CMD) || return 4
+    _launch=$(hush cat $_RT_CMD) || return 4
 
     if [ "$TMUX" = "true" ] ; then
         # tmux is the parent of bhyve, not us. It prints the pid, and pwait blocks on its exit

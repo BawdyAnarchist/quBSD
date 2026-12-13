@@ -15,7 +15,7 @@ perform_overlay() {
 }
 
 merge_passwd() {
-    local _fn="merge_passwd" _line _pwd_sys _grp_sys _pwd_local _grp_local
+    local _fn="merge_passwd" _line _pwd_sys _grp_sys _pwd_local _grp_local _group
 
     # Perform upsert for the overlay master.passwd.local and group.local
     _pwd_sys="/etc/master.passwd"
@@ -42,11 +42,11 @@ merge_passwd() {
     # Loop over each group in the .local file, and perform upsert
     [ -e "$_grp_local" ] && while IFS=':' read -r _line ; do
         case "$_line" in ""|'#'*) continue ;; esac   # Skip empty lines/comments
-        local group="${_line%%:*}"
+        _group="${_line%%:*}"
 
-        # Upsert logic for the group
-        if grep -Eqs "^${group}:" "$_grp_sys"; then
-           sed -i '' -E "s|^${group}:.*|${_line}|" "$_grp_sys"
+        # Upsert logic for the _group
+        if grep -Eqs "^${_group}:" "$_grp_sys"; then
+           sed -i '' -E "s|^${_group}:.*|${_line}|" "$_grp_sys"
         else
            echo "$_line" >> "$_grp_sys"
         fi

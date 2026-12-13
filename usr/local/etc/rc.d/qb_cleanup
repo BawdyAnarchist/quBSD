@@ -13,15 +13,15 @@ rcvar="${name}_enable"
 start_cmd="${name}_start"
 
 qb_cleanup_start() {
-    local _r_zfs _p_zfs
+    local _r_zfs _p_zfs _mount _ephm
 
 	# Remove and replace the runtime directory
 	mute rm -rf $QRUN
 	mute mkdir $QRUN
 
     # Get the base default mountpoint where EPHM cells would be created
-    _r_zfs=$(query_file_keyval R_ZFS $QETC/defaults.base.conf)
-    _p_zfs=$(query_file_keyval P_ZFS $QETC/defaults.base.conf)
+    _r_zfs=$(query_file_keyval R_ZFS $DEF_BASE)
+    _p_zfs=$(query_file_keyval P_ZFS $DEF_BASE)
 
 	# Unmount EPHM datasets which may still be mounted
 	for _mount in $(mount | awk '/EPHM/ {print $3}') ; do

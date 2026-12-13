@@ -117,7 +117,7 @@ assert_integer() {
 assert_int_comparison() {
     local _fn="assert_int_comparison" _opt OPTARG OPTIND _val _g _G _l _L
 
-    while getopts :g:G:l:L: opt ; do case $opt in
+    while getopts :g:G:l:L: _opt ; do case $_opt in
         g) assert_integer "$OPTARG" && _g="$OPTARG" || return $(THROW 13 _internal3 "$OPTARG") ;;
         G) assert_integer "$OPTARG" && _G="$OPTARG" || return $(THROW 13 _internal3 "$OPTARG") ;;
         l) assert_integer "$OPTARG" && _l="$OPTARG" || return $(THROW 13 _internal3 "$OPTARG") ;;

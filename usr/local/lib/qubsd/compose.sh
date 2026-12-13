@@ -442,7 +442,7 @@ _resolve_snapname_persist() {
 # Makes a full composition of the commands required to re/clone the rootenv dataset for appjail/VM
 compose_reclone_root_cmds() {
     local _fn="compose_reclone_root_cmds" _cell="$1" _pfx="$2" _pfxloc="rrc_"
-    local  _rt_ctx _rootenv _snap _die _r_mnt _r_dset _r_zfs_mnt
+    local  _rt_ctx _rootenv _snap _die _r_zfs _r_mnt _r_dset
     assert_args_set 1 "$1" || return $(THROW $?)
 
     # Dereference the required context variables

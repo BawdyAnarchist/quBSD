@@ -307,7 +307,7 @@ query_datasets() {
 # List recursive datasets of defaults parents. Will clobber old GLOBAL.
 # OPTIONAL $1 [-s]: Pull and populate recursive SNAPSHOTS instead of DATASETS
 query_zfs_recursive_defaults() {
-    local _fn="query_zfs_recursive_defaults" _dsets _snaps
+    local _fn="query_zfs_recursive_defaults" _dsets _snaps _snaps_only
     [ "$1" = "-s" ] && _snaps_only='true'
 
     _dsets=$(query_file_keyval R_ZFS $DEF_BASE \
