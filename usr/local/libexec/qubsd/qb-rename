@@ -24,11 +24,9 @@ parse_args() {
     _R_DSET_NEW=$R_ZFS/$_NEWNAME
     [ "$P_DSET" ] && _P_DSET_NEW=$P_ZFS/$_NEWNAME
     [ "$P_MNT" ] && _P_MNT_NEW=${P_MNT%/$_CELL}/$_NEWNAME
-    _JCONF_OLD=$D_JAILS/$_CELL
     _JCONF_NEW=$D_JAILS/$_NEWNAME
 
     validate_cellname_new $_NEWNAME $_R_DSET_NEW $_P_DSET_NEW || return $(THROW $?)
-
 }
 
 retreive_data() {
@@ -86,9 +84,9 @@ compose_primary_commands() {
     [ "$ROOTENV" = "$_CELL" ] && append _CMDS "quiet $QLEXEC/qb-edit -F -c $_NEWNAME -p ROOTENV $_NEWNAME"
 
     # Modify jail.conf
-    if [ -e "$_JCONF_OLD" ] ; then
+    if [ -e "$JCONF" ] ; then
         # The jail block inside of the jail.conf is named too: `<cell> {`
-        append _CMDS "mv $_JCONF_OLD $_JCONF_NEW"
+        append _CMDS "mv $JCONF $_JCONF_NEW"
         append _CMDS "sed -i '' -E \"/^[[:blank:]]*$_CELL[[:blank:]]*[{]/s/$_CELL/$_NEWNAME/\" $_JCONF_NEW"
     fi
 }
