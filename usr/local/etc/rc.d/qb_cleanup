@@ -29,12 +29,12 @@ qb_cleanup_start() {
 	done
 
 	# Remove lingering EPHM datasets in qubsd's zroot
-	for _ephm in $(zfs list -Hro name "$_r_zfs" | grep -i "ephm") ; do
+	for _ephm in $(zfs list -Hro name "$_r_zfs" | grep -E "^$_r_zfs/EPHM-") ; do
 		mute zfs destroy -rRf $_ephm
 	done
 
 	# Remove lingering EPHM datasets in qubsd's zusr
-	for _ephm in $(zfs list -Hrt all -o name "$_p_zfs" | grep -i "ephm") ; do
+	for _ephm in $(zfs list -Hro name "$_p_zfs" | grep -E "^$_p_zfs/EPHM-") ; do
 		mute zfs destroy -rRf $_ephm
 	done
 
