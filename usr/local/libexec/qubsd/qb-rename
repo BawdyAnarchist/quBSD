@@ -127,7 +127,7 @@ main() {
     execute_commands "$_CMDS" || return $(THROW $?)
 
     # Inform rename is complete
-    is_dry_run || { MSG complete ; cat $ERR ;}
+    is_dry_run || MSG complete
     return 0
 }
 

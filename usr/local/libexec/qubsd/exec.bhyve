@@ -106,8 +106,7 @@ main_start() {
 
     # Unlike a jail, the VM doesnt depend on `created`. Report a network failure, but return 0
     if ! life_bhyve_created $_CELL ; then
-        MSG ${_fn}_net $_CELL
-        [ -z "$QB_QUIET" ] && cat $ERR
+        [ -z "$QB_QUIET" ] && MSG -e ${_fn}_net $_CELL
     fi
     return 0
 }

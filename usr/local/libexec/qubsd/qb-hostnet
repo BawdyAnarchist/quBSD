@@ -54,7 +54,7 @@ compose_commands() {
 		    append _CMDS "pfctl -f $_PF_PASS"
 
             # _TIMEOUT of 0 means do not revert (no more _CMDS to add)
-	        [ "$_TIMEOUT" = "0" ] && MSG no_timeout
+	        [ "$_TIMEOUT" = "0" ] && MSG no_timeout && return 0
             append _CMDS "timeout_wait_loop &"
         ;;
 

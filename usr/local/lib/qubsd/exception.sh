@@ -18,22 +18,25 @@ clear_err() { rm -f $ERR ; return 0 ;}
 # Helper function for THROW and MSG, to compile the _msg to be dispositioned
 # Dynamically scoped from the caller: _msg _msg_code _err_code _args. Positionals are the printf args
 _get_msg() {
-    # Find the message in $MESSAGES. It must be surrounded by colons `:_msg_code:`
-    _msg=$(awk -v code=":$_msg_code:" '
-        $1 == code { found=1; next }
-        found && /^\/END\// { exit }
-        found { print }' $MESSAGES 2>/dev/null)
+    # A _msg that already exists is an internal error from the caller. Otherwise look it up
+    if [ -z "$_msg" ] && [ "$_msg_code" ] ; then
+        # Find the message in $MESSAGES. It must be surrounded by colons `:_msg_code:`
+        _msg=$(awk -v code=":$_msg_code:" '
+            $1 == code { found=1; next }
+            found && /^\/END\// { exit }
+            found { print }' $MESSAGES 2>/dev/null)
 
-    if [ -z "$_msg" ] ; then
-        _msg="Internal error, function <$_fn>. Message <$_msg_code> not found. Check \$MESSAGES"
-    else
-        # The count of '%s' in the $MESSAGE should match the positionals passed to THROW/MSG
-        # WARNING: Usage of '%' in a message will cause printf errors, unless its a literal '%%'
-        _args=$(echo "$_msg" | awk '{n += gsub(/%s/, "&")} END{print n+0}')
-        if [ "$_args" = "$#" ] ; then
-            _msg=$(printf "$_msg\n" "$@")
+        if [ -z "$_msg" ] ; then
+            _msg="Internal error, function <$_fn>. Message <$_msg_code> not found. Check \$MESSAGES"
         else
-            _msg="Internal error, function <$_fn>. Message <$_msg_code> wants $_args args, got $#"
+            # The count of '%s' in the $MESSAGE should match the positionals passed to THROW/MSG
+            # WARNING: Usage of '%' in a message will cause printf errors, unless its a literal '%%'
+            _args=$(echo "$_msg" | awk '{n += gsub(/%s/, "&")} END{print n+0}')
+            if [ "$_args" = "$#" ] ; then
+                _msg=$(printf "$_msg\n" "$@")
+            else
+                _msg="Internal error, function <$_fn>. Message <$_msg_code> wants $_args args, got $#"
+            fi
         fi
     fi
 
@@ -43,7 +46,7 @@ _get_msg() {
     return 0
 }
 
-# Primary error, message, and tracing system
+# Primary error reporting system
 THROW() {
     local _err_code="$1" _msg_code="$2" _msg= _args= IFS
     unset IFS  # Prevent any custom/stray IFS from causing delimiting errors
@@ -56,7 +59,7 @@ THROW() {
         && _err_code=9 && _msg="Internal error: THROW called with missing or invalid error code"
 
     # A bare `THROW $?` has no _msg_code. It only produces a _msg under QB_TRACE
-    [ -z "$_msg" ] && [ "$_msg_code" ] && _msg=$(_get_msg "$@")
+    _msg=$(_get_msg "$@")
 
     # Write _msg to $ERR with a 2-space indentation
     [ "$_msg" ] && printf '%s\n' "$_msg" | sed "s/^/  /" >> $ERR
