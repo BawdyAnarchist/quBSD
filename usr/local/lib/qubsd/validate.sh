@@ -96,6 +96,8 @@ validate_param_ipv4() {
     esac
     [ "$_level" -le 1 ] && return 0
 
+    [ "$_cell" ] || return $(THROW 151 _generic "Level 2+ check requires '_cell' name")
+
     # VM with CIDR is harmless, but warn user to prevent belief that it can be set like this
     _type=$(ctx_get ${_pfx}TYPE)
     [ "$_type" = "VM" ] && WARN $_fn && return 0  # No addtl checks for impotent IPV4
@@ -103,7 +105,7 @@ validate_param_ipv4() {
     # Jails only. Pull relevant gateway information required for config/runtime guarantees
     _gw=$(query_cell_param "$_cell" GATEWAY) || return $(THROW 151 _invalid "$_param" "$_value")
     _gw_type=$(query_cell_type $_gw) || return $(THROW 151 _invalid "$_param" "$_value")
-    _cli_confs=$(query_gw_client_configs $_gw | sed -E "s#$D_CELLS/$_cell( |\$)##")
+    _cli_confs=$(query_gw_client_configs $_gw | sed -E "s#$QCONF( |\$)##")
 
     # Static config checks
     [ "$_gw" = "none" ] && return 0   # Nothing further to check

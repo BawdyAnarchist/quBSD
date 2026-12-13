@@ -52,7 +52,7 @@ retrieve_data() {
     # If _CELL, then we dont need to the full _PARAMS list. Otherwise, _PARAMS were requested
     if [ "$_CELL" ] ; then
         ctx_bootstrap_cell $_CELL
-        _NON_DEFAULTS=$(grep -Eo "^.*=" $D_CELLS/$_CELL | tr -d '=')
+        _NON_DEFAULTS=$(grep -Eo "^.*=" $QCONF | tr -d '=')
         [ "$_SNAPS" ] && query_rootsnaps $R_DSET && query_persistsnaps $P_DSET
         [ "$_ZFS" ] && query_datasets "$R_DSET $P_DSET"
     else

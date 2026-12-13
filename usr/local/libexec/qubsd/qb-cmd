@@ -113,7 +113,7 @@ _resolve_socket() {
         host)
             # Make sure the proper nullfs mount is present
             mount | grep -Eqs "/tmp/.X11-unix on $R_MNT/tmp/.X11-unix" \
-                || return $(THROW 4 no_host_x11_mount $_CELL $D_JAILS/$_CELL)
+                || return $(THROW 4 no_host_x11_mount $_CELL $JCONF)
             query_x11_host_socket || return $(THROW $?)
         ;;
         new)
@@ -122,7 +122,7 @@ _resolve_socket() {
 
             # Make sure the proper nullfs mount is present
             mount | grep -Eqs "$D_QX11/$_CELL/.X11-unix on $R_MNT/tmp/.X11-unix" \
-                || return $(THROW 4 no_jail_x11_mount $_CELL $D_JAILS/$_CELL)
+                || return $(THROW 4 no_jail_x11_mount $_CELL $JCONF)
 
             _jid=$(query_jail_id $_CELL) || return $(THROW $?)
             while [ $_int -le 99 ] ; do

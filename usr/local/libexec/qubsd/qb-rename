@@ -80,7 +80,7 @@ compose_primary_commands() {
     fi
 
     # Modify qconf. Rootenvs use self for their own ROOTENV entry
-    [ -e "$D_CELLS/$_CELL" ] && append _CMDS "mv $D_CELLS/$_CELL $D_CELLS/$_NEWNAME"
+    [ -e "$QCONF" ] && append _CMDS "mv $QCONF $D_CELLS/$_NEWNAME"
     [ "$ROOTENV" = "$_CELL" ] && append _CMDS "quiet $QLEXEC/qb-edit -F -c $_NEWNAME -p ROOTENV $_NEWNAME"
 
     # Modify jail.conf
