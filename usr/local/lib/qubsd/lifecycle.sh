@@ -299,8 +299,8 @@ life_supervise_ephmjail() {
 	life_stop_cell "$_cell" > /dev/null 2>&1
 	zfs destroy -rRf $R_ZFS/$_cell > /dev/null 2>&1
 	zfs destroy -rRf $P_ZFS/$_cell > /dev/null 2>&1
-	sed -i '' -E "/^${_cell}[[:blank:]]/d" $QCONF
-	rm $JCONF
+	sed -i '' -E "/^${_cell}[[:blank:]]/d" $D_CELLS/$_cell
+    rm -f $D_CELLS/$_cell $D_JAILS/$_cell
 	rm_errfiles
 	exit 0
 }

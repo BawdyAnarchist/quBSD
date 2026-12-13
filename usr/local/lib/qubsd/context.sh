@@ -63,9 +63,9 @@ ctx_load_params() {
 
     # Source base defaults, type defaults, and finally cell QCONF. Order matters
     _type_defs=$(ctx_get DEF_${_type})
-    [ -e "$DEF_BASE" ]   && . $DEF_BASE
-    [ -e "$_type_defs" ] && . $_type_defs
-    [ -e "$QCONF" ]      && . $QCONF
+    [ -e "$DEF_BASE" ]       && . $DEF_BASE
+    [ -e "$_type_defs" ]     && . $_type_defs
+    [ -e "$D_CELLS/$_cell" ] && . $D_CELLS/$_cell
 
     # Avoid looping over PARAMS. Sed prints a variable assignment expression, then we evaluate it
     eval $(echo $_params_type | sed -E "s|$_pfx([^[:blank:]]+)|$_pfx\1=\\\$\1|g")  # Good magic
