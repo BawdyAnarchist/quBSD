@@ -29,6 +29,16 @@ append() {
     eval "$_cmdvar=\"\${$_cmdvar:+\${$_cmdvar}\$_nl}\$_newcmd\""
 }
 
+pop() {
+    local _pop_val _nl=$'\n'
+    eval "_pop_val=\${$1}"
+    case "$_pop_val" in
+        *"$_nl"*) _pop_val="${_pop_val%"$_nl"*}" ;;
+        *) _pop_val= ;;
+    esac
+    eval "$1=\$_pop_val"
+}
+
 # _CMDS are constructed to separate commands by lines, not semicolons. Thus, each line can be
 # read with some combo of: printed/executed; while preserving and printing any failure lines.
 execute_commands() {
@@ -235,7 +245,7 @@ life_supervise_xephyr() {
     # Bridge first. socat only dials Xephyr when a client connects, so it can listen ahead of it
     socat UNIX-LISTEN:$_jsock,fork,unlink-close,mode=0666 UNIX-CONNECT:/tmp/.X11-unix/X$_socket &
     _socat_pid=$!
-    trap_push "kill -15 $_socat_pid"
+    append TRAP "kill -15 $_socat_pid"
 
     # -displayfd: Xephyr writes its display number to fd 3 at the moment it accepts clients.
     # The read returns then, or fails on EOF if Xephyr died first. No sleep, nothing connects
@@ -243,7 +253,7 @@ life_supervise_xephyr() {
     Xephyr -extension MIT-SHM -extension XVideo -extension XVideo-MotionCompensation -extension GLX \
         -resizeable -terminate -no-host-grab -displayfd 3 :$_socket 3> $_fifo > /dev/null 2>&1 &
     _xephyr_pid=$!
-    trap_push "kill -15 $_xephyr_pid"
+    append TRAP "kill -15 $_xephyr_pid"
     read -r _disp < $_fifo ; rm -f $_fifo
     [ "$_disp" = "$_socket" ] || exit 1
 
@@ -257,7 +267,7 @@ life_supervise_xephyr() {
     # so any earlier client or probe (xrdb, xdpyinfo, a bare connect) would take the display down
     jexec -l -U $_user $_cell env DISPLAY=:$_socket bspwm -c /usr/local/etc/X11/bspwmrc &
     _bspwm_pid=$!
-    trap_push "kill -15 $_bspwm_pid"
+    append TRAP "kill -15 $_bspwm_pid"
 
     # Xephyr exits when its window is closed. Monitor that, and the existence of the jail
     while sleep 1 ; do

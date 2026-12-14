@@ -117,26 +117,19 @@ FATAL() {
 
 ################################### AUTOMATED TRAP MANAGEMENT ######################################
 
-# Set $TRAP as a command variable. Now we can operate on the variable instead of `trap` itself
-trap_init() { trap 'eval "$TRAP"' $TRAP_SIGS ;}
-
-# Remove the most recent command pushed to $TRAP. Semicolons indicate command separation
-trap_pop() { TRAP=${TRAP#*;} ;}
-
-# Push a new command to $TRAP. This is the only truly dangerous aspect of exception.sh.
-# Use with caution, sanitize variables inputs. Evaluate them immediately. Do not use indirection.
-trap_push() {
-    # Minimal sanitization. Args must be present, no semicolons
-    if ! assert_args_set 1 "$1" ; then
-        echo "Internal Error: < $_fn >. Attempted trap_push without passing any arguments."
-        exit 3
-    elif echo "$1" | grep -qs ';' ; then
-        echo "Internal Error: < $_fn >. trap_push was passed arguments containing a semicolon."
-        echo "This is inherently dangerous for trap_pop and the eval embedded in trap management."
-        exit 3
-    fi
-    TRAP="$1 ; $TRAP"
+# Run the TRAP stack: newest entry first, every entry runs, QB_DRY_RUN does not apply.
+# The stack is consumed as it runs, so a second call does nothing
+trap_run() {
+    local _cmd _nl=$'\n'
+    while [ "$TRAP" ] ; do
+        _cmd="${TRAP##*"$_nl"}"
+        pop TRAP
+        eval "$_cmd"
+    done
+    return 0
 }
+
+trap_init() { trap 'trap_run' $TRAP_SIGS ;}
 
 
 ############### CONVENIENCE FUNCTIONS FOR FLOW MANAGEMENT AND GLOBAL HOUSEKEEPING ##################
@@ -146,7 +139,7 @@ make_tmp() {
     local _fn="make_tmp" _name="$1"
     assert_args_set 1 "$_name" || return $(THROW $?)
     eval $_name=$(mktemp $D_QTMP/${0##*/}.XXX)
-    eval trap_push \"rm -f \${$_name}\"
+    eval append TRAP \"rm -f \${$_name}\"
 }
 
 

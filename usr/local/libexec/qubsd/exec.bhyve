@@ -93,7 +93,7 @@ main_start() {
 
     # From here until bhyve is up, any failure (or ^C) returns the host to its resting state.
     # A signal must abort, not resume after cleanup. So they `exit`, and EXIT trap runs the stop
-    is_dry_run || trap_push "$_EXEC stop"
+    is_dry_run || append TRAP "$_EXEC stop"
     trap 'exit 1' HUP INT TERM QUIT
 
     life_bhyve_prepare  $_CELL || return $(THROW $?)
@@ -102,7 +102,7 @@ main_start() {
     await_bhyve                || return $(THROW $?)
 
     # VM is up, and the trapdoor owns its teardown now. Remove the stop trap
-    is_dry_run || trap_pop
+    is_dry_run || pop TRAP
 
     # Unlike a jail, the VM doesnt depend on `created`. Report a network failure, but return 0
     if ! life_bhyve_created $_CELL ; then

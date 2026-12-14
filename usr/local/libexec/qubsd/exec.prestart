@@ -80,7 +80,7 @@ main1() {
     cp "$0" $R_MNT/tmp/qb_prestart.sh && chmod +x $R_MNT/tmp/qb_prestart.sh
 
     # Pop exec.release from the trap
-    trap_pop
+    pop TRAP
     return 0
 }
 
@@ -95,7 +95,7 @@ main1() {
 _CELL=$1
 RT_CTX=$D_RUNTM/$_CELL/ctx.conf
 trap_init
-trap_push "$QLEXEC/exec.release $_CELL"   # Cleanup mounts and runtime
+append TRAP "$QLEXEC/exec.release $_CELL"   # Cleanup mounts and runtime
 
 main1 || FATAL
 exit 0   # Script exits success, to not abort jail startup
