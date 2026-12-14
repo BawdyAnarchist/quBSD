@@ -118,7 +118,6 @@ FATAL() {
 ################################### AUTOMATED TRAP MANAGEMENT ######################################
 
 # Run the TRAP stack: newest entry first, every entry runs, QB_DRY_RUN does not apply.
-# The stack is consumed as it runs, so a second call does nothing
 trap_run() {
     local _cmd _nl=$'\n'
     while [ "$TRAP" ] ; do
@@ -129,6 +128,8 @@ trap_run() {
     return 0
 }
 
+# A signal only calls `exit 1`, which triggers EXIT. Without that, the script would resume.
+# `append TRAP "cmd"` adds a cleanup. `pop TRAP` removes the newest one.
 trap_init() { trap 'trap_run' EXIT ; trap 'exit 1' HUP INT TERM QUIT ;}
 
 
