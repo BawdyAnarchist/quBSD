@@ -129,7 +129,7 @@ trap_run() {
     return 0
 }
 
-trap_init() { trap 'trap_run' $TRAP_SIGS ;}
+trap_init() { trap 'trap_run' EXIT ; trap 'exit 1' HUP INT TERM QUIT ;}
 
 
 ############### CONVENIENCE FUNCTIONS FOR FLOW MANAGEMENT AND GLOBAL HOUSEKEEPING ##################

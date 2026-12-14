@@ -94,7 +94,6 @@ main_start() {
     # From here until bhyve is up, any failure (or ^C) returns the host to its resting state.
     # A signal must abort, not resume after cleanup. So they `exit`, and EXIT trap runs the stop
     is_dry_run || append TRAP "$_EXEC stop"
-    trap 'exit 1' HUP INT TERM QUIT
 
     life_bhyve_prepare  $_CELL || return $(THROW $?)
     life_bhyve_prestart $_CELL || return $(THROW $?)
