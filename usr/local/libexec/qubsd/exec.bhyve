@@ -92,7 +92,6 @@ main_start() {
     fi
 
     # From here until bhyve is up, any failure (or ^C) returns the host to its resting state.
-    # A signal must abort, not resume after cleanup. So they `exit`, and EXIT trap runs the stop
     is_dry_run || append TRAP "$_EXEC stop"
 
     life_bhyve_prepare  $_CELL || return $(THROW $?)
@@ -157,6 +156,9 @@ main_trapdoor() {
     exec 9>&-
 
     mute ctx_load_file $RT_CTX || return $(THROW $?)
+
+    # The trapdoor must outlive a signal, or the release (below) never happens
+    trap ':' HUP INT TERM QUIT
 
     run_bhyve ; _rc=$?   # Blocks for the entire life of the VM
 

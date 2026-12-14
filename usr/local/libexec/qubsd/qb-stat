@@ -4,8 +4,7 @@
 
 trap_init
 
-# trap_init alone would run the cleanup, and then resume the loop. A signal must end the script
-# instead. The EXIT trap still performs the cleanup of $ERR and the temp files
+# ^C is the normal way out of qb-stat, so a signal exits 0 instead of trap_init's default of 1
 trap 'exit 0' HUP INT TERM QUIT
 
 parse_args() {
