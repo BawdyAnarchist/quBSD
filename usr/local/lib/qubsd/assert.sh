@@ -38,7 +38,7 @@ assert_bhyveopts() {
 # Impossible to fully assert bhyve_custm parameter user inputs. But some guarantees can be provided
 assert_bhyve_custm() {
     local _fn="assert_bhyve_custm" _val="$1"
-    echo "$_val" | grep -Eqs "^[a-zA-Z0-9 -/_:,.=+]*$" || return $(THROW 31 $_fn)
+    echo "$_val" | grep -Eqs '^[a-zA-Z0-9 #/_:,.=+-]*$' || return $(THROW 31 $_fn)
 }
 
 assert_bool_tf() {
@@ -96,7 +96,7 @@ assert_class() {
 assert_cpuset() {
     local _fn="assert_cpuset"
     # Test for negative numbers and dashes in the wrong place
-    echo "$1" | grep -Eq "(,,+|--+|,-|-,|,[ \t]*-|^[^[:digit:]])" && return $(THROW 21 $_fn)
+    echo "$1" | grep -Eqs '^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$' || return $(THROW 21 $_fn)
     return 0
 }
 
