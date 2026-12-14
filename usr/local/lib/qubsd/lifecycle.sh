@@ -29,6 +29,7 @@ append() {
     eval "$_cmdvar=\"\${$_cmdvar:+\${$_cmdvar}\$_nl}\$_newcmd\""
 }
 
+# Remove the newest (last) line from a command stack. The inverse of `append`
 pop() {
     local _pop_val _nl=$'\n'
     eval "_pop_val=\${$1}"

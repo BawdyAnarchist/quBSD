@@ -303,7 +303,7 @@ rootstrap_bsdvm() {
 configure_bsdvm_zusr() {
 	# Rough function for VM reconfiguration. Will eventually be made more robust for installer and qb-create
 	# Creates the zusr zvol, and configures it
-	local _fn="configure_vm_zusr" _fn_orig="$_FN" _FN="$_FN -> $_fn"
+	local _fn="configure_bsdvm_zusr" _fn_orig="$_FN" _FN="$_FN -> $_fn"
 	while getopts d:qV _opts ; do case $_opts in
 		d) local _dircopy="$OPTARG" ;;
 		q) local _q='-q' ;;
