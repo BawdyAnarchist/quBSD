@@ -31,7 +31,6 @@ readonly ERR="$D_QERR/$BASENAME.$$.err"
 readonly MESSAGES="$D_QMSG/lib*.msg $D_QMSG/$BASENAME.msg"
 TRAP="rm -f $ERR"   # append/pop TRAP modify the stack
 readonly TRAP_SIGS="HUP INT TERM QUIT EXIT"
-readonly TRAP_CNT=0  # Current line count of commands in TRAP
 readonly DEBUG_PATH="/root/debug"
 readonly LOG_PATH="/root/loglog"
 
