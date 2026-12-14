@@ -5,7 +5,7 @@
 _CELL=$1
 RT_CTX=$D_RUNTM/$_CELL/ctx.conf
 trap_init
-trap_push "rm -rf $D_RUNTM/$_CELL"  # Trap here, because RT_CTX might already exist
+append TRAP "rm -rf $D_RUNTM/$_CELL"  # Trap here, because RT_CTX might already exist
 
 resolve_runtime_context() {
     local _fn="resolve_runtime_context"
@@ -71,7 +71,7 @@ main() {
     execute_commands "$_CMDS" || return $(THROW $?)
 
     # Successful completion of all tasks. Keep RT_CTX by removing it from the trap stack
-    is_dry_run || trap_pop
+    is_dry_run || pop TRAP
 
     return 0
 }

@@ -5,7 +5,7 @@
 _CELL=$1
 RT_CTX=$D_RUNTM/$_CELL/ctx.conf
 trap_init
-trap_push "rm -rf $D_RUNTM/$_CELL"
+append TRAP "rm -rf $D_RUNTM/$_CELL"
 
 # Extra safety mechanism to prevent lingering mounts or cleanup rare kill -9
 compose_cleanup_cmds() {
