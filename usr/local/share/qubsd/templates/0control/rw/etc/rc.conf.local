@@ -1,4 +1,0 @@
-# quBSD. 0control serves DHCP to jails for IP to initiate SSH connections 
-sshd_enable="NO"            # sshd unnecessary. cjail makes outbound, not inbound connections
-qubsd_dhcp_enable="NO"
-local_unbound_enable="NO"   # 0control doesnt serve DNS
