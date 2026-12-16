@@ -5,7 +5,7 @@
 
 # Dereferences a variable name (resolves the indirection to its final value)
 ctx_get() {
-    eval echo \"\${$1}\"
+    eval "printf '%s\n' \"\${$1}\""
 }
 
 # Unset PARAMS based on optional prefix [-p] and PARAM_LIST [-P], or defaults to global constants
@@ -20,12 +20,12 @@ ctx_unset() {
     # Guarnatee sanitary inputs
     assert_args_set 1 "$1" || return $(THROW $?)   # _pfx must not be null in this function
     assert_pfx "$1" || return $(THROW $?)
-    [ "$_params" ] && assert_params "$_params"
+    [ "$_params" ] && { assert_params "$_params" || return $(THROW $?) ;}
 
     # Resolve passed variables and unset them
     _pfx="$1" && unset $_pfx   # Unset cellname inside _pfx
     : ${_params:="$PARAMS_ALL,$CONTEXT"}
-    unset $(echo "$_params" | sed "s/,/ /g; s/^/$_pfx/; s/ / $_pfx/g")
+    unset $(printf '%s\n' "$_params" | sed "s/,/ /g; s/^/$_pfx/; s/ / $_pfx/g")
 
     return 0
 }
@@ -57,7 +57,7 @@ ctx_load_params() {
 
     # Don't clobber globals during sourcing. This MUST come first
     if [ "$_pfx" ] ; then
-        local $(echo $PARAMS_ALL | sed "s/,/ /g")
+        local $(printf '%s\n' "$PARAMS_ALL" | sed "s/,/ /g")
         eval $_pfx=$_cell    # Simple way to get the cellname of a loaded context prefix
     fi
 
@@ -68,7 +68,7 @@ ctx_load_params() {
     [ -e "$D_CELLS/$_cell" ] && . $D_CELLS/$_cell
 
     # Avoid looping over PARAMS. Sed prints a variable assignment expression, then we evaluate it
-    eval $(echo $_params_type | sed -E "s|$_pfx([^[:blank:]]+)|$_pfx\1=\\\$\1|g")  # Good magic
+    eval $(printf '%s\n' "$_params_type" | sed -E "s|$_pfx([^[:blank:]]+)|$_pfx\1=\\\$\1|g")  # Good magic
 
     # Establish cell-specific dataset names based on R_ZFS and P_ZFS
     _r_dset=$(ctx_get ${_pfx}R_ZFS)/$_cell
@@ -98,7 +98,7 @@ ctx_load_file() {
     . $_file  # Source the file
 
     # Avoid looping over PARAMS. Sed resolves a valid expression, then evaluates it
-    eval $(echo $_params | sed -E "s|([^[:blank:]]+)|$_pfx\1=\\\$\1|g") # Good magic
+    eval $(printf '%s\n' "$_params" | sed -E "s|([^[:blank:]]+)|$_pfx\1=\\\$\1|g") # Good magic
     return 0
 }
 
@@ -142,7 +142,7 @@ ctx_validate_params() {
     # If no PARAMS were passed, use the appropriate TYPE set and supplemental context globals
     : ${_params:="$(ctx_get ${_pfx}PARAMS_TYPE),$CTX_VALIDATE"}
 
-    for _param in $(echo $_params | tr ',' ' ') ; do
+    for _param in $(printf '%s\n' "$_params" | tr ',' ' ') ; do
         unset _value  # Unset to prevent stale values from polluting the validation
         eval  _value="\${${_pfx}$_param}"
 
@@ -195,12 +195,12 @@ ctx_write_runtime() {
     # Resolve the context values, generate the _rt_ctx lines, and write it
     : ${_params:="$(ctx_get ${_pfx}PARAMS_TYPE),$CONTEXT"}
 
-    for _param in $(echo "$_params" | tr ',' ' ') ; do
+    for _param in $(printf '%s\n' "$_params" | tr ',' ' ') ; do
         _val=$(ctx_get ${_pfx}$_param)
         eval _line='$_param=\"$_val\"'
-        _ctx="$(printf "%b" "$_ctx" "\n$_line")"
+        append _ctx "$_line"
     done
-    echo "$_ctx" > $_rt_ctx
+    printf '%s\n' "$_ctx" > $_rt_ctx
     return 0
 }
 
@@ -218,7 +218,7 @@ ctx_runtime_upsert() {
 
     # DEL/ADD avoids potential syntax pollution inherent to sed search-and-replace
     sed -i '' -E "/^$_key=/d" $_rt_ctx || return $(THROW 1 _generic "Failed to update: $_rt_ctx")
-    echo "$_key=\"$_val\"" >> $_rt_ctx
+    printf '%s\n' "$_key=\"$_val\"" >> $_rt_ctx
     return 0
 }
 
