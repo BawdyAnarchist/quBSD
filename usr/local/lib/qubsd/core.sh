@@ -123,7 +123,7 @@ exec_cmd() {
 
 
 ####################################################################################################
-########################################  MESSAGING SYSTEM  ########################################
+#################################  EXCEPTION AND MESSAGING SYSTEM  #################################
 ####################################################################################################
 
 # Strong control over stdout/stderr suppression. Prepend these to noisy commands.
@@ -309,7 +309,7 @@ DEBUG_STOP() {
 
 # Milliseconds to complete a command. Assuming low system load, should usually be +/- .5ms precision
 # FreeBSD /bin/sh `time` builtin only provides centiseconds
-elapsed() {
+ELAPSED() {
     local _return _date=$(date +%s.%N)
     "$@"
     _return=$?

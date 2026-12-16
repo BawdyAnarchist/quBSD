@@ -10,10 +10,12 @@ CAPS: Globals defined via libraries (with a few exceptions). This includes not o
 \_\_lower: Dynamically scoped by the caller via a _helper_function, for sibling functions of the caller.
 
 ## Functions
-Library functions are generally all snake\_case. Functions which serve as helpers for only one function (for cleaner modularization) should be preceded with an underscore: `_lib_helper_func()`. Only the exception functions: THROW, MSG, PASS, TRY, FATAL should be in CAPS SNAKE\_CASE, due to their unique nature.
+Standard library functions are generally snake\_case. Functions which serve as helpers for only one function (for cleaner modularization) should be preceded with an underscore: `_lib_helper_func()`.
 
-With the exception of the above CAPS macro-ish functions, all others must begin with the following line:
-`local _fn="funct_name"`
+Diagnostic functions; and exception/messaging functions in core.sh are in CAPS\_SNAKE\_CASE, due to their unique nature. Diagnostics become easier to see/lint before committing. The THROW, PASS, TRY, FATAL are all fault-related flow control. MSG is not directly flow control, but a sibling of THROW, and belongs in the same grouping,for consistency
+
+With the exception of the above CAPS functions, all others must begin with the following line:
+`local _fn="funct_name"`. This isnt always strictly important for functionality, as not all functions have THROW, but linting and consistency make it worth strict adherence.
 
 
 ### Passing context PARAMETERS into library functions
@@ -33,7 +35,7 @@ However, some future composition might depend on a state mutation (such as start
 These functions all live in core.sh
 
 ## core.sh
-Implements the core part of the quBSD framework. It's context blind, portable, and except for `local` and `elapsed`, entirely POSIX. There are a number of MACRO-like functions here, which fundamentally alter code flow as opposed to modifying variables, inputs/outputs, or switches. For this reason they are in CAPS. The THROW/PASS/FATAL system provides for:
+Implements the core part of the quBSD framework. It's context blind, portable, and except for `local` and `ELAPSED`, entirely POSIX. There are a number of MACRO-like functions here, which fundamentally alter code flow as opposed to modifying variables, inputs/outputs, or switches (as mentioned earlier). Message/exception system provides for:
 - useful return codes for callers
 - caller flexibility to accept/reject certain errors
 - optional stack trace on failure
