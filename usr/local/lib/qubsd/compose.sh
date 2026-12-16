@@ -9,7 +9,7 @@ compose_start_cell_cmds() {
 
     while getopts :r _opt ; do case $_opt in
         r) _rt=true ;;
-        *) return $(THROW 8 _internal1) ;;
+        *) return $(THROW 8 invalid_opt) ;;
     esac ; done ; shift $(( OPTIND - 1 ))
 
     _cell="$1" _pfx="$2"
@@ -40,7 +40,7 @@ compose_stop_cell_cmds() {
 
     while getopts :r _opt ; do case $_opt in
         r) _rt=true ;;
-        *) return $(THROW 8 _internal1) ;;
+        *) return $(THROW 8 invalid_opt) ;;
     esac ; done ; shift $(( OPTIND - 1 ))
 
     _cell="$1" _pfx="$2"

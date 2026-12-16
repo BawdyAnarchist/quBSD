@@ -129,7 +129,7 @@ assert_int_comparison() {
         G) assert_integer "$OPTARG" && _G="$OPTARG" || return $(THROW 13 _internal3 "$OPTARG") ;;
         l) assert_integer "$OPTARG" && _l="$OPTARG" || return $(THROW 13 _internal3 "$OPTARG") ;;
         L) assert_integer "$OPTARG" && _L="$OPTARG" || return $(THROW 13 _internal3 "$OPTARG") ;;
-        *) return $(THROW 8 _internal1) ;;  # getopts warning suppressed because we handle it here
+        *) return $(THROW 8 invalid_opt) ;;  # getopts warning suppressed because we handle it here
     esac  ;  done  ;  shift $(( OPTIND - 1 ))
 
     assert_integer "$1" && _val="$1" || return $(THROW 13 _internal3 "$1")
