@@ -76,8 +76,10 @@ main1() {
 
     ctx_load_file $RT_CTX || return $(THROW $?)
 
-    # Copy/prepare the script to be run later by exec.created
+    # Copy/prepare the scripts to be run later by exec.created or rc.d
     cp "$0" $R_MNT/tmp/qb_prestart.sh && chmod +x $R_MNT/tmp/qb_prestart.sh
+    install -m 555 $QLEXEC/qubsd-netconfd.sh $R_MNT/usr/local/bin
+    install -m 555 $QLEXEC/qubsd-netconfd    $R_MNT/usr/local/etc/rc.d
 
     # Pop exec.release from the trap
     pop TRAP
