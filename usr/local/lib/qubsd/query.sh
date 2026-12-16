@@ -113,7 +113,7 @@ query_file_keyval() {
     assert_args_set 2 "$1" "$2" && _param="$1" _file="$2" || return $(THROW $?)
 
     _val=$(sed -En "s/^[ \t]*$_param=\"(.*)\"[ \t]*/\1/p" $_file)
-    [ "$_val" ] && echo $_val && return 0
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0
     return 1
 }
 
