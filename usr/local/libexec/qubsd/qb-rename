@@ -40,13 +40,13 @@ retreive_data() {
     # Figure out which jails should be restarted
     for _cell in $_CELL $_CLIENTS $_ROOT_FOR $_TMPL_FOR ; do
         if is_cell_running "$_cell" ; then
-            [ "$_cell" = "$_CELL" ] && _RESTARTS="$_cell $_RESTARTS" && continue
-            [ "$_NO_RESTART" ] || _RESTARTS="$_RESTARTS $_cell"
+            [ "$_cell" = "$_CELL" ] && append _RESTARTS "$_cell" && continue
+            [ "$_NO_RESTART" ] || append _RESTARTS "$_cell"
         fi
     done
 
     if [ "$_RESTARTS" ] ; then
-        _RESTARTS="$(echo $_RESTARTS | tr ' ' '\n' | sort -u)"
+        _RESTARTS="$(printf '%s\n' "$_RESTARTS" | sort -u)"
         MSG onjails $_CELL "$_RESTARTS"
         op_user_continue || return $(THROW $? exiting)
     fi

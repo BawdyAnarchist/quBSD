@@ -68,8 +68,7 @@ parse_args() {
     _NET=$(printf "%b"      "${_C_RED}##${_CB_RED}        H O S T  I S  N E T W O R K  C O N N E C T E D !!       ${_C_OFF}${_C_RED}##${_C_OFF}")
     _AWIN=$(printf "%b"     "${_C_GRN}-------------------------  ACTIVE WINDOW: %s  ---------------------------${_C_OFF}")
 
-    # Temp files for building the status report
-    make_tmp _TMP1   # Rows of the table. One line for each cell
+    # Temp file for building the status report
     make_tmp _TMP2   # The finished frame, so that it can be printed all at once
     return 0
 }
@@ -94,7 +93,7 @@ query_zfs_usage() {
     local _fn="query_zfs_usage" _parent="$1"
     case " $_ZPARENTS " in *" $_parent "*) return 0 ;; esac  # No need to re-query
     _ZPARENTS="$_ZPARENTS $_parent"
-    _ZUSAGE=$(echo "$_ZUSAGE" ; hush zfs list -Hpr -o name,used,usedbysnapshots $_parent)
+    append _ZUSAGE "$(hush zfs list -Hpr -o name,used,usedbysnapshots $_parent)"
     return 0
 }
 
@@ -193,9 +192,8 @@ retrieve_data() {
 
     # Each refresh starts over. Nothing stale on screen, and $ERR cant grow for as long as we run
     clear_err
-    unset CELLS CELLS_QPATHS _PROCS _ZUSAGE _ZPARENTS _HOST_STATS
+    unset CELLS CELLS_QPATHS _PROCS _ZUSAGE _ZPARENTS _HOST_STATS _ROWS
     query_qconf_cells_and_paths   # Sets global CELLS. Host isnt a part of it
-    : > $_TMP1
 
     # Assemble the full stats of all cells
     for _cell in $CELLS host ; do
@@ -233,7 +231,7 @@ retrieve_data() {
         done
 
         # Host isnt sorted with the cells. It's kept apart, for the bottom of the table
-        [ "$_cell" = "host" ] && _HOST_STATS="$_line" || echo "$_line" >> $_TMP1
+        [ "$_cell" = "host" ] && _HOST_STATS="$_line" || append _ROWS "$_line"
     done
 
     # Host status (active window, _ISNET, _ISCAM, _ISMIC)
@@ -250,8 +248,11 @@ print_data() {
     # Assemble the whole frame beforehand, so that the terminal is only blank for an instant
     {
         # Sort -b ignores leading spaces, -f ignores case. Header is highlighted after alignment
-        { echo "$_COLS" ; sort $_SORT $_TMP1 ; [ "$_HOST_STATS" ] && echo "$_HOST_STATS" ;} \
-            | column -t | sed "1s/.*/${_HI_ON}&${_HI_OFF}/"
+        {
+            echo "$_COLS"
+            [ "$_ROWS" ] && printf '%s\n' "$_ROWS" | sort $_SORT
+            [ "$_HOST_STATS" ] && echo "$_HOST_STATS"
+        } | column -t | sed "1s/.*/${_HI_ON}&${_HI_OFF}/"
 
         printf "$_AWIN\n" "${_XWIN:--}"   # Print name of the active X window
 

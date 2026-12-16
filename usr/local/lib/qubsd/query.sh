@@ -333,7 +333,7 @@ query_rootsnaps() {
 
     # For each snapshot passed, see if it's present. Assemble list of non-present snapshot
     for _dset in $_dsets ; do
-        echo_grep -q "$ROOTSNAPS" $_dset || _pull="$_pull $_dset"
+        printf '%s\n' "$ROOTSNAPS" | grep -q "^$_dset@" || _pull="$_pull $_dset"
     done
 
     # Either datasets are already present, or the caller incorrectly did not pass $1
@@ -353,7 +353,7 @@ query_persistsnaps() {
 
     # For each snapshot passed, see if it's present. Assemble list of non-present snapshot
     for _dset in $_dsets ; do
-        echo_grep -q "$PERSISTSNAPS" $_dset || _pull="$_pull $_dset"
+        printf '%s\n' "$PERSISTSNAPS" | grep -q "^$_dset@" || _pull="$_pull $_dset"
     done
     # Either datasets are already present, or the caller incorrectly did not pass $1
     [ -z "$_pull" ] && return 0

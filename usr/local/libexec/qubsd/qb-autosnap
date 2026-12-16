@@ -71,7 +71,7 @@ compose_thin_old_snaps_cmds() {
         query_persistsnaps $_p_dset
         _psnaps=$(echo "$PERSISTSNAPS" | grep -E "^$_p_dset@" | sort -u) # Duplicates cause zfs error
     fi
-    _snapshots="$(echo "$_rsnaps" ; echo "$_psnaps")"
+    _snapshots="$_rsnaps" ; append _snapshots "$_psnaps"
 
     # Resolve each line's destroy date, and add to the list if old
     while IFS= read -r _line ; do
@@ -90,7 +90,7 @@ compose_thin_old_snaps_cmds() {
 $_snapshots
 EOF
 
-    # A bug is causing duplicate destroy _CMDS. I tried sort -u, but didnt work. Just brute force it.
+    # Guarantee there are no duplicate destroy commands
     _CMDS="$(echo "$_CMDS" | sort -u)"
 }
 
