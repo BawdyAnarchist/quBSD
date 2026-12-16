@@ -112,7 +112,7 @@ _resolve_available_ipv4() {
     # Assemble the full list of used IPs for the comparison
     query_runtime_ips   # Sets global $RT_IPS
     _config_ips="$(query_param_values IPV4 | awk '{ print $3 }' | sort -u)"
-    _used="$(printf "%b" "$_config_ips" "\n$RT_IPS")"
+    _used="$_config_ips" ; append _used "$RT_IPS"
 
     # A bit of awk magic guarantees this runs fast instead of nested while-loops + echo|grep (slow)
     _new_ip=$(printf '%s\n' $_used | awk -F '[./]' -v _ip1="$_ip1" -v ip3="$_ip3" -v _sub="$_sub" '
@@ -134,7 +134,7 @@ _resolve_available_ipv4() {
     eval $_varname="$_new_ip"
 
     # If _reserve was passed, then update the RT_IPS, excluding _new_ip from future use
-    [ "$_reserve" ] && RT_IPS="$(printf "%b" "$RT_IPS" "\n$_new_ip" | sed '/^$/d')"
+    [ "$_reserve" ] && append RT_IPS "$_new_ip"
     return 0
 }
 
@@ -163,7 +163,7 @@ _resolve_available_epair() {
     eval "$_varname"="$_new_ep"
 
     # If _reserve was passed, then update the RT_EPAIRS, excluding _new_ep from future use
-    [ "$_reserve" ] && RT_EPAIRS="$(printf "%b" "$RT_EPAIRS" "\n$_new_ep" | sed '/^$/d')"
+    [ "$_reserve" ] && append RT_EPAIRS "$_new_ep"
     return 0
 }
 
@@ -193,7 +193,7 @@ _resolve_available_tap() {
     eval "$_varname"="$_new_tap"
 
     # If _reserve was passed, then update the RT_EPAIRS, excluding _new_ep from future use
-    [ "$_reserve" ] && RT_TAPS="$(printf "%b" "$RT_TAPS" "\n$_new_tap" | sed '/^$/d')"
+    [ "$_reserve" ] && append RT_TAPS "$_new_tap"
     return 0
 }
 

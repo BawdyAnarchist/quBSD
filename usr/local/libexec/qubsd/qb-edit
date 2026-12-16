@@ -124,11 +124,10 @@ compose_delete() {
         if ! ctx_validate_params -l 3 -P $_PARAM $_cell ; then
             # Store/print the ERR just once, and list all the cells with problems.
             # Assumption is that usually, a missing critical _PARAM fails with the same ERR message
-            _badcells=$(printf "%b" "  $_badcells\n$_cell")
+            append _badcells "$_cell"
             [ -z "$_err_msg" ] && _err_msg=$(cat $ERR | sed -E "s|^[ ]*||")
         fi
     done
-    _badcells="$(echo "$_badcells" | tail -n+2)"  # Remove blank line at the top
 
     # THROW if there were errors (but clear ERR to avoid long list of repeat err msgs)
     if [ "$_err_msg" ] && [ "$_FORCE" ] ; then

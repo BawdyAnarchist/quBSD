@@ -410,7 +410,7 @@ query_runtime_ips() {
     query_onjails
     for _jail in $ONJAILS ; do
         _jail_ips=$(ifconfig -j $_jail -a inet | awk '/inet / {print $2}')
-        _val=$(printf "%b" "$_val" "\n$_jail_ips")
+        append _val "$_jail_ips"
         unset _jail_ips
     done
 
@@ -427,13 +427,13 @@ query_runtime_epairs() {
     query_onjails  # Get the epairs inside of jails
     for _jail in $ONJAILS ; do
         _jail_eps=$(hush ifconfig -j $_jail -g epair | sed -E "s|.\$||")
-        _val=$(printf "%b" "$_val" "\n$_jail_eps")
+        append _val "$_jail_eps"
         unset _jail_eps
     done
 
     # Get the epairs on host (whether used or not)
     _host_eps=$(hush ifconfig -g epair | sed -E "s|.\$||")
-    _val=$(printf "%b" "$_val" "\n$_host_eps")
+    append _val "$_host_eps"
 
     [ "$_val" ] && RT_EPAIRS="$(echo "$_val" | sed '/^$/d' | sort -u)"
     return 0
@@ -460,13 +460,13 @@ query_all_taps() {
     query_onjails  # Get the taps inside of jails
     for _jail in $ONJAILS ; do
         _jail_taps=$(hush ifconfig -j $_jail -g tap)
-        _val=$(printf "%b" "$_val" "\n$_jail_taps")
+        append _val "$_jail_taps"
         unset _jail_taps
     done
 
     # Get the taps on host (whether used or not)
     _host_taps=$(hush ifconfig -g tap)
-    _val=$(printf "%b" "$_val" "\n$_host_taps")
+    append _val "$_host_taps"
 
     [ "$_val" ] && ALL_TAPS="$(echo "$_val" | sed '/^$/d' | sort -u)"
     return 0

@@ -117,7 +117,7 @@ life_bhyve_created() {
     query_onvms
 
     # DRY_RUN never launched it. Pretend, so that the commands for its clients get printed too
-    is_dry_run && ONVMS=$(printf "%b" "$ONVMS" "\n0 daemon: bhyve: $_cell")
+    is_dry_run && append ONVMS "0 daemon: bhyve: $_cell"
 
     # Single unified network construction for cell, based on its config. (52: VM-to-VM, skipped)
     compose_network_construction_cmds $_cell $_pfx || PASS 52 || return $(THROW $?)
