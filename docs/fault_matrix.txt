@@ -45,7 +45,7 @@ CODE  LEVEL      DESCRIPTION
 26    assert     devfs_rule failure
 27    assert     pass formatting failure
 28    assert     pfx formatting failure
-29    assert     <UNUSED>
+29    assert     cpupin invalid
 30    assert     <UNUSED>
 31    assert     bhyve_custm formatting failure
 32    assert     bhyveopts formatting failure
@@ -117,7 +117,8 @@ CODE  LEVEL      DESCRIPTION
 169   validate   r_dset
 170   validate   p_dset
 171   validate   devfs_rule
-172-  validate   <UNUSED>
+172   validate   cpupin
+173-  validate   <UNUSED>
 -180  validate   <UNUSED>
 181   validate   Basic cellname validity failure
 182   validate   New cellname failure

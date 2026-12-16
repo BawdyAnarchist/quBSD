@@ -102,6 +102,11 @@ assert_class() {
     esac
 }
 
+assert_cpupin() {
+    local _fn="assert_cpupin"
+    _is_match "$1" '^,?[0-9]+(,[0-9]+)*,?$' || return $(THROW 29 $_fn)
+}
+
 assert_cpuset() {
     local _fn="assert_cpuset"
     # Test for negative numbers and dashes in the wrong place

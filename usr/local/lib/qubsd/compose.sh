@@ -528,12 +528,19 @@ _resolve_bhyve_slot() {
 }
 
 _resolve_bhyve_cpu() {
-    local _fn="_resolve_bhyve_cpu" _pfx="$2"
+    local _fn="_resolve_bhyve_cpu" _pfx="$2" _cpupin _hostcpu _vcpu=0
     __bhy_cpu="-c $(ctx_get ${_pfx}VCPUS)"
 
-    # FUTURE WORK: CPUPIN will become a proper PARAM (with validation). When it exists, resolve
-    # the `-p vcpu:hostcpu` options here. Until then, vCPUs arent pinned to any host CPUs
+    # CPUPIN is a list of host CPUs. Each vCPU gets pinned to one of them, in the order listed.
+    # Validation has already guaranteed the syntax, and that the count is the same as VCPUS
     __bhy_pin=""
+    _cpupin=$(ctx_get ${_pfx}CPUPIN)
+    case $_cpupin in ''|none) return 0 ;; esac
+
+    for _hostcpu in $(echo "$_cpupin" | tr ',' ' ') ; do
+        __bhy_pin="$__bhy_pin -p $_vcpu:$_hostcpu"
+        _vcpu=$(( _vcpu + 1 ))
+    done
 }
 
 _resolve_bhyve_memory() {

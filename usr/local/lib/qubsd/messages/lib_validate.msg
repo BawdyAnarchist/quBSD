@@ -15,9 +15,18 @@ Cell < %s > has no config in %s
 Cellname < %s > collides with existing %s < %s >
 /END/
 
+:validate_param_cpupin:
+Invalid CPUPIN: < %s >. Duplicate CPU listed.
+/END/
+
+:validate_param_cpupin_2:
+Invalid CPUPIN: < %s >. Number of cores listed is < %s >, but the VPCUs
+parameter requests < %s > cores. These must match, or be blank, or 'none'
+/END/
+
 :validate_param_cpuset:
 Invalid %s: < %s >. One or more listed cores was not found.
-  For a list of available CPUs run: cpuset -g
+  For a list of available cores, run: cpuset -g
 /END/
 
 :validate_param_devfs_rule:

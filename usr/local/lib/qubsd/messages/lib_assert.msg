@@ -40,6 +40,10 @@ Cellname cannot be: 'none', 'qubsd', or 'host'
 Must be one of: < %s >
 /END/
 
+:assert_cpupin:
+Require:  comma separated integers
+/END/
+
 :assert_cpuset:
 Require:  comma separated: (intergers, range, or combination). See man 1 cpuset
 /END/
