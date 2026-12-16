@@ -537,7 +537,7 @@ _resolve_bhyve_cpu() {
     _cpupin=$(ctx_get ${_pfx}CPUPIN)
     case $_cpupin in ''|none) return 0 ;; esac
 
-    for _hostcpu in $(echo "$_cpupin" | tr ',' ' ') ; do
+    for _hostcpu in $(printf '%s\n' "$_cpupin" | tr ',' ' ') ; do
         __bhy_pin="$__bhy_pin -p $_vcpu:$_hostcpu"
         _vcpu=$(( _vcpu + 1 ))
     done

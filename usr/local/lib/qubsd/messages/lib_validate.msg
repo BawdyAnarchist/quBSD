@@ -20,7 +20,7 @@ Invalid CPUPIN: < %s >. Duplicate CPU listed.
 /END/
 
 :validate_param_cpupin_2:
-Invalid CPUPIN: < %s >. Number of cores listed is < %s >, but the VPCUs
+Invalid CPUPIN: < %s >. Number of cores listed is < %s >, but the VCPUS
 parameter requests < %s > cores. These must match, or be blank, or 'none'
 /END/
 

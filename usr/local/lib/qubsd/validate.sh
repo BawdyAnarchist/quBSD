@@ -49,22 +49,25 @@ validate_param_control() {
 }
 
 validate_param_cpupin() {
-    local _fn="validate_param_cpupin" _cpu _count _vcpus
-    case $_value in ""|none) return 0  ;; esac # Not critical
+    local _fn="validate_param_cpupin" _cpu _seen= _count=0 _vcpus
 
+    # Syntax check
+    case $_value in ""|none) return 0  ;; esac # Not critical
     assert_cpupin "$_value" || return $(THROW $? _invalid "$_param" "$_value")
     [ "$_level" -le 1 ] && return 0
 
     # No CPU can be listed twice
     for _cpu in $(printf '%s\n' "$_value" | tr ',' ' ') ; do
-        case " $_seen " in *" $_cpu "*) return $(THROW 172 ${_fn} "$_param" "$_value") ;; esac
+        case " $_seen " in *" $_cpu "*) return $(THROW 172 ${_fn} "$_value") ;; esac
         _seen="$_seen $_cpu" ; _count=$(( _count + 1 ))
     done
 
-    # vcpus (if provided, should match the integer count)
+    # VCPUS (if provided) should match the integer count
     _vcpus=$(ctx_get ${_pfx}VCPUS)
-    case $_vcpus in ''|none) return 0 ;; esac  # Nothing to compare against. Do not error for that
-    [ "$_count" = "$_vcpus" ] || return $(THROW 172 ${_fn}_2 "$_value" "$_count" "$_vcpus")
+    case $_vcpus in
+        ''|none) ;;  # Nothing to compare against. Do not error for that
+        *) [ "$_count" = "$_vcpus" ] || return $(THROW 172 ${_fn}_2 "$_value" "$_count" "$_vcpus") ;;
+    esac
     [ "$_level" -le 2 ] && return 0
 
     quiet cpuset -l "$_value" || return $(THROW 172 validate_param_cpuset "$_param" "$_value")
