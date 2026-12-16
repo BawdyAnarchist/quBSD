@@ -14,18 +14,18 @@ echo_grep() {
     esac ; done ; shift $(( OPTIND - 1 ))
 
     if [ -z "$_delim" ] ; then
-        echo "$1" | grep -E $_quiet "(^|[[:blank:]])$2([[:blank:]]|\$)"
+        printf '%s\n' "$1" | grep -E $_quiet "(^|[[:blank:]])$2([[:blank:]]|\$)"
     else
-        echo "$1" | grep -E $_quiet "(^|$_delim)$2($_delim|\$)"
+        printf '%s\n' "$1" | grep -E $_quiet "(^|$_delim)$2($_delim|\$)"
     fi
 }
 
 conv_to_upper() {
-    echo "$1" | tr '[:lower:]' '[:upper:]'
+    printf '%s\n' "$1" | tr '[:lower:]' '[:upper:]'
 }
 
 conv_to_lower() {
-    echo "$1" | tr '[:upper:]' '[:lower:]'
+    printf '%s\n' "$1" | tr '[:upper:]' '[:lower:]'
 }
 
 
@@ -197,8 +197,8 @@ query_param_values() {
     # Echo the results back to caller
     grep -E "^$_param=" $CELLS_QPATHS /dev/null \
         | sed -E "s|^$D_CELLS/||; s|:$_param=| $_param |" | tr -d '"'
-    [ "$_jails" ] && echo "$_jails"
-    [ "$_vms" ]   && echo "$_vms"
+    [ "$_jails" ] && printf '%s\n' "$_jails"
+    [ "$_vms" ]   && printf '%s\n' "$_vms"
     return 0  # Otherwise an empty _vms makes this function return 1
 }
 
@@ -210,7 +210,7 @@ query_cells_by_param() {
 
     _vals=$(query_param_values $_param) || return $(THROW $?)
     _val=$(echo "$_vals" | awk -v val="$_match" '$3 == val {print $1}')
-    [ "$_val" ] && echo $_val && return 0 || return 136  # Not quoted -> returns single-line list
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return 136  # One name per line
 }
 
 # All clients that a gateway serves
@@ -218,15 +218,15 @@ query_gw_clients() {
     local _fn="query_gw_clients" _val
     assert_args_set 1 "$1" || return $(THROW $?)
     _val=$(query_cells_by_param GATEWAY "$1")
-    [ "$_val" ] && echo $_val && return 0 || return 133  # Not quoted -> returns single-line list
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return 133  # One name per line
 }
 
 # Return the filenames of all the qubsd configs of a particular gateway
 query_gw_client_configs() {
     local _fn="query_gw_client_configs" _val
     assert_args_set 1 "$1" || return $(THROW $?)
-    _val=$(query_cells_by_param GATEWAY "$1" | sed "s|^|$D_CELLS/|; s| | $D_CELLS/|g")
-    [ "$_val" ] && echo $_val && return 0 || return 133  # Not quoted -> returns single-line list
+    _val=$(query_cells_by_param GATEWAY "$1" | sed "s|^|$D_CELLS/|")
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return 133  # One path per line
 }
 
 # Return the names of cells who are cloned from a rootenv (whether currently running or not)
@@ -235,8 +235,8 @@ query_rootenv_children() {
     assert_args_set 1 "$1" && _root="$1" || return $(THROW $?)
 
     # A rootenv lists itself as ROOTENV, but isnt its own child
-    _val=$(query_cells_by_param ROOTENV "$_root" | tr ' ' '\n' | grep -Fxv "$_root")
-    [ "$_val" ] && echo $_val && return 0 || return 134  # Not quoted -> returns single-line list
+    _val=$(query_cells_by_param ROOTENV "$_root" | grep -Fxv "$_root")
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return 134  # One name per line
 }
 
 # Return the names of cells who's persistent dataset is cloned from a template
@@ -249,8 +249,8 @@ query_template_children() {
     _disps=$(grep -El "^CLASS=\"disp" $CELLS_QPATHS | sed -E "s|^$D_CELLS/||")
     [ "$_disps" ] || return 135
 
-    _val=$(query_cells_by_param TEMPLATE "$_template" | tr ' ' '\n' | grep -Fx "$_disps")
-    [ "$_val" ] && echo $_val && return 0 || return 135  # Not quoted -> returns single-line list
+    _val=$(query_cells_by_param TEMPLATE "$_template" | grep -Fx "$_disps")
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return 135  # One name per line
 }
 
 # Provide either the explicit cell shell from /overlay, or use the 0env default
@@ -270,7 +270,7 @@ query_cell_shell() {
     [ -z "$_val" ] && _val="/bin/csh"
 
     assert_bareword "$_val" || return $(THROW $? $_fn)
-    echo "$_val" && return 0
+    printf '%s\n' "$_val" && return 0
 }
 
 query_jail_id() {
@@ -278,7 +278,7 @@ query_jail_id() {
     assert_args_set 1 "$_cell" || return $(THROW $?)
 
     _val=$(hush jls -j $_cell -n jid | sed "s/jid=//")
-    [ "$_val" ] && echo $_val && return 0 || return 204
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return 204
 }
 
 ####################################################################################################
@@ -484,34 +484,34 @@ query_net_active_xid() {
     local _fn="query_net_active_xid" _val
     _val=$(xprop -root _NET_ACTIVE_WINDOW | sed "s/.*window id # //") \
         || return $(THROW 231 xfail XID)
-    [ "$_val" ] && echo "$_val" && return 0 || return $(THROW 231 xfail XID)
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return $(THROW 231 xfail XID)
 }
 
 query_xwin_name() {
     local _fn="query_xwin_name" _xid _val
     _xid=$(query_net_active_xid) || return $(THROW $?)
     _val=$(xprop -id "$_xid" WM_NAME _NET_WM_NAME WM_CLASS) || return $(THROW 232)
-    [ "$_val" ] && echo "$_val" && return 0 || return $(THROW 232)
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return $(THROW 232)
 }
 
 query_xwin_socket() {
     local _fn="query_xwin_socket" _xid _val
     _xid=$(query_net_active_xid) || return $(THROW $?)
     _val=$(xprop -id $_xid | sed -En "s/^WM_NAME.*:([0-9]+)\..*/\1/p") || return $(THROW 233)
-    [ "$_val" ] && echo "$_val" && return 0 || return $(THROW 233)
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return $(THROW 233)
 }
 
 query_xwin_pid() {
     local _fn="query_xwin_pid" _xid _val
     _xid=$(query_net_active_xid) || return $(THROW $?)
     _val=$(xprop -id $_xid _NET_WM_PID | grep -Eo "[[:alnum:]]+$") || return $(THROW 234)
-    [ "$_val" ] && echo "$_val" && return 0 || return $(THROW 234)
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return $(THROW 234)
 }
 
 query_x11_host_socket() {
     local _fn="query_x11_host_socket" _val
     _val=$(pgrep -fl Xorg | grep -Eo ":[0-9]+" | grep -Eo "[0-9]+")
-    [ "$_val" ] && echo "$_val" && return 0 || return $(THROW 230)
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return $(THROW 230)
 }
 
 query_xwin_cellname() {
@@ -528,5 +528,5 @@ query_xwin_cellname() {
         _val=$(pgrep -fl "X11-unix/X${_xsock}" | head -1 | sed -En \
               "s@.*var/run/qubsd/X11/(.*)/.X11-unix/X${_xsock},.*@\1@p")
     fi
-    [ "$_val" ] && echo "$_val" && return 0 || return $(THROW 235)
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return $(THROW 235)
 }
