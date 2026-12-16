@@ -4,7 +4,7 @@
 ---
 
 ## Variables
-CAPS: Globals defined via libraries (with a few exceptions). This includes not only those defined in constants.sh, but PARAMS from context.sh, and cached globals assigned in query.sh. RT_CTX is an exception, because it can't be defined until the cell has been provided. Except for `$RC` from exception.sh, and the env variables: QB_DRY_RUN, QB_VERBOSE, QB_TRACE, QB_QUIET, ... anything that can be a CAPS global should be listed in constants.sh, under some other grouping. For example: PARAMS_BASE, or QUERY (cached globals).
+CAPS: Globals defined via libraries (with a few exceptions). This includes not only those defined in constants.sh, but PARAMS from context.sh, and cached globals assigned in query.sh. RT_CTX is an exception, because it can't be defined until the cell has been provided. Except for `$RC` from core.sh, and the env variables: QB_DRY_RUN, QB_VERBOSE, QB_TRACE, QB_QUIET, ... anything that can be a CAPS global should be listed in constants.sh, under some other grouping. For example: PARAMS_BASE, or QUERY (cached globals).
 \_CAPS: These globals fall only under the scope of individual scripts. We keep the capitalization so that it's very obvious we're dealing with a global, and the underscore to easily delineate that it's not a library-defined global. NOTE: \_CMDS and \_BHYVE are both lib and script assigned. They're the exceptions to the rule.
 \_lower: Always local to a function.
 \_\_lower: Dynamically scoped by the caller via a _helper_function, for sibling functions of the caller.
@@ -30,8 +30,10 @@ Generally speaking, scripts seek to ingest, bootstrap, and assert/validate as ea
 
 However, some future composition might depend on a state mutation (such as starting a cell). Or in other cases, a command might be too complex, multi-line, or too much "quote and escape hell" to append(). It's acceptable to wrap those calls in a separate function, and `append _CMDS <function>`. As a last resort, conduct a state mutation before `execute_commands()`. qb-cmd is an example where state is mutated early in the script, particularly to construct the {jid}{socket} for Xephyr, followed by a full compose-then-execute pipeline. Furthermore, the `quote()` function is available for handling free-form strings (user commands, param values) that go into append.
 
-## exception.sh
-There are a number of MACRO-like functions here, which fundamentally alter code flow as opposed to modifying variables, inputs/outputs, or switches. For this reason they are in CAPS. The THROW/PASS/FATAL system provides for:
+These functions all live in core.sh
+
+## core.sh
+Implements the core part of the quBSD framework. It's context blind, portable, and except for `local` and `elapsed`, entirely POSIX. There are a number of MACRO-like functions here, which fundamentally alter code flow as opposed to modifying variables, inputs/outputs, or switches. For this reason they are in CAPS. The THROW/PASS/FATAL system provides for:
 - useful return codes for callers
 - caller flexibility to accept/reject certain errors
 - optional stack trace on failure

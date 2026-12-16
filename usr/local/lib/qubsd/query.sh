@@ -10,7 +10,7 @@ echo_grep() {
     while getopts :d:q _opts ; do case $_opts in
         d)  _delim="$OPTARG" ;;
         q)  _quiet="-qs" ;;
-        *)  return $(THROW 8 invalid_opt) ;;
+        *)  return $(THROW 8 invalid_opt $OPTARG) ;;
     esac ; done ; shift $(( OPTIND - 1 ))
 
     if [ -z "$_delim" ] ; then
