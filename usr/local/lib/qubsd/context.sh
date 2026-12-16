@@ -14,7 +14,7 @@ ctx_unset() {
 
     while getopts :P: _opt ; do case $_opt in
         P) _params="$OPTARG" ;;
-        *) return $(THROW 8 invalid_opt $OPTARg) ;;
+        *) return $(THROW 8 invalid_opt $OPTARG) ;;
     esac ; done ; shift $(( OPTIND - 1 ))
 
     # Guarnatee sanitary inputs

@@ -168,7 +168,6 @@ op_create_popup() {
 
 	# Execute popup depending on if input is needed or not
 	if [ "$_cmd" ] ; then
-	echo $DISPLAY >> /root/temp
 		xterm -fa Monospace -fs $_fs -e /bin/sh -c "eval \"$_i3mod\" ; eval \"$_cmd\" ; "
 	elif [ -z "$_input" ] ; then
 		# Simply print a message, and return 0
