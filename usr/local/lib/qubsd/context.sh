@@ -91,7 +91,7 @@ ctx_load_file() {
     # First read the file to get PARAMS, then local them to prevent clobber before pfx is assigned
     # Key ends at the FIRST `=`. Values can contain them too (BHYVE_CUSTM="...,sectorsize=512")
     if [ "$_pfx" ] ; then
-        _params=$(sed -E "s|^([^=]*)=.*|\1|" $_file)
+        _params=$(sed -En "s|^([^=^#]*)=.*|\1|p" $_file)
         local $_params
     fi
 
