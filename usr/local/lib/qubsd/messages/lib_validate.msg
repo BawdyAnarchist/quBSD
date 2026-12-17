@@ -1,3 +1,6 @@
+:no_cellname:
+Parameter < %s > requires a cellname to be provided, for level 2+ checks
+/END/
 
 :_invalid:
 Parameter: < %s > has invalid value: < %s >
@@ -22,6 +25,16 @@ Invalid CPUPIN: < %s >. Duplicate CPU listed.
 :validate_param_cpupin_2:
 Invalid CPUPIN: < %s >. Number of cores listed is < %s >, but the VCPUS
 parameter requests < %s > cores. These must match, or be blank, or 'none'
+/END/
+
+:validate_param_cpupin_3:
+Invalid CPUPIN: < %s >. The running VM(s) below already have one or more of the cores pinned:
+%s
+/END/
+
+:cpupin_overlap:
+WARNING: Cell < %s > CPUPIN < %s > overlaps with the QCONF of these cells:
+%s
 /END/
 
 :validate_param_cpuset:

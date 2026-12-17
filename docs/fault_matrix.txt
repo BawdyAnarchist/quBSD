@@ -85,7 +85,7 @@ CODE  LEVEL      DESCRIPTION
 135   config     No disp cells found for the proposed template
 136   config     No cells found with proposed PARAM value
 
-140   validate   <UNUSED>
+140   validate   no _cell provided
 141   validate   autostart
 142   validate   autosnap
 143   validate   backup

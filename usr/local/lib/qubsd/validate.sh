@@ -49,12 +49,11 @@ validate_param_control() {
 }
 
 validate_param_cpupin() {
-    local _fn="validate_param_cpupin" _cpu _seen= _count=0 _vcpus
+    local _fn="validate_param_cpupin" _cpu _seen= _count=0 _vcpus _overlaps _pids _vm _cores _busy=
 
     # Syntax check
     case $_value in ""|none) return 0  ;; esac # Not critical
     assert_cpupin "$_value" || return $(THROW $? _invalid "$_param" "$_value")
-    [ "$_level" -le 1 ] && return 0
 
     # No CPU can be listed twice
     for _cpu in $(printf '%s\n' "$_value" | tr ',' ' ') ; do
@@ -62,15 +61,38 @@ validate_param_cpupin() {
         _seen="$_seen $_cpu" ; _count=$(( _count + 1 ))
     done
 
+    [ "$_level" -le 1 ] && return 0
+    [ "$_cell" ] || return $(THROW 140 no_cellname "$_param")  # CPUPIN level 2+ requires a _cell
+
     # VCPUS (if provided) should match the integer count
     _vcpus=$(ctx_get ${_pfx}VCPUS)
     case $_vcpus in
         ''|none) ;;  # Nothing to compare against. Do not error for that
         *) [ "$_count" = "$_vcpus" ] || return $(THROW 172 ${_fn}_2 "$_value" "$_count" "$_vcpus") ;;
     esac
+
+    _overlaps=$(query_param_values CPUPIN | awk -v cell="$_cell" -v pins="$_value" '
+        BEGIN { n = split(pins, p, ",") ; for (i = 1; i <= n; i++) if (p[i] != "") mine[p[i] + 0] }
+        $1 != cell && $3 ~ /^[0-9,]+$/ {
+            n = split($3, p, ",")
+            for (i = 1; i <= n; i++) if (p[i] != "" && (p[i] + 0) in mine) { print $1 ; next }
+        }')
+    [ "$_overlaps" ] && MSG -e cpupin_overlap "$_cell" "$_value" "$_overlaps"
+
     [ "$_level" -le 2 ] && return 0
 
+    # Verify that the host has these cores
     quiet cpuset -l "$_value" || return $(THROW 172 validate_param_cpuset "$_param" "$_value")
+
+    # Another running VM already has a vCPU pinned to one of these host CPUs
+    for _vm in $(hush pgrep -fl '^bhyve: ' | awk -v cell="$_cell" '$3 != cell {print $1 ":" $3}') ; do
+        _cores=$(hush procstat -S ${_vm%%:*} | awk -v pins="$_value" '
+            BEGIN { n = split(pins, p, ",") ; for (i = 1; i <= n; i++) if (p[i] != "") mine[p[i] + 0] }
+            /vcpu/ && $NF ~ /^[0-9]+$/ { cores = cores (cores == "" ? "" : ",") $NF ; if (($NF + 0) in mine) hit = 1 }
+            END { if (hit) print cores ; exit !hit }') && append _busy "${_vm#*:} $_cores"
+    done
+    [ "$_busy" ] && return $(THROW 172 ${_fn}_3 "$_value" "$_busy")
+
     return 0
 }
 
@@ -121,7 +143,7 @@ validate_param_ipv4() {
     esac
     [ "$_level" -le 1 ] && return 0
 
-    [ "$_cell" ] || return $(THROW 151 _generic "Level 2+ check requires '_cell' name")
+    [ "$_cell" ] || return $(THROW 140 no_cellname "$_param")
 
     # VM with CIDR is harmless, but warn user to prevent belief that it can be set like this
     _type=$(ctx_get ${_pfx}TYPE)
