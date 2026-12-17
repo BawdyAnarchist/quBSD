@@ -62,7 +62,7 @@ validate_param_cpupin() {
     done
 
     [ "$_level" -le 1 ] && return 0
-    [ "$_cell" ] || return $(THROW 140 no_cellname "$_param")  # CPUPIN level 2+ requires a _cell
+    [ "$_cell" ] || return $(THROW 172 no_cellname "$_param")  # CPUPIN level 2+ requires a _cell
 
     # VCPUS (if provided) should match the integer count
     _vcpus=$(ctx_get ${_pfx}VCPUS)
@@ -143,7 +143,7 @@ validate_param_ipv4() {
     esac
     [ "$_level" -le 1 ] && return 0
 
-    [ "$_cell" ] || return $(THROW 140 no_cellname "$_param")
+    [ "$_cell" ] || return $(THROW 151 no_cellname "$_param")
 
     # VM with CIDR is harmless, but warn user to prevent belief that it can be set like this
     _type=$(ctx_get ${_pfx}TYPE)
