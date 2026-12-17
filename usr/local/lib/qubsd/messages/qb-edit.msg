@@ -35,13 +35,13 @@ Type mismatch. PARAM < %s > is for %s, but target is %s
 [-d] is incompatible with PARAMETER < %s >. May only be applied to a specific cell.
 /END/
 
-:delete_class:
-CLASS is a hard requirement for each individual cell config.
+:no_delete:
+< %s > is a hard requirement for each individual cell config.
   Defaults are for convenience, not config/fallback guarantees
 /END/
 
 :delete_nothing:
-PARAM < %s > is already not present in file:
+< %s > is already not present in file:
   %s
 /END/
 
@@ -50,8 +50,8 @@ New value is equal to the old
 /END/
 
 :ipv4:
-Do not assign a unique CIDR to %s. This will cause networking breakage.
-  IPV4 defaults can only be one of the following:  <none|auto|DHCP>
+Do not assign a unique CIDR to defaults. This will cause networking breakage.
+  IPV4 default can only be one of the following:  <none|auto|DHCP>
 /END/
 
 :mtu:
