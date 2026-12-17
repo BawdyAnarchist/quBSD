@@ -49,6 +49,10 @@ Type mismatch. PARAM < %s > is for %s, but target is %s
 New value is equal to the old
 /END/
 
+:new_is_default:
+New value is equivalent to default. Removing < %s > from cell, as the default now covers it.
+/END/
+
 :ipv4:
 Do not assign a unique CIDR to defaults. This will cause networking breakage.
   IPV4 default can only be one of the following:  <none|auto|DHCP>
