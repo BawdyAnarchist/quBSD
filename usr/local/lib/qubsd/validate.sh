@@ -49,7 +49,7 @@ validate_param_control() {
 }
 
 validate_param_cpupin() {
-    local _fn="validate_param_cpupin" _cpu _seen= _count=0 _vcpus _overlaps _pids _vm _cores _busy=
+    local _fn="validate_param_cpupin" _cpu _seen= _count=0 _vcpus _overlaps _vm _cores _busy=
 
     # Syntax check
     case $_value in ""|none) return 0  ;; esac # Not critical
