@@ -28,7 +28,7 @@ Invalid usage of [-d <default>]
 /END/
 
 :type:
-Type mismatch. PARAM < %s > is for %s, but target < %s > is %s
+Type mismatch. PARAM < %s > is for %s, but target is %s
 /END/
 
 :default_invalid:
