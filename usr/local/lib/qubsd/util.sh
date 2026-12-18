@@ -78,7 +78,7 @@ u_argv_print_last() {
     [ $# -gt 0 ] && eval "printf '%s\n' \"\${$#}\""
 }
 
-# Prints every argument except the last, each quoted for:  eval "set -- $(u_drop_last_arg "$@")"
+# Prints every argument except the last, each quoted for:  eval "set -- $(u_argv_drop_last "$@")"
 u_argv_drop_last() {
     local _out=
     while [ $# -gt 1 ] ; do _out="$_out $(quote "$1")" ; shift ; done
