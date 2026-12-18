@@ -10,13 +10,19 @@ trap_init
 parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG
     while getopts c:d:DFhp: _opt ; do case $_opt in
-        c) _CELL="$OPTARG" ; assert_optarg || return $(THROW $?) ;;
-        d) _DEFAULT="$OPTARG" ; assert_optarg || return $(THROW $?) ;;
-        D) _DELETE="true" ;;
-        F) _FORCE="true" ;;
-        h) MSG usage ; exit 0 ;;
-        p) _PARAM="$OPTARG" ; assert_optarg || return $(THROW $?) ;;
-        *) exit 1 ;;  # getopts handles the warning
+        c)  _CELL="$OPTARG"
+            assert_optarg   || return $(THROW $?)
+            [ "$_DEFAULT" ] && return $(THROW 7 mut_excl_opts "[-c] [-d]") # Cant change default if chaning cell
+        ;;
+        d)  _DEFAULT="$OPTARG"
+            assert_optarg   || return $(THROW $?)
+            [ "$_CELL" ]    && return $(THROW 7 mut_excl_opts "[-c] [-d]") # Cant change default if chaning cell
+        ;;
+        D)  _DELETE="true" ;;
+        F)  _FORCE="true" ;;
+        h)  MSG usage ; exit 0 ;;
+        p)  _PARAM="$OPTARG" ; assert_optarg || return $(THROW $?) ;;
+        *)  exit 1 ;;  # getopts handles the warning
     esac ; done ; shift $(( OPTIND - 1 ))
 
     # Resolve user input assignments. Continuously shift so the next assignment is always in $1
@@ -35,148 +41,232 @@ parse_args() {
     assert_param $_PARAM || return $(THROW $?)        # Sanitize user input
 
     # Sanitize _CELL/_DEFAULT
-    if [ "$_CELL" ] && [ "$_DEFAULT" ] ; then
-        return $(THROW 4 mutual_exclusive)           # Cant be both _CELL and _DEFAULT
-    elif [ "$_CELL" = "host" ] ; then
+    if [ "$_CELL" = "host" ] ; then
         # Host is special case. Has file in $D_CELLS, but a small set of modifiable params
         echo_grep -qd , "$PARAMS_HOST" "$_PARAM" || return $(THROW 4 host $PARAMS_HOST)
-        _FILE=$D_CELLS/$_CELL
     elif [ "$_CELL" ] ; then
         assert_cellname $_CELL || return $(THROW $?)          # Sanitize user input
-        TYPE=$(query_cell_type $_CELL)                        # Used for _PARAM sanitization
-        _FILE=$D_CELLS/$_CELL                                 # _CELL file to operate on
+        TYPE=$(query_cell_type $_CELL) || return $(THROW $?)  # File exists, and _PARAM sanitization
     elif [ "$_DEFAULT" ] ; then
         assert_ptype $_DEFAULT || return $(THROW $? ptype)    # Sanitize user input
         TYPE=$(conv_to_upper $_DEFAULT)                       # Used for _PARAM sanitization
-        _FILE=$D_QCONF/defaults.$(conv_to_lower $TYPE).conf   # Defaults file to operate on
     fi
 
-    _PTYPE=$(conv_to_upper $(query_param_type $_PARAM))
+    _PTYPE=$(conv_to_upper $(query_param_type $_PARAM))       # PARAM type (jail|vm|base)
     case $_PTYPE in
-        JAIL) [ "$TYPE" = "JAIL" ] || return $(THROW 4 type $_PARAM $_PTYPE ${_FILE##*/} $TYPE) ;;
-        VM)   [ "$TYPE" = "VM" ]   || return $(THROW 4 type $_PARAM $_PTYPE ${_FILE##*/} $TYPE) ;;
+        JAIL) [ "$TYPE" = "JAIL" ] || return $(THROW 4 type $_PARAM $_PTYPE $TYPE) ;;
+        VM)   [ "$TYPE" = "VM" ]   || return $(THROW 4 type $_PARAM $_PTYPE $TYPE) ;;
+        BASE) : ;; # BASE does not error, because defaults.$type can include base parameters
     esac
+
     # Certain _PARAMS are excluded from being defaults, either for safety or sensibility
     [ "$_DEFAULT" ] && echo_grep -qd , "$PARAMS_EXCL_DEFAULT" "$_PARAM" \
         && return $(THROW 4 default_invalid $_PARAM)
 
+    eval "$_PARAM=\$_VALUE"  # Required for validations. Must assign PARAM value as context
+
     # CLASS is a hard _CELL requirement. Defaults are for convenience, not config/fallback guarantees
-    if [ "$_DELETE" ] ; then
-        [ "$_CELL" ] && [ "$_PARAM" = "CLASS" ] && return $(THROW 4 delete_class)
-    else
+    if [ "$_DELETE" ] && [ "$_CELL" ] ; then
+        case $_PARAM in CLASS|ROOTENV) return $(THROW 4 no_delete $_PARAM) ;; esac
+    elif [ "$_VALUE" ] ; then
         # Basic syntax validation of user inputs. Save the higher level checks for later
-        eval $_PARAM=\"$_VALUE\"
         ctx_validate_params -l 1 -P $_PARAM || return $(THROW $?)  # Syntax validation
     fi
 
     return 0
 }
 
+# Sort file in alphabetical order while maintaining comment position. This is basically black magic,
+# but also not a critical dependency, so long as the file isn't mangled (which it's not).
+_sort_qconf() {
+    local _fn="_sort_qconf"
+    LC_ALL=C awk '
+        /^#?[A-Z_][A-Z0-9_]*=/ {
+            body = 1 ; k = $0 ; sub(/^#/, "", k) ; sub(/=.*/, "", k)
+            for (i = 1; i <= n; i++) print k "\t" ++c "\t" buf[i]
+            n = 0 ; print k "\t" ++c "\t" $0 ; next }
+        !body { print "\t" ++c "\t" $0 ; next }
+        { buf[++n] = $0 }
+        END { for (i = 1; i <= n; i++) print "~\t" ++c "\t" buf[i] }
+    ' ${1:+"$1"} | LC_ALL=C sort -t "$(printf '\t')" -k1,1 -k2,2n | cut -f3-
+}
+
 # Repeat commands. DEL/ADD avoids potential syntax pollution inherent to sed search-and-replace.
 _compose_del_param() {
-    local _fn="_compose_del_param"
-    append _CMDS "sed -i '' -E \"/^$_PARAM=/d\" $_FILE"
+    local _fn="_compose_del_param" _file="$1"
+    assert_args_set 1 "$_file" || return $(THROW $?)
+    append _CMDS "sed -i '' -E \"/^$_PARAM=/d\" $_file"
 }
 _compose_add_param() {
-    local _fn="_compose_add_param" _tmpfile
+    local _fn="_compose_add_param" _tmpfile _file="$1"
+    assert_args_set 1 "$_file" || return $(THROW $?)
     make_tmp _tmpfile
-    append _CMDS "{ cat $_FILE ; echo $(quote "$_PARAM=\"$_VALUE\"") ;} | sort > $_tmpfile && mv $_tmpfile $_FILE"
+    append _CMDS "{ cat $_file ; echo $(quote "$_PARAM=\"$_VALUE\"") ;} \
+        | _sort_qconf > $_tmpfile && chmod 644 $_tmpfile && mv $_tmpfile $_file"
 }
-# Putting this sed command into a variable would be escape-char hell. Offload to function
-_CMD_jconf_mod() {
-    sed -i '' -E "/^[[:blank:]]*$_CELL[[:blank:]]*\{/a\\
-	devfs_ruleset=\"$_VALUE\"\;" $D_JAILS/$_CELL   # Leading tab here is literal. Do not change
+
+# Loop over all relevant cells to verify that _PARAM deletion wont bork cell configs
+_validate_new_defaults() {
+    local _fn="_validate_new_defaults" _pre _type _def_type _f _prev _set
+
+    [ -z "$_CELL" ] && query_qconf_cells_and_paths   # Load cached global CELLS for loop
+
+    _pre=$(hush cat $ERR) ; clear_err    # Stash earlier warnings (MTU note)
+    for _cell in $_CELL $CELLS ; do
+        unset $_PARAM
+        _type=$(query_cell_type $_cell) || { clear_err ; continue ;}
+        _def_type="$D_QCONF/defaults.$(conv_to_lower $_type).conf"
+
+        # Only validate when there's TYPE congruence (ie: dont validate a jail default against a VM)
+        case ${TYPE:-HOST} in
+            BASE|$_type) : ;;  # TYPE is congruent. Validation is sensible
+            *) continue ;;     # TYPE divergence, do not validate
+        esac
+
+        # Set the proposed new value of the dereferenced _PARAM (usually blank). Source the
+        # qubsd.conf files in the correct order, but not the actual file to be modified.
+        for _f in $DEF_BASE $_def_type $D_CELLS/$_cell ; do
+            [ -f "$_f" ] || continue  # host has no type defaults
+            _prev=$(ctx_get $_PARAM)
+            . $_f
+            [ "$_f" = "$_file" ] && eval "$_PARAM=\${_VALUE:-\$_prev}" && _set=$(ctx_get $_PARAM)
+        done
+        [ "$(ctx_get $_PARAM)" = "$_set" ] || continue   # Overridden further down. Unaffected
+
+        # If there was a default/fallback value, it will be referenced by _PARAM now.
+        # Store err once, assuming similar failures across cells. Print list of cells with new error
+        ctx_validate_params -l 3 -P $_PARAM $_cell
+        if [ -s "$ERR" ] ; then
+            append _badcells "$_cell"
+            [ -z "$_err_msg" ] && _err_msg=$(sed -E "s|^[ ]*||" $ERR)
+            clear_err
+        fi
+    done
+
+    [ "$_pre" ] && printf '%s\n' "$_pre" > $ERR
+    [ "$_err_msg" ] || return 0
+    MSG -e defaults_errors "$_err_msg" $_PARAM "$_badcells"
+    [ "$_FORCE" ] || return $(THROW 4 use_force)
 }
 
 compose_delete() {
-    local _fn="compose_delete" _old_val _def_type _badcells _err_msg _cell _pfx=old_
-    [ -z "$_DELETE" ] && return 0   # No [-D] option, skip
+    local _fn="compose_delete" _file _oldval _val _keep _cell _badcells _err_msg _pfx=old
+
+    [ "$_DELETE" ] || return 0  # No [-D] option. Skip
+
+    if [ "$_CELL" ] ; then
+        _file="$D_CELLS/$_CELL"
+    elif [ "$_DEFAULT" ] ; then
+        _file=$D_QCONF/defaults.$(conv_to_lower $TYPE).conf
+    fi
 
     # Relevant, or potentially relevant variables
-    ctx_load_file $_FILE $_pfx
-    _old_val=$(ctx_get ${_pfx}$_PARAM)
+    ctx_load_file $_file $_pfx
+    _oldval=$(ctx_get ${_pfx}$_PARAM)
 
     # Check that there's something to delete, and append the accompanying _CMDS
-    grep -Eqs "^$_PARAM=" $_FILE || return $(THROW 4 delete_nothing $_PARAM $_FILE)
-    _compose_del_param
+    grep -Eqs "^$_PARAM=" $_file || return $(THROW 4 delete_nothing $_PARAM $_file)
+    _compose_del_param $_file
 
     # PPT could have multiple values. If user gave _VALUE, only delete that one, keep the others
     if [ "$_PARAM" = "PPT" ] && [ "$_VALUE" ] ; then
-        _old_val="$(ctx_get ${_pfx}PPT)"
-        _VALUE=$(echo "$_old_val" | sed -E "s|[ ]*$_VALUE[ ]*||")
-        [ "$_VALUE" ] && _compose_add_param
+        for _val in $_oldval ; do   # In case the user entered multiple values
+            case " $_VALUE " in *" $_val "*) ;; *) _keep="${_keep:+$_keep }$_val" ;; esac
+        done
+        [ "$_keep" = "$_oldval" ] && return $(THROW 4 delete_nothing $_PARAM $_file)
+        _VALUE="$_keep"
+        [ "$_VALUE" ] && _compose_add_param $_file
     else
         unset _VALUE  # This is critical for the check later, as it depends on -z test
     fi
 
-    # Loop over all relevant cells to verify that _PARAM deletion wont bork cell configs
-    _def_type=$(ctx_get DEF_$TYPE)
-    [ -z "$_CELL" ] && query_qconf_cells_and_paths   # Load cached global CELLS for loop
-    for _cell in $_CELL $CELLS ; do
-        # Set the proposed new value of the dereferenced _PARAM (usually blank). Source the
-        # qubsd.conf files in the correct order, but not the actual file to be modified.
-        eval $_PARAM=\"$_VALUE\"
-        [ "$_FILE" = "$DEF_BASE" ]       || . $DEF_BASE
-        [ "$_FILE" = "$_def_type" ]      || . $_def_type
-        [ "$_FILE" = "$D_CELLS/$_cell" ] || . $D_CELLS/$_cell
-
-        # If there was a default/fallback value, it will be referenced by _PARAM now
-        if ! ctx_validate_params -l 3 -P $_PARAM $_cell ; then
-            # Store/print the ERR just once, and list all the cells with problems.
-            # Assumption is that usually, a missing critical _PARAM fails with the same ERR message
-            append _badcells "$_cell"
-            [ -z "$_err_msg" ] && _err_msg=$(cat $ERR | sed -E "s|^[ ]*||")
-        fi
-    done
-
-    # THROW if there were errors (but clear ERR to avoid long list of repeat err msgs)
-    if [ "$_err_msg" ] && [ "$_FORCE" ] ; then
-        clear_err && MSG -e deletion_errors "$_err_msg" $_PARAM "$_badcells"
-    elif [ "$_err_msg" ] && [ -z "$_FORCE" ] ; then
-        clear_err
-        MSG -e deletion_errors "$_err_msg" $_PARAM "$_badcells"
-        return $(THROW 4 use_force)
-    fi
+    [ "$_DEFAULT" ] && { _validate_new_defaults || return $(THROW $?) ;}
+    return 0
 }
 
-compose_modify() {
-    local _fn="compose_modify" _old_val _pfx=old_
-    [ "$_DELETE" ] && return 0   # [-D] implicitly means we're not modifying the qconf
+# To limit verbosity, a new value for a cell that matches the default, should
+# simply delete the setting for the cell, and rely on the upstream defaults.
+compose_modify_cell() {
+    local _fn="compose_modify_cell" _val_base _pfx_base=b _val_type _pfx_type=t _val_cell _pfx_cell=c
+    local _new _ppt _def_type _qconf="$D_CELLS/$_CELL"
 
-    # Relevant, or potentially relevant variables
-    ctx_load_file $_FILE $_pfx
-    _old_val=$(ctx_get ${_pfx}$_PARAM)
+    [ "$_DEFAULT" ] && return 0   # [-d] explicitly handled by `compose_modify_default`
+    [ "$_DELETE" ]  && return 0   # [-D] explicitly handled by `compose_delete`
+    [ "$TYPE" ] && _def_type=$D_QCONF/defaults.$(conv_to_lower $TYPE).conf
 
-    # Final validation
-    [ "$_old_val" = "$_VALUE" ] && return $(THROW 4 no_change)
+    # We need the full context of the cell and defaults, to determine which line to keep vs discard
+    ctx_load_file $DEF_BASE  $_pfx_base
+    [ "$_def_type" ] && ctx_load_file $_def_type $_pfx_type
+    ctx_load_file $_qconf    $_pfx_cell
+    _val_base=$(ctx_get ${_pfx_base}$_PARAM)
+    _val_type=$(ctx_get ${_pfx_type}$_PARAM)
+    _val_cell=$(ctx_get ${_pfx_cell}$_PARAM)
+
+    ctx_validate_params -l 3 -P $_PARAM $_CELL
+
+    # _PARAMS that require special handling. Use case statement for easy expansion if necessary
+    case $_PARAM in
+        PPT)
+            for _ppt in $_VALUE ; do
+                # Do not double list PPTs. Screen for new ppts,
+                case " $_val_cell " in *" $_ppt "*) ;; *) _new=${_new:+$_new }$_ppt ;; esac
+            done
+            [ "$_new" ] && _VALUE="${_val_cell:+$_val_cell }$_new" || return $(THROW 4 no_change)
+        ;;
+    esac
+
+    # THROW not only for hard failures, but even just MSGs
+    is_path_exist -s "$ERR" && { [ "$_FORCE" ] || return $(THROW 4 use_force) ;}
+
+    # This implements removal of params from files when the change is reverting to a default value
+    case "$_VALUE" in
+        "$_val_cell") return $(THROW 4 no_change) ;;
+        "$_val_type")  # Type default covers the edit
+            [ "$_val_cell" ] || return $(THROW 4 no_change)
+            [ "$_val_cell" ] && _compose_del_param $_qconf && MSG new_is_default $_PARAM
+        ;;
+        "$_val_base")
+            [ "$_val_cell" ] && _compose_del_param $_qconf  # Cell value needs deleted, regardless
+            [ "$_val_type" ] && _compose_add_param $_qconf  # Type default is shadowing base default
+            [ -z "$_val_cell" ] && [ -z "$_val_type" ] && return $(THROW 4 no_change)
+        ;;
+        *)  # No defaults are applicable. Remove/replace in the cell's qconf
+            [ "$_val_cell" ] && _compose_del_param $_qconf
+            _compose_add_param $_qconf
+        ;;
+    esac
+
+    return 0
+}
+
+# Default mod makes no checks for upstream values. There might be good reasons for duplication
+compose_modify_default() {
+    local _fn="compose_modify_default"
+    local _file=$D_QCONF/defaults.$(conv_to_lower $TYPE).conf
+
+    [ "$_DELETE" ]  && return 0   # [-D] explicitly handled by `compose_delete`
+    [ "$_DEFAULT" ] || return 0   # Only continue if explicitly flagged to modify defaults
+
+    # Validate _PARAM. Enrich MSG on certain failures. `case` allows future expansion if necessary
     unset RC                                         # Stale RC must not pollute ERR interception
     hush ctx_validate_params -l 3 -P $_PARAM $_CELL  # hush due to potential for blank/invalid _CELL
-
-    # Intercept ERR before THROW for msg enrichement. `case` allows future expansion if necessary
     case $RC in
-        151) # Defaults should not receive CIDR IPV4.
-            [ "$_DEFAULT" ] && clear_err && MSG -e ipv4 ${_FILE##*/}
-        ;;
+        151) clear_err ; MSG -e ipv4 ;; # Defaults should not receive CIDR IPV4
     esac
 
-    # _PARAMS that require special handling.
+    # _PARAMS that require special handling. `case` allows future expansion if necessary
     case $_PARAM in
-        MTU) [ "$_DEFAULT" ] && MSG -e mtu ;;  # It's not recommended to set default MTU
-        PPT) [ "$_old_val" ] && _VALUE="$_old_val $_VALUE" ;;  # If pre-existing PPT, just += $_VALUE
-        DEVFS_RULE)
-            if [ "$_CELL" ] ; then   # Defaults have no jail.conf of their own
-                append _CMDS "sed -i '' -E \"/.*devfs_ruleset=/d\" $D_JAILS/$_CELL"
-                append _CMDS "_CMD_jconf_mod"  # sed here is too complex. Run function as standalone
-            fi
-        ;;
+        MTU) MSG -e mtu ;;  # It's not recommended to set default MTU
     esac
 
-    # We THROW not only for hard failures, but even just MSGs
-    is_path_exist -s "$ERR" && { [ "$_FORCE" ] || return $(THROW $? use_force) ;}
+    # THROW not only for hard failures, but even just MSGs
+    is_path_exist -s "$ERR" && { [ "$_FORCE" ] || return $(THROW 4 use_force) ;}
 
-    # Modify the QCONF
-    _compose_del_param
-    _compose_add_param
+    _validate_new_defaults || return $(THROW $?)
+
+    _compose_del_param $_file
+    _compose_add_param $_file
+    return 0
 }
 
 compose_warn() {
@@ -188,9 +278,10 @@ compose_warn() {
 main() {
     local _fn="main"
 
-    parse_args "$@"  || return $(THROW $?)
-    compose_delete   || return $(THROW $?)
-    compose_modify   || return $(THROW $?)
+    parse_args "$@"        || return $(THROW $?)
+    compose_delete         || return $(THROW $?)
+    compose_modify_cell    || return $(THROW $?)
+    compose_modify_default || return $(THROW $?)
     compose_warn
 
     execute_commands "$_CMDS" || return $(THROW $?)
