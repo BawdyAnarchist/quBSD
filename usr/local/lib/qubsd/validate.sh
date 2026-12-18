@@ -306,19 +306,18 @@ validate_param_taps() {
 validate_param_template() {
     local _fn="validate_param_template" _class
 
-    [ -z "$_value" ] && return 0  # Not critical
-    [ "$_value" = "none" ] && return 0
+    _class=$(ctx_get ${_pfx}CLASS)
+    case $_value in ''|none)
+        case $_class in disp*) return $(THROW 163 _invalid "$_param" "$_value") ;; esac
+        return 0 ;;
+    esac
 
     assert_cellname "$_value" || return $(THROW $? _invalid "$_param" "$_value")
     [ "$_level" -le 1 ] && return 0
 
-    # Pivot the check based on CLASS
-    _class=$(ctx_get ${_pfx}CLASS)
-    case $_value in
-        ''|none)
-            case $_class in disp*) return $(THROW 163 _invalid "$_param" "$_value") ;; esac
-            return 0
-         ;;
+    case $_class in
+        disp*) ctx_bootstrap_cell $_value "val_" \
+                   || return $(THROW 163 _invalid "$_param" "$_value") ;;
     esac
     return 0
 }
