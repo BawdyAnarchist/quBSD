@@ -37,7 +37,7 @@ parse_args() {
     [ -z "$_DELETE" ] && [ -z "$_VALUE" ] && return $(THROW 4 value_missing $_PARAM)
 
     # Normalize and sanitize _PARAM
-    _PARAM=$(u_conv_to_upper "$_PARAM")  # Standardize user input (user-friendly :upper/lower: input)
+    _PARAM=$(u_to_upper "$_PARAM")  # Standardize user input (user-friendly :upper/lower: input)
     assert_param $_PARAM || return $(THROW $?)        # Sanitize user input
 
     # Sanitize _CELL/_DEFAULT
@@ -49,10 +49,10 @@ parse_args() {
         TYPE=$(query_cell_type $_CELL) || return $(THROW $?)  # File exists, and _PARAM sanitization
     elif [ "$_DEFAULT" ] ; then
         assert_ptype $_DEFAULT || return $(THROW $? ptype)    # Sanitize user input
-        TYPE=$(u_conv_to_upper $_DEFAULT)                       # Used for _PARAM sanitization
+        TYPE=$(u_to_upper $_DEFAULT)                       # Used for _PARAM sanitization
     fi
 
-    _PTYPE=$(u_conv_to_upper $(query_param_type $_PARAM))       # PARAM type (jail|vm|base)
+    _PTYPE=$(u_to_upper $(query_param_type $_PARAM))       # PARAM type (jail|vm|base)
     case $_PTYPE in
         JAIL) [ "$TYPE" = "JAIL" ] || return $(THROW 4 type $_PARAM $_PTYPE $TYPE) ;;
         VM)   [ "$TYPE" = "VM" ]   || return $(THROW 4 type $_PARAM $_PTYPE $TYPE) ;;
@@ -115,7 +115,7 @@ _validate_new_config() {
     for _cell in $_CELL $CELLS ; do
         unset $_PARAM
         _type=$(query_cell_type $_cell) || { clear_err ; continue ;}
-        _def_type="$D_QCONF/defaults.$(u_conv_to_lower $_type).conf"
+        _def_type="$D_QCONF/defaults.$(u_to_lower $_type).conf"
 
         # Only validate when there's TYPE congruence (ie: dont validate a jail default against a VM)
         case ${TYPE:-HOST} in
@@ -158,7 +158,7 @@ compose_delete() {
     if [ "$_CELL" ] ; then
         _file="$D_CELLS/$_CELL"
     elif [ "$_DEFAULT" ] ; then
-        _file=$D_QCONF/defaults.$(u_conv_to_lower $TYPE).conf
+        _file=$D_QCONF/defaults.$(u_to_lower $TYPE).conf
     fi
 
     # Relevant, or potentially relevant variables
@@ -193,7 +193,7 @@ compose_modify_cell() {
 
     [ "$_DEFAULT" ] && return 0   # [-d] explicitly handled by `compose_modify_default`
     [ "$_DELETE" ]  && return 0   # [-D] explicitly handled by `compose_delete`
-    [ "$TYPE" ] && _def_type=$D_QCONF/defaults.$(u_conv_to_lower $TYPE).conf
+    [ "$TYPE" ] && _def_type=$D_QCONF/defaults.$(u_to_lower $TYPE).conf
 
     # We need the full context of the cell and defaults, to determine which line to keep vs discard
     ctx_load_file $DEF_BASE  $_pfx_base
@@ -241,7 +241,7 @@ compose_modify_cell() {
 # Default mod makes no checks for upstream values. There might be good reasons for duplication
 compose_modify_default() {
     local _fn="compose_modify_default"
-    local _file=$D_QCONF/defaults.$(u_conv_to_lower $TYPE).conf
+    local _file=$D_QCONF/defaults.$(u_to_lower $TYPE).conf
 
     [ "$_DELETE" ]  && return 0   # [-D] explicitly handled by `compose_delete`
     [ "$_DEFAULT" ] || return 0   # Only continue if explicitly flagged to modify defaults

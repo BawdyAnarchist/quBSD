@@ -29,7 +29,7 @@ parse_args() {
     # Columns to include in the output, which double as the header. Named _COLS, because COLUMNS
     # is the terminal width for `column` and `ps`. Commas, newlines, and lowercase are all fine
     _COLS=$(hush sed "s/#.*//" $_conf | tr -s ',[:space:]' ' ' | sed "s/^ //; s/ \$//")
-    _COLS=$(u_conv_to_upper "$_COLS")
+    _COLS=$(u_to_upper "$_COLS")
     is_blank "$_COLS" && _COLS="CELL PID GATEWAY CLASS ROOTENV DISK SNAP RAM CPU"  # No conf file
 
     # Resolve the source of each column just once, instead of at every cell of every refresh.
@@ -38,14 +38,14 @@ parse_args() {
         if u_echo_grep -qd , "$PARAMS_BASE" "$_col" ; then
             _GETTERS="$_GETTERS $_col"
         else
-            _func="_retrieve_stat_$(u_conv_to_lower $_col)"
+            _func="_retrieve_stat_$(u_to_lower $_col)"
             quiet type $_func || return $(THROW 4 bad_column "$_col" "$_conf" "$PARAMS_BASE")
             _GETTERS="$_GETTERS $_func"
         fi
     done
 
     # [-c] is the name of a displayed column, or its position. Default is the first column
-    _COLM=$(u_conv_to_upper "${_COLM:-1}")
+    _COLM=$(u_to_upper "${_COLM:-1}")
     for _col in $_COLS ; do
         _i=$(( _i + 1 ))
         { [ "$_COLM" = "$_col" ] || [ "$_COLM" = "$_i" ] ;} && _key=$_i && break

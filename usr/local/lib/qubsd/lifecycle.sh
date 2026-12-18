@@ -246,7 +246,7 @@ life_supervise_ephmjail() {
 	zfs destroy -rRf $P_ZFS/$_cell > /dev/null 2>&1
 	sed -i '' -E "/^${_cell}[[:blank:]]/d" $D_CELLS/$_cell
     rm -f $D_CELLS/$_cell $D_JAILS/$_cell
-	rm_errfiles
+	clear_err
 	exit 0
 }
 

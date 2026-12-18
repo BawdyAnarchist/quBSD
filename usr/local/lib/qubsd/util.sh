@@ -31,16 +31,16 @@ u_echo_grep() {
     fi
 }
 
-u_conv_to_upper() {
+u_to_upper() {
     printf '%s\n' "$1" | tr '[:lower:]' '[:upper:]'
 }
 
-u_conv_to_lower() {
+u_to_lower() {
     printf '%s\n' "$1" | tr '[:upper:]' '[:lower:]'
 }
 
-u_conv_to_bytes() {
-    local _fn="u_conv_to_bytes" _val="$1" _raw
+u_to_bytes() {
+    local _fn="u_to_bytes" _val="$1" _raw
     _raw=${_val%?}
     case $_val in
         *K|*k) echo $(( _raw * 1024 )) ;;
