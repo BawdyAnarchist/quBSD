@@ -227,7 +227,7 @@ validate_param_ppt() {
     [ "$_value" = "none" ] && return 0
 
     for _ppt in $_value ; do
-        assert_ppt "$_ppt" || return $(THROW $? _invalid "$_param" "$_value")
+        assert_ppt "$_ppt" || return $(THROW $? _invalid "$_param" "$_ppt")
     done
 
     [ "$_level" -le 2 ] && return 0
