@@ -8,9 +8,9 @@
 . $QLIB/core.sh
 . $QLIB/util.sh
 . $QLIB/assert.sh
-. $QLIB/validate.sh
 . $QLIB/query.sh
 . $QLIB/context.sh
+. $QLIB/validate.sh
 . $QLIB/compose.sh
 . $QLIB/ops.sh
 . $QLIB/lifecycle.sh
