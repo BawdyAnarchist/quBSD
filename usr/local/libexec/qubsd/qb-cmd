@@ -32,12 +32,12 @@ parse_args() {
     esac  ;  done  ;  shift $(( OPTIND - 1 ))
 
     _CELL="$1" ; shift
-    assert_cellname "$_CELL"  || return $(THROW $?) # Necessary sanitization for getopts weirdness
     _UCMD="$@"  # (U)ser supplied CMD (_UCMD)
 
     : ${_CELL:=$(query_xwin_cellname)}   # If no cell provided, grab from active window
     : "${_USER:=$_CELL}"      # If no user provided, assume same as cellname
 
+    assert_cellname "$_CELL"  || return $(THROW $?) # Necessary sanitization for getopts weirdness
     ctx_bootstrap_cell $_CELL || return $(THROW $?)
 }
 
