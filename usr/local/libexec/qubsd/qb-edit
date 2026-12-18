@@ -189,7 +189,7 @@ compose_delete() {
 # simply delete the setting for the cell, and rely on the upstream defaults.
 compose_modify_cell() {
     local _fn="compose_modify_cell" _val_base _pfx_base=b _val_type _pfx_type=t _val_cell _pfx_cell=c
-    local _new _ppt _def_type _qconf="$D_CELLS/$_CELL" _file="$_qconf" _cell _badcells _err_msg
+    local _new _ppt _def_type _qconf="$D_CELLS/$_CELL" _file="$D_CELLS/$_CELL" _cell _badcells _err_msg
 
     [ "$_DEFAULT" ] && return 0   # [-d] explicitly handled by `compose_modify_default`
     [ "$_DELETE" ]  && return 0   # [-D] explicitly handled by `compose_delete`
