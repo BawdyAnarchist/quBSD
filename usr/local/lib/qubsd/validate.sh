@@ -221,7 +221,7 @@ validate_param_no_destroy() {
 }
 
 validate_param_ppt() {
-    local _fn="validate_param_ppt" _ppt
+    local _fn="validate_param_ppt" _ppt _result
 
     [ -z "$_value" ] && return 0  # Not critical
     [ "$_value" = "none" ] && return 0
