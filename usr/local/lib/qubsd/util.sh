@@ -3,7 +3,7 @@
 # True if $1 is one line that matches extended regex $2. The regex asserts below all use this.
 #   - printf, because echo would swallow a value that is exactly -n or -e
 #   - No newlines, because grep tests line by line: ONE matching line would pass the whole value
-u_ismatch() {
+u_is_match() {
     case $1 in *'
 '*) return 1 ;; esac
     printf '%s\n' "$1" | grep -Eqs -- "$2"
