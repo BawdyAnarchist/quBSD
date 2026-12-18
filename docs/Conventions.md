@@ -14,6 +14,8 @@ Standard library functions are generally snake\_case. Functions which serve as h
 
 Diagnostic functions; and exception/messaging functions in core.sh are in CAPS\_SNAKE\_CASE, due to their unique nature. Diagnostics become easier to see/lint before committing. The THROW, PASS, TRY, FATAL are all fault-related flow control. MSG is not directly flow control, but a sibling of THROW, and belongs in the same grouping,for consistency
 
+Within scripts, if you need a supplemental query, assertion, or validation that isn't part of the libraries, use helper functions with a leading underscore, ie: \_query_state or \_validate_adhoc_param
+
 With the exception of the above CAPS functions, all others must begin with the following line:
 `local _fn="funct_name"`. This isnt always strictly important for functionality, as not all functions have THROW, but linting and consistency make it worth strict adherence.
 
