@@ -56,7 +56,7 @@ validate_param_cpupin() {
     assert_cpupin "$_value" || return $(THROW $? _invalid "$_param" "$_value")
 
     # No CPU can be listed twice
-    for _cpu in $(printf '%s\n' "$_value" | tr ',' ' ') ; do
+    for _cpu in $(u_tr_comma_to_space "$_value") ; do
         case " $_seen " in *" $_cpu "*) return $(THROW 172 ${_fn} "$_value") ;; esac
         _seen="$_seen $_cpu" ; _count=$(( _count + 1 ))
     done

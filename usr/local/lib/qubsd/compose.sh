@@ -537,7 +537,7 @@ _resolve_bhyve_cpu() {
     _cpupin=$(ctx_get ${_pfx}CPUPIN)
     case $_cpupin in ''|none) return 0 ;; esac
 
-    for _hostcpu in $(printf '%s\n' "$_cpupin" | tr ',' ' ') ; do
+    for _hostcpu in $(u_tr_comma_to_space "$_cpupin") ; do
         __bhy_pin="$__bhy_pin -p $_vcpu:$_hostcpu"
         _vcpu=$(( _vcpu + 1 ))
     done
@@ -627,7 +627,7 @@ _resolve_bhyve_vtnet() {
     local _fn="_resolve_bhyve_vtnet" _pfx="$2" _taps _tap
 
     _taps="$(ctx_get ${_pfx}EXT_IF),$(ctx_get ${_pfx}INT_IF),$(ctx_get ${_pfx}AUX_IF)"
-    for _tap in $(echo "$_taps" | tr ',' ' ') ; do
+    for _tap in $(u_tr_comma_to_space "$_taps") ; do
         _resolve_bhyve_slot || return $(THROW $?)
         __bhy_net="${__bhy_net:+$__bhy_net }-s $__slot,virtio-net,${_tap##*_}"  # Drop <client>_
     done
@@ -741,7 +741,7 @@ compose_bhyve_tap_cmds() {
     [ "$_aux_if" ] && append _CMDS "ctx_runtime_upsert $_cell AUX_IF $_aux_if"
 
     # Create them in the same order that they'll be attached to the VM
-    for _tap in $(echo "$_ext_if,$_int_if,$_aux_if" | tr ',' ' ') ; do
+    for _tap in $(u_tr_comma_to_space "$_ext_if,$_int_if,$_aux_if") ; do
         append _CMDS "quiet ifconfig ${_tap##*_} create"  # Noisy command. Quiet
     done
     return 0

@@ -142,8 +142,8 @@ compose_zfs_commands() {
     done
 
     # Spaces in the snaps assignment loop, even if there are no snaps could be non-zero but blank
-    is_blank "$_r_snaps" || append _CMDS "zfs snapshot -o qb:ttl=${_TTL} $_r_snaps"
-    is_blank "$_p_snaps" || append _CMDS "zfs snapshot -o qb:ttl=${_TTL} $_p_snaps"
+    u_is_blank "$_r_snaps" || append _CMDS "zfs snapshot -o qb:ttl=${_TTL} $_r_snaps"
+    u_is_blank "$_p_snaps" || append _CMDS "zfs snapshot -o qb:ttl=${_TTL} $_p_snaps"
 }
 
 

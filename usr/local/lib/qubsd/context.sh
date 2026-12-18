@@ -142,7 +142,7 @@ ctx_validate_params() {
     # If no PARAMS were passed, use the appropriate TYPE set and supplemental context globals
     : ${_params:="$(ctx_get ${_pfx}PARAMS_TYPE),$CTX_VALIDATE"}
 
-    for _param in $(printf '%s\n' "$_params" | tr ',' ' ') ; do
+    for _param in $(u_tr_comma_to_space "$_params") ; do
         unset _value  # Unset to prevent stale values from polluting the validation
         eval  _value="\${${_pfx}$_param}"
 
@@ -195,7 +195,7 @@ ctx_write_runtime() {
     # Resolve the context values, generate the _rt_ctx lines, and write it
     : ${_params:="$(ctx_get ${_pfx}PARAMS_TYPE),$CONTEXT"}
 
-    for _param in $(printf '%s\n' "$_params" | tr ',' ' ') ; do
+    for _param in $(u_tr_comma_to_space "$_params") ; do
         _val=$(ctx_get ${_pfx}$_param)
         eval _line='$_param=\"$_val\"'
         append _ctx "$_line"

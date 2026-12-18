@@ -190,7 +190,7 @@ assert_param() {
 assert_params() {
     local _fn="assert_params"
 
-    for _param in $(printf '%s\n' "$1" | tr ',' ' ') ; do
+    for _param in $(u_tr_comma_to_space "$1") ; do
         assert_param $_param || return $(THROW $?)
     done
 }

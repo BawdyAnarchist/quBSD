@@ -1,7 +1,7 @@
 #!/bin/sh
 
-is_blank() {
-    local _fn="is_blank"
+u_is_blank() {
+    local _fn="u_is_blank"
     [ "$1" = "${1#*[![:space:]]}" ] && return 0 || return 1
 }
 
@@ -9,6 +9,7 @@ is_blank() {
 #   - printf, because echo would swallow a value that is exactly -n or -e
 #   - No newlines, because grep tests line by line: ONE matching line would pass the whole value
 u_is_match() {
+    local _fn="u_is_match"
     case $1 in *'
 '*) return 1 ;; esac
     printf '%s\n' "$1" | grep -Eqs -- "$2"
@@ -16,7 +17,7 @@ u_is_match() {
 
 # Simplify common `echo | grep` operations, while still providing a quiet and delimiter option
 u_echo_grep() {
-    local _opts OPTARG OPTIND _delim _quiet
+    local _fn="u_echo_grep" _opts OPTARG OPTIND _delim _quiet
 
     while getopts :d:q _opts ; do case $_opts in
         d)  _delim="$OPTARG" ;;
@@ -31,11 +32,18 @@ u_echo_grep() {
     fi
 }
 
+u_tr_comma_to_space() {
+    local _fn="u_tr_comma_to_space"
+    printf "%s\n" "$1" | tr ',' ' '
+}
+
 u_to_upper() {
+    local _fn="u_to_upper"
     printf '%s\n' "$1" | tr '[:lower:]' '[:upper:]'
 }
 
 u_to_lower() {
+    local _fn="u_to_lower"
     printf '%s\n' "$1" | tr '[:upper:]' '[:lower:]'
 }
 
