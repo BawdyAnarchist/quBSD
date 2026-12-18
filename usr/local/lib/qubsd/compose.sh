@@ -423,7 +423,7 @@ _resolve_snapname_persist() {
     local _fn="_resolve_snapname_persist" _dset="$1" _persistsnaps _snap _written
 
     # Try existing PERSISTSNAPS. If unavail, grab _dset snaps. Then rev order for while/read loop
-    [ "$PERSISTSNAPS" ] && _persistsnaps=$(echo "$PERSISTSNAPS" | grep -E "^$_dset")
+    [ "$PERSISTSNAPS" ] && _persistsnaps=$(echo "$PERSISTSNAPS" | grep -E "^$_dset@")
     if [ -z "$_persistsnaps" ] ; then
         unset PERSISTSNAPS
         query_persistsnaps $_dset || return $(THROW $?)
