@@ -234,7 +234,7 @@ validate_param_ppt() {
 
     _value=$(echo $_value | sed "s#/#:#g")
     for _ppt in $_value ; do
-        _result=$(hush pciconf -l "pci$_ppt")
+        _result=$(hush pciconf -l | grep -Eqs "^[[:alnum:]]+$_ppt")
         [ "$_result" ] || return $(THROW 156 _invalid "$_param" "$_ppt")
     done
     return 0
