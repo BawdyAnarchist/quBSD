@@ -67,9 +67,9 @@ wireguard. Clients receive auto adjustment downwards to never exceed the gateway
   \n  PROPOSED CHANGES WOULD CAUSE CONFIG/RUNTIME ERRORS. Use [-F] to override
 /END/
 
-:deletion_errors:
+:defaults_errors:
 %s
-Deleting PARAM: < %s > breaks the following cells:
+Change defaults for parameter: < %s > breaks the following cells:
 %s
 /END/
 
