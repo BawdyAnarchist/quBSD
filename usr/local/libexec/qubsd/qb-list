@@ -29,12 +29,12 @@ parse_args() {
 
         # Final attempt at parsing _CELL vs _PARAM when no option is passed
         if ! is_path_exist -f $D_CELLS/$_CELL && [ -z "$_PARAM" ] ; then
-            echo_grep -qd , "$PARAMS_ALL" "$(conv_to_upper $_CELL)" && _PARAM=$_CELL && unset _CELL
+            u_echo_grep -qd , "$PARAMS_ALL" "$(u_conv_to_upper $_CELL)" && _PARAM=$_CELL && unset _CELL
         fi
     fi
 
     # Convert lower-case entered _PARAM to upper (user-friendly)
-    [ "$_PARAM" ] && _PARAM=$(conv_to_upper "$_PARAM")
+    [ "$_PARAM" ] && _PARAM=$(u_conv_to_upper "$_PARAM")
 
     # Sanitize missing cell
     { [ "$_SNAPS" ] || [ "$_ZFS" ] ;} && [ -z "$_CELL" ] && return $(THROW 4 blank_cell)
@@ -98,7 +98,7 @@ write_results() {
         _val=$(ctx_get $_param)
 
         # Make special notation of lines which source from the default, vs directly
-        if echo_grep -q "$_NON_DEFAULTS" $_param ; then
+        if u_echo_grep -q "$_NON_DEFAULTS" $_param ; then
             echo "$_CELL $_param $_val"     >> $_RESULTS
         else
             echo "#default $_param $_val"  >> $_RESULTS

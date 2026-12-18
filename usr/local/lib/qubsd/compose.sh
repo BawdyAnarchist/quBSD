@@ -208,7 +208,7 @@ compose_remove_interface_cmds() {
         case "$_intf" in [!A-Za-z]*|*[!A-Za-z0-9_.]*) continue ;; esac
 
         # A tap part of fstat (connected to running bhyve VM) would hang on `ifconfig destroy`
-        [ -z "${_intf##tap*}" ] && echo_grep -q "$RT_TAPS" "$_intf" \
+        [ -z "${_intf##tap*}" ] && u_echo_grep -q "$RT_TAPS" "$_intf" \
             && _action=down || _action=destroy
 
         # If a jail type cell was passed, check that as the first possibility to find/remove tap
@@ -641,7 +641,7 @@ _resolve_bhyve_fbuf() {
 
     # Ports must be matched as whole words, or else 5900 hides inside of 59000
     _used=$(hush sockstat -P tcp | awk '{print $6}' | sed -En "s/.*:([0-9]+)\$/\1/p")
-    while echo_grep -q "$_used" "$_port" ; do
+    while u_echo_grep -q "$_used" "$_port" ; do
         _port=$(( _port + 1 ))
         [ $_port -lt 6000 ] || return $(THROW 55 $_fn)
     done
@@ -778,7 +778,7 @@ compose_bhyve_ppt_return_cmds() {
     _boot=$(hush kenv -q pptdevs ; hush kenv -q pptdevs2 ; hush kenv -q pptdevs3)
 
     for _pci in $_ppt ; do
-        echo_grep -q "$_boot" "$_pci" && continue
+        u_echo_grep -q "$_boot" "$_pci" && continue
         _sel="pci$(echo $_pci | tr '/' ':')"   # pciconf/devctl selector format
         _drv=$(hush pciconf -l $_sel | sed -En "s/^([^@]+)@.*/\1/p")
         case $_drv in
@@ -887,7 +887,7 @@ compose_bhyve_dataset_cmds() {
     # (Encrypted persist isnt handled for VMs yet. There is no `zfs mount -l` equivalent here)
     _persist=$_p_dset/persist
     _zvols=$(_resolve_bhyve_zvols $_cell $_pfx) || return $(THROW $?)
-    _has=$(echo_grep "$_zvols" "$_persist")     # VM will have one (after any reclone)
+    _has=$(u_echo_grep "$_zvols" "$_persist")     # VM will have one (after any reclone)
     _now=$(hush zfs list -Ho name $_persist)    # One exists at this moment
 
     # Host must let go of the zvol before bhyve can have it, and before a disp can destroy it

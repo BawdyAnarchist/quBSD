@@ -1,35 +1,6 @@
 #!/bin/sh
 
 ####################################################################################################
-############################################  HELPERS  #############################################
-
-# Simplify common `echo | grep` operations, while still providing a quiet and delimiter option
-echo_grep() {
-    local _opts OPTARG OPTIND _delim _quiet
-
-    while getopts :d:q _opts ; do case $_opts in
-        d)  _delim="$OPTARG" ;;
-        q)  _quiet="-qs" ;;
-        *)  return $(THROW 8 invalid_opt $OPTARG) ;;
-    esac ; done ; shift $(( OPTIND - 1 ))
-
-    if [ -z "$_delim" ] ; then
-        printf '%s\n' "$1" | grep -E $_quiet "(^|[[:blank:]])$2([[:blank:]]|\$)"
-    else
-        printf '%s\n' "$1" | grep -E $_quiet "(^|$_delim)$2($_delim|\$)"
-    fi
-}
-
-conv_to_upper() {
-    printf '%s\n' "$1" | tr '[:lower:]' '[:upper:]'
-}
-
-conv_to_lower() {
-    printf '%s\n' "$1" | tr '[:upper:]' '[:lower:]'
-}
-
-
-####################################################################################################
 #################################  PREDICATES (BOOLEAN RESPONSES)  #################################
 
 is_blank() {
@@ -46,9 +17,9 @@ is_path_exist() {
 is_zfs_exist() {
     local _fn="is_zfs_exist"
     assert_args_set 1 "$1" || return $(THROW $?)
-    echo_grep -q "$DATASETS" "$1" && return 0  # First check DATASETS
+    u_echo_grep -q "$DATASETS" "$1" && return 0  # First check DATASETS
     query_datasets "$1"  || return $(THROW 121)     # Query if missing
-    echo_grep -q "$DATASETS" "$1" && return 0 || return 121
+    u_echo_grep -q "$DATASETS" "$1" && return 0 || return 121
 }
 
 is_cell_running() {
@@ -58,8 +29,8 @@ is_cell_running() {
     [ "$_cell" = "host" ] && return 0
     [ -z "$ONJAILS" ] && query_onjails
     [ -z "$ONVMS" ] && query_onvms
-    echo_grep -q "$ONJAILS" "$_cell" && return 0
-    echo_grep -q "$ONVMS" "bhyve: $_cell" && return 0
+    u_echo_grep -q "$ONJAILS" "$_cell" && return 0
+    u_echo_grep -q "$ONVMS" "bhyve: $_cell" && return 0
     return 200
 }
 
@@ -157,9 +128,9 @@ query_cell_param() {
 query_param_type() {
     local _fn="query_param_type"
     assert_args_set 1 "$1" || return $(THROW $?)
-    echo_grep -qd , "$PARAMS_BASE" "$1" && echo "base" && return 0
-    echo_grep -qd , "$PARAMS_JAIL" "$1" && echo "jail" && return 0
-    echo_grep -qd , "$PARAMS_VM"   "$1" && echo "vm"   && return 0
+    u_echo_grep -qd , "$PARAMS_BASE" "$1" && echo "base" && return 0
+    u_echo_grep -qd , "$PARAMS_JAIL" "$1" && echo "jail" && return 0
+    u_echo_grep -qd , "$PARAMS_VM"   "$1" && echo "vm"   && return 0
     return 132
 }
 
@@ -289,7 +260,7 @@ query_datasets() {
 
     # For each dataset passed, see if it's present. Assemble list of non-present datasets
     for _dset in $_dsets ; do
-        echo_grep -q "$DATASETS" $_dset || _pull="$_pull $_dset"
+        u_echo_grep -q "$DATASETS" $_dset || _pull="$_pull $_dset"
     done
 
     # Either datasets are already present, or the caller incorrectly did not pass $1
@@ -368,7 +339,7 @@ query_persistsnaps() {
 query_zfs_mountpoint() {
     local _fn="query_zfs_mountpoint"
     assert_args_set 1 "$1" || return $(THROW $?)
-    echo_grep "$DATASETS" "$1" | awk '{print $2}' && return 0 || return 121
+    u_echo_grep "$DATASETS" "$1" | awk '{print $2}' && return 0 || return 121
 }
 
 

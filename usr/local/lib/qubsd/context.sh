@@ -146,7 +146,7 @@ ctx_validate_params() {
         unset _value  # Unset to prevent stale values from polluting the validation
         eval  _value="\${${_pfx}$_param}"
 
-        _validation_function="validate_param_$(conv_to_lower $_param)"
+        _validation_function="validate_param_$(u_conv_to_lower $_param)"
         quiet type $_validation_function || return $(THROW 6 $_fn "$_param" "$_validation_function")
         # _level _value _cell _pfx are downward-scoped to avoid 'param drilling' in validation
         eval $_validation_function || PASS -c $_pass || return $(THROW $?)

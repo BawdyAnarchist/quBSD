@@ -6,6 +6,7 @@
 
 # Library Components
 . $QLIB/core.sh
+. $QLIB/util.sh
 . $QLIB/assert.sh
 . $QLIB/validate.sh
 . $QLIB/query.sh

@@ -1,13 +1,7 @@
 #!/bin/sh
 
-# True if $1 is one line that matches extended regex $2. The regex asserts below all use this.
-#   - printf, because echo would swallow a value that is exactly -n or -e
-#   - No newlines, because grep tests line by line: ONE matching line would pass the whole value
-_is_match() {
-    case $1 in *'
-'*) return 1 ;; esac
-    printf '%s\n' "$1" | grep -Eqs -- "$2"
-}
+# Pure syntax. Context unaware. Primary concern is to guarantee safety. For some params, the
+# basic syntax check might not cover all possibilities. Use validate.sh to close those gaps.
 
 assert_args_set() {
     local _fn="assert_args_set"
@@ -36,7 +30,7 @@ assert_bhyveopts() {
     _val=${_val#-}   # Remove the leading dash
 
     # Only includes bhyve opts with no argument
-    _is_match "$_val" '^[AaCDeHhPSuWwxY]+$' || return $(THROW 32 ${_fn}_1)
+    u_is_match "$_val" '^[AaCDeHhPSuWwxY]+$' || return $(THROW 32 ${_fn}_1)
 
     # No duplicate characters
     [ "$(echo "$_val" | fold -w1 | sort | uniq -d | wc -l)" -gt 0 ] && return $(THROW 33 ${_fn}_2)
@@ -47,17 +41,17 @@ assert_bhyveopts() {
 # Impossible to fully assert bhyve_custm parameter user inputs. But some guarantees can be provided
 assert_bhyve_custm() {
     local _fn="assert_bhyve_custm" _val="$1"
-    _is_match "$_val" '^[a-zA-Z0-9 #/_:,.=+-]*$' || return $(THROW 31 $_fn)
+    u_is_match "$_val" '^[a-zA-Z0-9 #/_:,.=+-]*$' || return $(THROW 31 $_fn)
 }
 
 assert_bool_tf() {
     local _fn="assert_bool_tf"
-    _is_match "$1" "^(true|TRUE|FALSE|false)\$" || return $(THROW 12 $_fn)
+    u_is_match "$1" "^(true|TRUE|FALSE|false)\$" || return $(THROW 12 $_fn)
 }
 
 assert_bytesize() {
     local _fn="assert_bytesize"
-    _is_match "$1" "^[[:digit:]]+(T|t|G|g|M|m|K|k)\$" || return $(THROW 19 $_fn)
+    u_is_match "$1" "^[[:digit:]]+(T|t|G|g|M|m|K|k)\$" || return $(THROW 19 $_fn)
 }
 normalize_bytesize() {
     local _fn="normalize_bytesize" _val="$1" _raw
@@ -73,8 +67,8 @@ normalize_bytesize() {
 assert_cellname() {
     local _fn="assert_cellname" _val="$1"
     # Jail must start with :alnum: and afterwards, have only _ or - as special chars
-    _is_match "$_val" '^[[:alnum:]]([-_[:alnum:]])*[[:alnum:]]$' \
-        && ! _is_match "$_val" '(--|-_|_-|__)' || return $(THROW 16 $_fn "$_val")
+    u_is_match "$_val" '^[[:alnum:]]([-_[:alnum:]])*[[:alnum:]]$' \
+        && ! u_is_match "$_val" '(--|-_|_-|__)' || return $(THROW 16 $_fn "$_val")
 
     case $_val in
         none|qubsd) return $(THROW 16 ${_fn}_2) ;;
@@ -90,8 +84,8 @@ assert_cellname_new() {
     esac
 
     # Jail must start with :alnum: and afterwards, have only _ or - as special chars
-    _is_match "$_val" '^[[:alnum:]]([-_[:alnum:]])*[[:alnum:]]$' \
-        && ! _is_match "$_val" '(--|-_|_-|__)' || return $(THROW 16 assert_cellname "$_val")
+    u_is_match "$_val" '^[[:alnum:]]([-_[:alnum:]])*[[:alnum:]]$' \
+        && ! u_is_match "$_val" '(--|-_|_-|__)' || return $(THROW 16 assert_cellname "$_val")
 }
 
 assert_class() {
@@ -104,20 +98,20 @@ assert_class() {
 
 assert_cpupin() {
     local _fn="assert_cpupin"
-    _is_match "$1" '^,?[0-9]+(,[0-9]+)*,?$' || return $(THROW 29 $_fn)
+    u_is_match "$1" '^,?[0-9]+(,[0-9]+)*,?$' || return $(THROW 29 $_fn)
 }
 
 assert_cpuset() {
     local _fn="assert_cpuset"
     # Test for negative numbers and dashes in the wrong place
-    _is_match "$1" '^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$' || return $(THROW 21 $_fn)
+    u_is_match "$1" '^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$' || return $(THROW 21 $_fn)
     return 0
 }
 
 assert_dataset_name() {
     local _fn="assert_dataset_name" _val="$1"
 
-    _is_match "$_val" "^[a-zA-Z][a-zA-Z0-9_.:-]*(/[a-zA-Z0-9_.:-]+)*$" \
+    u_is_match "$_val" "^[a-zA-Z][a-zA-Z0-9_.:-]*(/[a-zA-Z0-9_.:-]+)*$" \
         || return $(THROW 17 $_fn)
     return 0
 }
@@ -129,7 +123,7 @@ assert_devfs_rule() {
 
 assert_integer() {
     local _fn="assert_integer"
-    _is_match "$1" '^(-|[0-9])[0-9]*$' || return $(THROW 13 $_fn)
+    u_is_match "$1" '^(-|[0-9])[0-9]*$' || return $(THROW 13 $_fn)
 }
 
 # Checks that $1 is integer, and comparison boundaries are valid
@@ -174,7 +168,7 @@ assert_ipv4() {
                 _a3=${_b3##*.*.*.}
 
     # Ensures that each number is in the proper range
-    _is_match "$_val" \
+    u_is_match "$_val" \
         "^[[:digit:]]+\.[[:digit:]]+\.[[:digit:]]+\.[[:digit:]]+/[[:digit:]]+\$" \
         || return $(THROW 15 $_fn)
 
@@ -200,7 +194,7 @@ assert_optarg() {
 # Ensures that $1 is part of the static PARAMS_ALL list
 assert_param() {
     local _fn="assert_param"
-    echo_grep -qd , "$PARAMS_ALL" "$1" || return $(THROW 10 $_fn "$1")
+    u_echo_grep -qd , "$PARAMS_ALL" "$1" || return $(THROW 10 $_fn "$1")
 }
 
 assert_params() {
@@ -213,23 +207,23 @@ assert_params() {
 
 assert_pass() {
     local _fn="assert_pass" _val="$1"
-    _is_match "$_val" '^[0-9][0-9,]*$' || return $(THROW 27 $_fn)
+    u_is_match "$_val" '^[0-9][0-9,]*$' || return $(THROW 27 $_fn)
 }
 
 assert_pfx() {
     local _fn="assert_pfx" _val="$1"
     [ -z "$_val" ] && return 0  # _pfx can be null
-    _is_match "$_val" "^[a-zA-Z0-9_]+\$" || return $(THROW 28 $_fn)
+    u_is_match "$_val" "^[a-zA-Z0-9_]+\$" || return $(THROW 28 $_fn)
 }
 
 assert_ppt() {
     local _fn="assert_ppt"
-    _is_match "$1" '^[0-9]+/[0-9]+/[0-9]+$' || return $(THROW 33 $_fn)
+    u_is_match "$1" '^[0-9]+/[0-9]+/[0-9]+$' || return $(THROW 33 $_fn)
 }
 
 assert_ptype() {
     local _fn="assert_ptype" _val="$1"
-    echo_grep -q "base BASE jail JAIL vm VM" "$_val" || return $(THROW 24 $_fn)
+    u_echo_grep -q "base BASE jail JAIL vm VM" "$_val" || return $(THROW 24 $_fn)
 }
 
 assert_schg() {
@@ -255,13 +249,13 @@ assert_taps() {
 
 assert_time_format() {
     local _fn="assert_time_format" _val="$1"
-    _is_match "$_val" "^[1-9]+[0-9]*(s|m|H|D|W|Y)\$" || return $(THROW 20 $_fn)
+    u_is_match "$_val" "^[1-9]+[0-9]*(s|m|H|D|W|Y)\$" || return $(THROW 20 $_fn)
 }
 
 assert_varname() {
     local _fn="assert_varname" _varname="$1"
     assert_args_set 1 "$1" || return $(THROW $?)
-    _is_match "$_varname" '^[a-zA-Z_][a-zA-Z0-9_]*$' || return $(THROW 5 _internal5 "$_varname")
+    u_is_match "$_varname" '^[a-zA-Z_][a-zA-Z0-9_]*$' || return $(THROW 5 _internal5 "$_varname")
     return 0
 }
 
