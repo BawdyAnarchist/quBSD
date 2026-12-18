@@ -1,5 +1,10 @@
 #!/bin/sh
 
+is_blank() {
+    local _fn="is_blank"
+    [ "$1" = "${1#*[![:space:]]}" ] && return 0 || return 1
+}
+
 # True if $1 is one line that matches extended regex $2. The regex asserts below all use this.
 #   - printf, because echo would swallow a value that is exactly -n or -e
 #   - No newlines, because grep tests line by line: ONE matching line would pass the whole value
@@ -32,5 +37,16 @@ u_conv_to_upper() {
 
 u_conv_to_lower() {
     printf '%s\n' "$1" | tr '[:upper:]' '[:lower:]'
+}
+
+u_conv_to_bytes() {
+    local _fn="u_conv_to_bytes" _val="$1" _raw
+    _raw=${_val%?}
+    case $_val in
+        *K|*k) echo $(( _raw * 1024 )) ;;
+        *M|*m) echo $(( _raw * 1024 * 1024 )) ;;
+        *G|*g) echo $(( _raw * 1024 * 1024 * 1024 )) ;;
+        *T|*t) echo $(( _raw * 1024 * 1024 * 1024 * 1024 )) ;;
+    esac
 }
 

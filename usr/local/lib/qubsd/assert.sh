@@ -53,16 +53,6 @@ assert_bytesize() {
     local _fn="assert_bytesize"
     u_is_match "$1" "^[[:digit:]]+(T|t|G|g|M|m|K|k)\$" || return $(THROW 19 $_fn)
 }
-normalize_bytesize() {
-    local _fn="normalize_bytesize" _val="$1" _raw
-    _raw=${_val%?}
-    case $_val in
-        *K|*k) echo $(( _raw * 1024 )) ;;
-        *M|*m) echo $(( _raw * 1024 * 1024 )) ;;
-        *G|*g) echo $(( _raw * 1024 * 1024 * 1024 )) ;;
-        *T|*t) echo $(( _raw * 1024 * 1024 * 1024 * 1024 )) ;;
-    esac
-}
 
 assert_cellname() {
     local _fn="assert_cellname" _val="$1"

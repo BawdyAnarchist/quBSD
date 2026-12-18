@@ -185,7 +185,7 @@ validate_param_maxmem() {
     [ "$_level" -le 2 ] && return 0
 
     query_sysmem
-    _bytes=$(normalize_bytesize $_value)
+    _bytes=$(u_conv_to_bytes $_value)
     assert_int_comparison -l "$SYSMEM" -- $_bytes \
         || MSG -e $_fn $_bytes "$_param" "$_value" $SYSMEM
 }
@@ -197,7 +197,7 @@ validate_param_memsize() {
     [ "$_level" -le 2 ] && return 0
 
     query_sysmem
-    _bytes=$(normalize_bytesize $_value)
+    _bytes=$(u_conv_to_bytes $_value)
     assert_int_comparison -l "$SYSMEM" -- $_bytes \
         || return $(THROW 153 $_fn "$_bytes" "$_param" "$_value" "$SYSMEM")
 }
