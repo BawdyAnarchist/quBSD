@@ -226,7 +226,10 @@ validate_param_ppt() {
     [ -z "$_value" ] && return 0  # Not critical
     [ "$_value" = "none" ] && return 0
 
-    assert_ppt "$_value" || return $(THROW $? _invalid "$_param" "$_value")
+    for _ppt in $_value ; do
+        assert_ppt "$_value" || return $(THROW $? _invalid "$_param" "$_value")
+    done
+
     [ "$_level" -le 2 ] && return 0
 
     _value=$(echo $_value | sed "s#/#:#g")
