@@ -9,7 +9,7 @@ parse_args() {
 	while getopts dht:u _opt ; do case $_opt in
         d) _ACTION=down ;;
         h) MSG usage ; exit 0 ;;
-        t) _TIMEOUT="$OPTARG" ;;
+        t) _TIMEOUT="$OPTARG" ; assert_optarg || return $(THROW $?) ;;
         u) [ -z "$_ACTION" ] && _ACTION="up" || return $(THROW 4 mut_excl_opts '[-d|-u]') ;;
         *) exit 1 ;;  # getopts handles the warning
     esac  ;  done  ;  shift $(( OPTIND - 1 ))

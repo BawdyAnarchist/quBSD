@@ -15,6 +15,8 @@ parse_args() {
 
     _CELL="$1"
     _NEWNAME="$2"
+    assert_cellname "$_CELL" || return $(THROW $?) # Necessary sanitization for getopts weirdness
+
     ctx_bootstrap_cell -l 2 $_CELL || _return=$?
     if [ "$_return" -ne 0 ] ; then
         [ "$_return" -lt 50 ] && return $(THROW $_return)

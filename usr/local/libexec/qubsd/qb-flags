@@ -17,6 +17,7 @@ parse_args() {
     case $_ACTION in down|up|revert) : ;; *) return $(THROW 4 missing_opt '[-d|-u|-r]') ;; esac
 
     _CELL="$1"
+    assert_cellname "$_CELL"   || return $(THROW $?)  # Necessary sanitization for getopts weirdness
     ctx_bootstrap_cell $_CELL  || return $(THROW $?)  # Bootstrap provides the root/persist mountpoints
 }
 

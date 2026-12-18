@@ -30,7 +30,7 @@ parse_args() {
     # is the terminal width for `column` and `ps`. Commas, newlines, and lowercase are all fine
     _COLS=$(hush sed "s/#.*//" $_conf | tr -s ',[:space:]' ' ' | sed "s/^ //; s/ \$//")
     _COLS=$(u_to_upper "$_COLS")
-    is_blank "$_COLS" && _COLS="CELL PID GATEWAY CLASS ROOTENV DISK SNAP RAM CPU"  # No conf file
+    u_is_blank "$_COLS" && _COLS="CELL PID GATEWAY CLASS ROOTENV DISK SNAP RAM CPU"  # No conf file
 
     # Resolve the source of each column just once, instead of at every cell of every refresh.
     # PARAMS are read from the cell context. Anything else must have a _retrieve_stat_<column>
