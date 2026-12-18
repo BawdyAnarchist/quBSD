@@ -221,13 +221,13 @@ validate_param_no_destroy() {
 }
 
 validate_param_ppt() {
-    local _fn="validate_param_ppt"
+    local _fn="validate_param_ppt" _ppt
 
     [ -z "$_value" ] && return 0  # Not critical
     [ "$_value" = "none" ] && return 0
 
     for _ppt in $_value ; do
-        assert_ppt "$_value" || return $(THROW $? _invalid "$_param" "$_value")
+        assert_ppt "$_ppt" || return $(THROW $? _invalid "$_param" "$_value")
     done
 
     [ "$_level" -le 2 ] && return 0

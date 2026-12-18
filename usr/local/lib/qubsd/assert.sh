@@ -224,7 +224,7 @@ assert_pfx() {
 
 assert_ppt() {
     local _fn="assert_ppt"
-    _is_match "$1" '^[ 0-9]+/[0-9]+/[0-9]+$' || return $(THROW 33 $_fn "$1")
+    _is_match "$1" '^[ 0-9]+/[0-9]+/[0-9]+$' || return $(THROW 33 $_fn)
 }
 
 assert_ptype() {
