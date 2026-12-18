@@ -106,8 +106,8 @@ _compose_add_param() {
 }
 
 # Loop over all relevant cells to verify that _PARAM deletion wont bork cell configs
-_validate_new_defaults() {
-    local _fn="_validate_new_defaults" _pre _type _def_type _f _prev _set
+_validate_new_config() {
+    local _fn="_validate_new_config" _pre _type _def_type _f _prev _set
 
     [ -z "$_CELL" ] && query_qconf_cells_and_paths   # Load cached global CELLS for loop
 
@@ -145,7 +145,8 @@ _validate_new_defaults() {
 
     [ "$_pre" ] && printf '%s\n' "$_pre" > $ERR
     [ "$_err_msg" ] || return 0
-    MSG -e defaults_errors "$_err_msg" $_PARAM "$_badcells"
+    [ "$_CELL" ]    && printf '  %s\n' "$_err_msg" >> $ERR
+    [ "$_DEFAULT" ] && MSG -e defaults_errors "$_err_msg" $_PARAM "$_badcells"
     [ "$_FORCE" ] || return $(THROW 4 use_force)
 }
 
@@ -180,7 +181,7 @@ compose_delete() {
         unset _VALUE  # This is critical for the check later, as it depends on -z test
     fi
 
-    [ "$_DEFAULT" ] && { _validate_new_defaults || return $(THROW $?) ;}
+    _validate_new_config || return $(THROW $?)
     return 0
 }
 
@@ -188,7 +189,7 @@ compose_delete() {
 # simply delete the setting for the cell, and rely on the upstream defaults.
 compose_modify_cell() {
     local _fn="compose_modify_cell" _val_base _pfx_base=b _val_type _pfx_type=t _val_cell _pfx_cell=c
-    local _new _ppt _def_type _qconf="$D_CELLS/$_CELL"
+    local _new _ppt _def_type _qconf="$D_CELLS/$_CELL" _file="$_qconf" _cell _badcells _err_msg
 
     [ "$_DEFAULT" ] && return 0   # [-d] explicitly handled by `compose_modify_default`
     [ "$_DELETE" ]  && return 0   # [-D] explicitly handled by `compose_delete`
@@ -202,8 +203,6 @@ compose_modify_cell() {
     _val_type=$(ctx_get ${_pfx_type}$_PARAM)
     _val_cell=$(ctx_get ${_pfx_cell}$_PARAM)
 
-    ctx_validate_params -l 3 -P $_PARAM $_CELL
-
     # _PARAMS that require special handling. Use case statement for easy expansion if necessary
     case $_PARAM in
         PPT)
@@ -216,7 +215,7 @@ compose_modify_cell() {
     esac
 
     # THROW not only for hard failures, but even just MSGs
-    is_path_exist -s "$ERR" && { [ "$_FORCE" ] || return $(THROW 4 use_force) ;}
+    _validate_new_config || return $(THROW $?)
 
     # This implements removal of params from files when the change is reverting to a default value
     case "$_VALUE" in
@@ -262,7 +261,7 @@ compose_modify_default() {
     # THROW not only for hard failures, but even just MSGs
     is_path_exist -s "$ERR" && { [ "$_FORCE" ] || return $(THROW 4 use_force) ;}
 
-    _validate_new_defaults || return $(THROW $?)
+    _validate_new_config || return $(THROW $?)
 
     _compose_del_param $_file
     _compose_add_param $_file
