@@ -61,8 +61,11 @@ Main should have the form:
 MSG can be used to print messages immediately for the user, or to add a message silently to ERR for later use.
 
 ## Library Notes
-**common.sh** - Entrance point for sourcing all libs. Also sanitizes/standardizes QB_DRY_RUN and QB_VERBOSE
-**assert.sh** - Pure syntax sanitization. Context unaware.
+**constants.sh** - Pure GLOBALS that reduce filepath verbosity, enforce parameter safety, and support/initialize toolchain dependencies.
+**common.sh** - Robust and safe entry point for all scripts to bootstrap the framework.
+**core.sh** - Context unaware, portable, core of the framework (see above).
+**util.sh** - Helper/utility functions that reduce code verbosity but don't belong in the library files
+**assert.sh** - Pure syntax sanitization. Context unaware. Primary concern is safety guarantee. Often perfect syntax validation can also be achieved, but focus on safety not validation. Use validate.sh if necessary to guarantee the configuration intent.
 **query.sh** - Returns data about both quBSD config state, and system state. Many calls will create a cache stored in a GLOBAL. Validations are never performed, but some minimal assertions are sometimes performed. Callers should be aware of the context of, and how they use the data returned from these queries.
 **context.sh** - Global namespace deconfliction, bootstrapping of configuration (lazy loading), and writing the runtime context to disk. Note - writing RT_CTX is not considered a true system state mutation.
 **validate.sh** - Context aware sanitization, with optional validation at the config level (level 2), or runtime level (level 3)
