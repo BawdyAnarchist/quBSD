@@ -314,10 +314,11 @@ validate_param_template() {
 
     # Pivot the check based on CLASS
     _class=$(ctx_get ${_pfx}CLASS)
-    case $_class in
-        disp*) ctx_bootstrap_cell $_value "val_" \
-                   || return $(THROW 163 _invalid "$_param" "$_value") ;;
-        *)  : ;;  # Not a dispjail
+    case $_value in
+        ''|none)
+            case $_class in disp*) return $(THROW 163 _invalid "$_param" "$_value") ;; esac
+            return 0
+         ;;
     esac
     return 0
 }
