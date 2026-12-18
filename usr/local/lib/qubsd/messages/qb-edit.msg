@@ -69,7 +69,7 @@ wireguard. Clients receive auto adjustment downwards to never exceed the gateway
 
 :defaults_errors:
 %s
-Change defaults for parameter: < %s > breaks the following cells:
+Changing the defaults for parameter: < %s > breaks the following cells:
 %s
 /END/
 
