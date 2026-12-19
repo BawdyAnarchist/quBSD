@@ -3,5 +3,5 @@ net-tor {
 	devfs_ruleset="6";
 
 	# TOR - Persistent data required for the gateway
-	mount += "$persist/var/db/tor  $path/var/db/tor  nullfs  rw  0 0";
+	mount += "$PERSIST/var/db/tor  $path/var/db/tor  nullfs  rw  0 0";
 }
