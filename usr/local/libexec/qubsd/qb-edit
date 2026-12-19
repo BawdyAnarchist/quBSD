@@ -42,7 +42,7 @@ parse_args() {
     # Resolve user input assignments. Continuously shift so the next assignment is always in $1
     [ -z "$_CELL" ] && [ -z "$_DEFAULT" ] && [ "$1" ] && _CELL="$1" && shift
     [ -z "$_PARAM" ] && [ "$1" ] && _PARAM="$1" && shift
-    [ "$1" ] && _VALUE="$1" && shift
+    [ -z "$_VALUE" ] && [ "$1" ] && _VALUE="$1" && shift
 
     # Final checks on raw user options/args
     [ "$1" ] && return $(THROW 4 extra_args)  # No args should remain. If so, assume user error
