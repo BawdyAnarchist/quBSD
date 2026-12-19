@@ -184,6 +184,7 @@ assert_optarg() {
 # Ensures that $1 is part of the static PARAMS_ALL list
 assert_param() {
     local _fn="assert_param"
+    u_is_match "$1" '^[A-Z0-9_]+$' || return $(THROW 10 $_fn "$1")
     u_echo_grep -qd , "$PARAMS_ALL" "$1" || return $(THROW 10 $_fn "$1")
 }
 
