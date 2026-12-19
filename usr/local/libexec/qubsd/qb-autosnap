@@ -84,7 +84,7 @@ compose_thin_old_snaps_cmds() {
         _destroy=$(calculate_destroy_date)
 
         # Final command addition. Mute the comparison to not pollute $ERR
-        mute assert_int_comparison -G $_destroy -- $_DATE && [ "$_clones" = "-" ] \
+        mute assert_int_comparison -G $_destroy -v $_DATE && [ "$_clones" = "-" ] \
             && append _CMDS "hush zfs destroy $_snap"
     done << EOF
 $_snapshots

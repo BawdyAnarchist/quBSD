@@ -108,7 +108,7 @@ assert_dataset_name() {
 
 assert_devfs_rule() {
     local _fn="assert_devfs_rule"
-    assert_int_comparison -g 0 -- "$1" || return $(THROW 26 $_fn)
+    assert_int_comparison -g 0 -v "$1" || return $(THROW 26 $_fn)
 }
 
 assert_integer() {
@@ -120,23 +120,22 @@ assert_integer() {
 # Prefer this implementation because error reporting is vastly better than [ x -gt y ] inbuilt
 # NOTE: _G and _L are local -> an exception to conventions.sh; for _opt congruency and readability
 assert_int_comparison() {
-    local _fn="assert_int_comparison" _opt OPTARG OPTIND _val _g _G _l _L
+    local _fn="assert_int_comparison" _opt OPTARG OPTIND _val _g _G _l _L _v
 
-    while getopts :g:G:l:L: _opt ; do case $_opt in
+    while getopts :g:G:l:L:v: _opt ; do case $_opt in
         g) assert_integer "$OPTARG" && _g="$OPTARG" || return $(THROW 13 _internal3 "$OPTARG") ;;
         G) assert_integer "$OPTARG" && _G="$OPTARG" || return $(THROW 13 _internal3 "$OPTARG") ;;
         l) assert_integer "$OPTARG" && _l="$OPTARG" || return $(THROW 13 _internal3 "$OPTARG") ;;
         L) assert_integer "$OPTARG" && _L="$OPTARG" || return $(THROW 13 _internal3 "$OPTARG") ;;
+        v) assert_integer "$OPTARG" && _v="$OPTARG" || return $(THROW 13 _internal3 "$OPTARG") ;;
         *) return $(THROW 8 invalid_opt $OPTARG) ;;  # getopts warning suppressed, it's handled here
     esac  ;  done  ;  shift $(( OPTIND - 1 ))
 
-    assert_integer "$1" && _val="$1" || return $(THROW 13 _internal3 "$1")
-
     # Check each option one by one. Opts and _val already sanitized as integer format -> no quotes
-    [ "$_g" ] && { [ $_val -ge $_g ] || return $(THROW 14 ${_fn} "$_val" '<'  "$_g") ;}
-    [ "$_G" ] && { [ $_val -gt $_G ] || return $(THROW 14 ${_fn} "$_val" '<=' "$_G") ;}
-    [ "$_l" ] && { [ $_val -le $_l ] || return $(THROW 14 ${_fn} "$_val" '>'  "$_l") ;}
-    [ "$_L" ] && { [ $_val -lt $_L ] || return $(THROW 14 ${_fn} "$_val" '>=' "$_L") ;}
+    [ "$_g" ] && { [ $_v -ge $_g ] || return $(THROW 14 ${_fn} "$_v" '<'  "$_g") ;}
+    [ "$_G" ] && { [ $_v -gt $_G ] || return $(THROW 14 ${_fn} "$_v" '<=' "$_G") ;}
+    [ "$_l" ] && { [ $_v -le $_l ] || return $(THROW 14 ${_fn} "$_v" '>'  "$_l") ;}
+    [ "$_L" ] && { [ $_v -lt $_L ] || return $(THROW 14 ${_fn} "$_v" '>=' "$_L") ;}
 
     return 0
 }
@@ -235,7 +234,7 @@ assert_seclvl() {
 
 assert_taps() {
     local _fn="assert_taps"
-    assert_int_comparison -g 0 -- "$1" || return $(THROW 34 $_fn)
+    assert_int_comparison -g 0 -v "$1" || return $(THROW 34 $_fn)
 }
 
 assert_time_format() {
@@ -252,6 +251,6 @@ assert_varname() {
 
 assert_vcpus() {
     local _fn="assert_vcpus"
-    assert_int_comparison -G 0 -- "$1" || return $(THROW 35 $_fn)
+    assert_int_comparison -G 0 -v "$1" || return $(THROW 35 $_fn)
 }
 

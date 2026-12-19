@@ -137,7 +137,7 @@ ctx_validate_params() {
     # Guarantee sanitary inputs. Altho can validate [-l 1] params without a cell name.
     [ "$_cell" ] && { assert_cellname "$_cell" || return $(THROW $?) ;}
     assert_pfx "$_pfx" || return $(THROW $?)
-    assert_int_comparison -g 1 -l 3 -- "$_level" || return $(THROW $?)
+    assert_int_comparison -g 1 -l 3 -v "$_level" || return $(THROW $?)
 
     # If no PARAMS were passed, use the appropriate TYPE set and supplemental context globals
     : ${_params:="$(ctx_get ${_pfx}PARAMS_TYPE),$CTX_VALIDATE"}

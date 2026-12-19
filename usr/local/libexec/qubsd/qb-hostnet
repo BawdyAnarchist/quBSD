@@ -20,7 +20,7 @@ parse_args() {
 
 	# Sanitize options/inputs
     case "$_ACTION" in up|down) : ;; *) return $(THROW 4 missing_opt '[-u|-d]') ;; esac
-    assert_int_comparison -g 0 $_TIMEOUT || return $(THROW $?)
+    assert_int_comparison -g 0 -v $_TIMEOUT || return $(THROW $?)
 
     return 0
 }

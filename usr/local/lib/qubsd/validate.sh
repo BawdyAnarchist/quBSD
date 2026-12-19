@@ -186,7 +186,7 @@ validate_param_maxmem() {
 
     query_sysmem
     _bytes=$(u_to_bytes $_value)
-    assert_int_comparison -l "$SYSMEM" -- $_bytes \
+    assert_int_comparison -l "$SYSMEM" -v $_bytes \
         || MSG -e $_fn $_bytes "$_param" "$_value" $SYSMEM
 }
 
@@ -198,7 +198,7 @@ validate_param_memsize() {
 
     query_sysmem
     _bytes=$(u_to_bytes $_value)
-    assert_int_comparison -l "$SYSMEM" -- $_bytes \
+    assert_int_comparison -l "$SYSMEM" -v $_bytes \
         || return $(THROW 153 $_fn "$_bytes" "$_param" "$_value" "$SYSMEM")
 }
 
@@ -210,8 +210,8 @@ validate_param_mtu() {
     [ "$_level" -le 1 ] && return 0
 
     # THROW for IPv4 spec violations. MSG for IPv6 spec violation and > typical jumbo packet size
-    assert_int_comparison -g 68 -l 65535 -- "$_value" || return $(THROW 154 $_fn "$_value" 68 65535)
-    assert_int_comparison -g 1280 -l 9000 -- "$_value" || MSG -e ${_fn}_2 "$_value" 1280 9000
+    assert_int_comparison -g 68 -l 65535 -v "$_value" || return $(THROW 154 $_fn "$_value" 68 65535)
+    assert_int_comparison -g 1280 -l 9000 -v "$_value" || MSG -e ${_fn}_2 "$_value" 1280 9000
 }
 
 validate_param_no_destroy() {

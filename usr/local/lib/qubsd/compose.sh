@@ -105,9 +105,9 @@ _resolve_gw_context() {
 _resolve_available_ipv4() {
     local _fn="_resolve_available_ipv4" _varname="$1" _ip1="$2" _ip3="$3" _sub="$4" _reserve="$5"
     local _config_ips _used _new_ip
-    assert_int_comparison -g 0 -L 255 -- "$_ip1" || return $(THROW $? _generic "Invalid _ip1")
-    assert_int_comparison -g 0 -L 255 -- "$_ip3" || return $(THROW $? _generic "Invalid _ip3")
-    assert_int_comparison -g 0 -L 31  -- "$_sub" || return $(THROW $? _generic "Invalid _sub")
+    assert_int_comparison -g 0 -L 255 -v "$_ip1" || return $(THROW $? _generic "Invalid _ip1")
+    assert_int_comparison -g 0 -L 255 -v "$_ip3" || return $(THROW $? _generic "Invalid _ip3")
+    assert_int_comparison -g 0 -L 31  -v "$_sub" || return $(THROW $? _generic "Invalid _sub")
 
     # Assemble the full list of used IPs for the comparison
     query_runtime_ips   # Sets global $RT_IPS
