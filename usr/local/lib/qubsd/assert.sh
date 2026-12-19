@@ -113,7 +113,7 @@ assert_devfs_rule() {
 
 assert_integer() {
     local _fn="assert_integer"
-    u_is_match "$1" '^(-|[0-9])[0-9]*$' || return $(THROW 13 $_fn)
+    u_is_match "$1" '^(-[0-9]+|[0-9]+)$' || return $(THROW 13 $_fn)
 }
 
 # Checks that $1 is integer, and comparison boundaries are valid
