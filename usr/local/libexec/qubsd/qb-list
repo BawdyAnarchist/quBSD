@@ -5,120 +5,127 @@
 trap_init
 
 parse_args() {
-    local _fn="parse_args" _opt OPTIND OPTARG _pos1 _pos2 _level=2
-    while getopts c:hp:sz _opt ; do case $_opt in
+    local _fn="parse_args" _opt OPTIND OPTARG _arg _prev _level=2
+
+    # [-d] alone means all defaults. Rotate thru the args, and supply `all' wherever [-d] lacks
+    # a type of its own. This way getopts always finds an OPTARG, and has nothing to warn about
+    for _arg in "$@" ; do
+        shift
+        case $_prev:$(u_to_lower "$_arg") in
+            -d:base|-d:jail|-d:vm|-d:all) : ;;
+            -d:*) set -- "$@" all ;;
+        esac
+        set -- "$@" "$_arg" ; _prev="$_arg"
+    done
+    [ "$_prev" = "-d" ] && set -- "$@" all
+
+    while getopts c:d:hp:sz _opt ; do case $_opt in
         c) _CELL="$OPTARG" ; assert_optarg || return $(THROW $?) ;;
+        d) _DEFAULT=$(u_to_lower "$OPTARG") ;;
         h) MSG usage ; exit 0 ;;
         p) _PARAM="$OPTARG" ; assert_optarg || return $(THROW $?) ;;
         s) _SNAPS="true" ;;
         z) _ZFS="true" ;;
         *) exit 1 ;;  # getopts handles the warning
     esac ; done ; shift $(( OPTIND - 1 ))
-    _pos1="$1" ; _pos2="$2"
 
-    # Be nice to the user and try to parse mix/matched options and positionals
-    if [ "$_CELL" ] && [ -z "$_PARAM" ] ; then
-        [ "$_pos1" ] && _PARAM=$_pos1
-
-    elif [ "$_PARAM" ] && [ -z "$_CELL" ] ; then
-        [ "$_pos1" ] && _CELL=$_pos1
-
-    elif [ -z "$_CELL" ] && [ -z "$_PARAM" ] ; then
-        [ "$_pos1" ] && _CELL=$_pos1
-        [ "$_pos2" ] && _PARAM=$_pos2
-
-        # Final attempt at parsing _CELL vs _PARAM when no option is passed
-        if ! is_path_exist -f $D_CELLS/$_CELL && [ -z "$_PARAM" ] ; then
-            u_echo_grep -qd , "$PARAMS_ALL" "$(u_to_upper $_CELL)" && _PARAM=$_CELL && unset _CELL
+    # Be nice to the user. Positionals can stand in for [-c] and [-p], and in either order.
+    # A word that names a PARAM is taken as the param, unless it's also a cell which we still lack
+    for _arg in "$@" ; do
+        if [ -z "$_PARAM" ] && { [ "$_CELL" ] || [ ! -f "$D_CELLS/$_arg" ] ;} \
+                && hush u_echo_grep -qd , "$PARAMS_ALL" "$(u_to_upper "$_arg")" ; then
+            _PARAM="$_arg"
+        elif [ "$_DEFAULT" ] ; then
+            return $(THROW 4 ptype)  # Defaults have no cell. Only a type and/or param apply
+        elif [ -z "$_CELL" ] ; then
+            _CELL="$_arg"
+        else
+            return $(THROW 4 extra_args)
         fi
-    fi
+    done
 
     # Convert lower-case entered _PARAM to upper (user-friendly)
     [ "$_PARAM" ] && _PARAM=$(u_to_upper "$_PARAM")
 
-    # Sanitize missing cell
+    # Sanitize the combination of what was asked for
+    [ "$_CELL" ] && [ "$_DEFAULT" ] && return $(THROW 4 mut_excl_opts '[-c|-d]')
     { [ "$_SNAPS" ] || [ "$_ZFS" ] ;} && [ -z "$_CELL" ] && return $(THROW 4 blank_cell)
+    [ "$_CELL" ] || [ "$_PARAM" ] || [ "$_DEFAULT" ] || return $(THROW 4 missing_args)
 
-    # Validate _CELL and/or _PARAM
-    [ "$_CELL" ] && { validate_cellname $_CELL || return $(THROW $?) ;}
-    [ "$_PARAM" ] && { assert_param $_PARAM || return $(THROW $?) ;}
-    return 0
-}
+    # Validate _PARAM and _DEFAULT
+    [ "$_PARAM" ] && { assert_param "$_PARAM" || return $(THROW $?) ;}
+    case $_DEFAULT in
+        ''|base|jail|vm) : ;;
+        all) _DEFAULT="base jail vm" ;;
+        *) return $(THROW 4 ptype) ;;
+    esac
 
-retrieve_data() {
-    local _fn="retrieve_data"
-
-    # Uses globals: $_NON_DEFAULTS and $_PARAMS for simplicity
-    # If _CELL, then we dont need to the full _PARAMS list. Otherwise, _PARAMS were requested
+    # Validate _CELL (_level 2 is downward-scoped, the cell must exist). Bootstrap then provides
+    # its PARAMS with the defaults already resolved, and caches its zfs datasets
     if [ "$_CELL" ] ; then
-        ctx_bootstrap_cell $_CELL
-        _NON_DEFAULTS=$(grep -Eo "^.*=" $QCONF | tr -d '=')
-        [ "$_SNAPS" ] && query_rootsnaps $R_DSET && query_persistsnaps $P_DSET
-        [ "$_ZFS" ] && query_datasets "$R_DSET $P_DSET"
-    else
-        _PARAMS=$(query_param_values $_PARAM) || return $(THROW $?)
+        validate_cellname "$_CELL" || return $(THROW $?)
+        ctx_bootstrap_cell $_CELL  || return $(THROW $?)
     fi
     return 0
 }
 
-write_results() {
-    local _fn="write_results" _param _val _results
+# Prints the rows for whichever listing was asked for:  <cell|#default|#type> <PARAM> <value>
+_list_params() {
+    local _fn="_list_params" _type _param _who
 
-    make_tmp _RESULTS
+    if [ "$_DEFAULT" ] ; then
+        # The defaults files, just as they are written. A _PARAM narrows it to only that line
+        for _type in $_DEFAULT ; do
+            sed -En "s/^(${_PARAM:-[A-Z0-9_]+})=\"(.*)\".*/#$_type \1 \2/p" \
+                $(ctx_get DEF_$(u_to_upper $_type))
+        done
 
-    # Writing parameters (no cell) is easier, do them first
-    if [ -z "$_CELL" ] ; then
-        echo "$_PARAMS"   >> $_RESULTS
-        return 0
+    elif [ -z "$_CELL" ] ; then
+        # One _PARAM, across all cells
+        query_param_values $_PARAM || return $(THROW $?)
+
+    elif [ "$_PARAM" ] ; then
+        # One _PARAM, of one cell
+        echo "$_CELL $_PARAM $(ctx_get $_PARAM)"
+
+    elif [ -z "$_SNAPS" ] ; then
+        # All PARAMS of one cell. They can be quite long, so [-s] prioritizes only the snapshots.
+        # Make special notation of lines which source from the default, vs directly. In C locale
+        # `#default' sorts above any cellname, which puts the cell's own lines at the bottom
+        for _param in $(printf '%s\n' "$PARAMS_TYPE" | tr ',' '\n' | sort -u) ; do
+            grep -Eqs "^$_param=" $QCONF && _who="$_CELL" || _who="#default"
+            echo "$_who $_param $(ctx_get $_param)"
+        done | LC_ALL=C sort
     fi
+    return 0
+}
 
-    #### The existence of $_CELL is assumed now ###
+# Prints the datasets of the cell [-z], and/or the names of its snapshots [-s]
+_list_zfs() {
+    local _fn="_list_zfs"
 
-    # For just a single param, there's room to print the snapshots too
-    if [ "$_PARAM" ] ; then
-        _param=$(ctx_get $_PARAM)
-        echo "$_CELL $_PARAM $_param"                              >> $_RESULTS
-        [ "$_ZFS" ]   && echo "$DATASETS"                         >> $_RESULTS
-        [ "$_SNAPS" ] && echo "$ROOTSNAPS"    | awk '{print $1}'  >> $_RESULTS
-        [ "$_SNAPS" ] && echo "$PERSISTSNAPS" | awk '{print $1}'  >> $_RESULTS
-        return 0
-    fi
+    # Bootstrap already cached the root and persist datasets (those which exist)
+    [ "$_ZFS" ] && [ "$DATASETS" ] && printf '%s\n' "$DATASETS"
 
-    # All _PARAMS + SNAPS can be quite long. If [-s], prioritize only _SNAPS.
     if [ "$_SNAPS" ] ; then
-        [ "$_ZFS" ]   && echo "$DATASETS"                         >> $_RESULTS
-        [ "$_SNAPS" ] && echo "$ROOTSNAPS"    | awk '{print $1}'  >> $_RESULTS
-        [ "$_SNAPS" ] && echo "$PERSISTSNAPS" | awk '{print $1}'  >> $_RESULTS
-        return 0
+        hush query_rootsnaps $R_DSET     # hush, because a missing dataset is not an error here
+        hush query_persistsnaps $P_DSET
+        printf '%s\n' "$ROOTSNAPS" "$PERSISTSNAPS" | awk 'NF {print $1}'
     fi
-
-    # Without _PARAM specified and no _SNAPS, assume user wants the full list
-    local IFS=,
-    for _param in $PARAMS_TYPE ; do
-        _val=$(ctx_get $_param)
-
-        # Make special notation of lines which source from the default, vs directly
-        if u_echo_grep -q "$_NON_DEFAULTS" $_param ; then
-            echo "$_CELL $_param $_val"     >> $_RESULTS
-        else
-            echo "#default $_param $_val"  >> $_RESULTS
-        fi
-        _results=$(cat "$_RESULTS" | sort)
-        echo "$_results" > $_RESULTS
-    done
-
-    # There's always room to print the _ZFS datasets at the bottom
-    [ "$_ZFS" ] && echo "$DATASETS"  >> $_RESULTS
     return 0
 }
 
 main() {
-    local _fn="main"
+    local _fn="main" _params _zfs
 
     parse_args "$@" || return $(THROW $?)
-    retrieve_data   || return $(THROW $?)
-    write_results
-    cat $_RESULTS | column -t
+
+    # Each table is aligned by itself, so that long zfs lines dont stretch the PARAMS columns
+    _params=$(_list_params) || return $(THROW $?)
+    _zfs=$(_list_zfs)       || return $(THROW $?)
+    [ "$_params" ] && printf '%s\n' "$_params" | column -t
+    [ "$_zfs" ]    && printf '%s\n' "$_zfs"    | column -t
+    return 0
 }
 
 main "$@" || FATAL
