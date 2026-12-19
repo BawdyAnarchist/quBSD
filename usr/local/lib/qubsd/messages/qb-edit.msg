@@ -15,6 +15,17 @@ Must provide [-p <PARAMETER>] to change
 Must provide a <VALUE> for %s
 /END/
 
+:bhyve_value:
+ERROR.  When setting BHYVEOPTS and BHYVE_CUSTM, many valid values begin with a -dash.
+It is indistinguishable whether this is intended to be an option for qb-edit, or a value
+for BHYVE. Either use no options (pure positional argv), or end the options with [--].
+
+Valid usage examples:
+    qb edit <cell> BHYVEOPTS -AHP
+    qb edit -F -- <cell> BHYVEOPTS -AHP
+    qb edit -c <cell> -p BHYVE_CUSTM -- "-s 9,nvme,/dev/zvol/x"
+/END/
+
 :mutual_exclusive:
 [-d] and [-c] are mutually exclusive. Either modify the defaults, or modify a cell
 /END/
@@ -86,10 +97,15 @@ Usage:
   # Can generally use positionals instead of options. In this order:
   qb edit [-D] [-d <base|jail|vm>]|<cell> <param> <value>
 
+  # BHYVE_CUSTM and BHYVEOPTS values can lead with a -dash. When using any
+  # options, they require [--]. With positionals only, [--] is not required
+  qb edit <cell> BHYVEOPTS -AHP
+  qb edit -c <cell> -p BHYVE_CUSTM -- "-s 9,nvme,/dev/zvol/x"
+
   -c: (c)ell: Cell to edit. Mutually exclusive with [-d]
   -d: (d)efault: Default file to change <base|jail|vm>
   -D: (D)elete: Remove the specified <param> from <cell>|<default>
-      Specify <value> to delete only that. Othewise entirely removed
+      Specify <value> to delete only that. Otherwise entirely removed
   -F: (F)force: Force a change despite warnings or validation errors.
       However, basic correctness errors are still enforced.
   -h: (h)elp: Outputs this help message

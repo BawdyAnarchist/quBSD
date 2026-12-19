@@ -13,14 +13,14 @@ trap_init
 parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG _ptype
 
-    # Necessary getopts pre-parsing, because BHYVE params could have a leading -dash for the _VALUE
-    # getopts would either fault, or malform the options and _VALUE, leading to unsafe behavior
+    # BHYVE values can lead with a -dash, which getopts would swallow as an option.
+    # getopts only parses when the first word leads with a -dash. Without one, everything is
+    # a positional, and _VALUE is safe. Otherwise, the standard [--] must come before it
     case " $(u_to_upper "$*")" in
+        " "[!-]*) : ;;                       # No options at all. Everything is a positional
         *" BHYVE_CUSTM"|*" BHYVEOPTS") : ;;  # PARAM is the last word. No VALUE was given
-        *" BHYVE_CUSTM "*|*" BHYVEOPTS "*)
-            _VALUE=$(u_argv_print_last "$@")
-            eval "set -- $(u_argv_drop_last "$@")"
-        ;;
+        *" -- "*) : ;;                       # [--] is present, and has something after it
+        *" BHYVE_CUSTM "*|*" BHYVEOPTS "*) return $(THROW 4 bhyve_value) ;;
     esac
 
     while getopts c:d:DFhp: _opt ; do case $_opt in
