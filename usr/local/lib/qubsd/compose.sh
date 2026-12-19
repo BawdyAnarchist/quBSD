@@ -1,7 +1,8 @@
 #!/bin/sh
 
 ####################################################################################################
-########################################  CELL MANAGEMENT  #########################################
+###########################################  NETWORKING  ###########################################
+####################################################################################################
 
 # $1 is required. [-r] allows caller to defer is_cell_running to runtime, vs immediate
 compose_start_cell_cmds() {
@@ -66,136 +67,10 @@ compose_stop_cell_cmds() {
 }
 
 
+
 ####################################################################################################
 ###########################################  NETWORKING  ###########################################
-
-# These helpers are needed so that the primary cmd functions can used downward-scoped variables
-# and for clean designation of when the cell is a gateway, vs when it is a client.
-_resolve_cl_context() {
-    local _fn="_resolve_cl_context" _pfx="$2"
-    unset __cl __cl_cut __cl_type __cl_ipv4 __cl_mtu __cl_gw __cl_extif __cl_isgw
-    __cl="$1"
-    # ifconfig group spec is < 15 chars, *and cannot end in a digit*. Thus the trailing underscore
-    __cl_cut="$(echo $__cl | cut -c1-14)_"
-    __cl_type=$(ctx_get ${_pfx}TYPE)
-    __cl_ipv4=$(ctx_get ${_pfx}IPV4)
-    __cl_mtu=$(ctx_get ${_pfx}MTU)
-    __cl_gw=$(ctx_get ${_pfx}GATEWAY)
-    __cl_extif=$(ctx_get ${_pfx}EXT_IF)
-    quiet query_gw_clients "$__cl" && __cl_isgw=true  # Needed for vif IP resolution conventions
-}
-_resolve_gw_context() {
-    local _fn="_resolve_gw_context" _pfx="$2"
-    unset __gw __gw_cut __gw_type __gw_mtu __gw_intif
-    __gw="$1"
-    # ifconfig group spec is < 15 chars, *and cannot end in a digit*. Thus the trailing underscore
-    __gw_cut="$(echo $__gw | cut -c1-14)_"
-    __gw_type=$(ctx_get ${_pfx}TYPE)
-    __gw_mtu=$(ctx_get ${_pfx}MTU)
-    # A gw-VM should have RT_CTX with INTIF="cell1_tapX,cell2_tapY,..."
-    __gw_intif=$(ctx_get ${_pfx}INT_IF | sed -nE "s/(^|.*,)${__cl}_(tap[0-9]+)(,.*|\$)/\2/p")
-}
-
-# Finds an unused ipv4 address and assigns it to "$1" with eval. We use eval here because the
-# global cache: RT_IPS needs to be updated, which would be lost with a `new_ip=$(..)` subshell
-# Require $1,$2,$3,$4. Search for available IPaddr using the form: _ip0._ip1._ip2._ip3/_sub
-  # _ip0 is always '10', while _ip1._ip2 comprise the search space
-  # _ip3/_sub convention is '.2/30' for client-side of epair, and '.1/30' for gw side of epair
-  # _reserve ($4) is optional, creating the side-effect up reserving the new IP in global USED_IPS
-_resolve_available_ipv4() {
-    local _fn="_resolve_available_ipv4" _varname="$1" _ip1="$2" _ip3="$3" _sub="$4" _reserve="$5"
-    local _config_ips _used _new_ip
-    assert_int_comparison -g 0 -L 255 -v "$_ip1" || return $(THROW $? _generic "Invalid _ip1")
-    assert_int_comparison -g 0 -L 255 -v "$_ip3" || return $(THROW $? _generic "Invalid _ip3")
-    assert_int_comparison -g 0 -L 31  -v "$_sub" || return $(THROW $? _generic "Invalid _sub")
-
-    # Assemble the full list of used IPs for the comparison
-    query_runtime_ips   # Sets global $RT_IPS
-    _config_ips="$(query_param_values IPV4 | awk '{ print $3 }' | sort -u)"
-    _used="$_config_ips" ; append _used "$RT_IPS"
-
-    # A bit of awk magic guarantees this runs fast instead of nested while-loops + echo|grep (slow)
-    _new_ip=$(printf '%s\n' $_used | awk -F '[./]' -v _ip1="$_ip1" -v ip3="$_ip3" -v _sub="$_sub" '
-        $1 == "10" { used[$2, $3] = 1 }            # Parse the input
-        END {                                      # Search the space
-            for (i = _ip1; i <= 255; i++) {
-                for (j = 1; j <= 255; j++) {
-                    if (!((i, j) in used)) {       # Success. Address not found in hash map
-                        printf "10.%d.%d.%d/%d\n", i, j, ip3, _sub
-                        exit 0
-                    }
-                }
-            }
-            exit 1                                 # Failure. Exhausted the search space
-        }
-    ') || return $(THROW 213 $_fn $_ip1 $_ip3)
-
-    # Again, we need to both A) return a useful result ; and B) update the global cache. Thus `eval`
-    eval $_varname="$_new_ip"
-
-    # If _reserve was passed, then update the RT_IPS, excluding _new_ip from future use
-    [ "$_reserve" ] && append RT_IPS "$_new_ip"
-    return 0
-}
-
-# Finds an unused epair and assigns it to "$1" with eval. We use eval here because the global
-# cache: RT_EPAIRS needs to be updated, which would be lost with a `new_ep=$(..)` subshell
-_resolve_available_epair() {
-    local _fn="_resolve_available_epair" _varname="$1" _reserve="$2" _int=0 _new_ep
-
-    query_runtime_epairs   # Sets global $RT_EPAIRS
-
-    # A bit of awk magic guarantees this runs fast instead of nested while-loops + echo|grep (slow)
-    _new_ep=$(printf '%s\n' $RT_EPAIRS | awk -v _int="$_int" '
-        /^epair[0-9]/ { sub(/^epair/, ""); used[$0+0] = 1 }  # Parse the input
-        END {
-            for (i = _int; i <= 999; i++) {       # Search the space
-                if (!(i in used)) {
-                    printf "epair%d\n", i         # Success. Address not found in hash map
-                    exit 0
-                }
-            }
-            exit 1                                # Failure. Exhausted the search space
-        }
-    ') || return $(THROW 213 $_fn)
-
-    # Again, we need to both A) return a useful result ; and B) update the global cache. Thus `eval`
-    eval "$_varname"="$_new_ep"
-
-    # If _reserve was passed, then update the RT_EPAIRS, excluding _new_ep from future use
-    [ "$_reserve" ] && append RT_EPAIRS "$_new_ep"
-    return 0
-}
-
-# Finds an unused tap and assigns it to "$1" with eval. We use eval here because the global
-# cache: RT_TAPS needs to be updated, which would be lost with a `new_tap=$(..)` subshell
-_resolve_available_tap() {
-    local _fn="_resolve_available_tap" _varname="$1" _reserve="$2" _int=0 _new_tap
-
-    query_runtime_taps     # Sets global $RT_TAPS. `quiet` because fstat can be noisy
-    query_all_taps         # Sets global $ALL_TAPS. A tap that exists but isnt open, is still taken
-
-    # A bit of awk magic guarantees this runs fast instead of nested while-loops + echo|grep (slow)
-    _new_tap=$(printf '%s\n' $RT_TAPS $ALL_TAPS | awk -v _int="$_int" '
-        /^tap[0-9]/ { sub(/^tap/, ""); used[$0+0] = 1 }  # Parse the input
-        END {
-            for (i = _int; i <= 999; i++) {     # Search the space
-                if (!(i in used)) {
-                    printf "tap%d\n", i         # Success. tap not found in hash map
-                    exit 0
-                }
-            }
-            exit 1                              # Failure. Exhausted the search space
-        }
-    ') || return $(THROW 213 $_fn)
-
-    # Again, we need to both A) return a useful result ; and B) update the global cache. Thus `eval`
-    eval "$_varname"="$_new_tap"
-
-    # If _reserve was passed, then update the RT_EPAIRS, excluding _new_ep from future use
-    [ "$_reserve" ] && append RT_TAPS "$_new_tap"
-    return 0
-}
+####################################################################################################
 
 compose_remove_interface_cmds() {
     local _fn="compose_remove_interface_cmds" _intfs="$1" _cell="$2" _action
@@ -280,13 +155,13 @@ compose_vif_cmds() {
             case $__cl_ipv4 in
                 ''|none) : ;;  # Nothing to do
                 auto|DHCP)
-                    _resolve_available_ipv4 _gw_ip $_ip1 1 30 true  # Assign $_gw_ip, update RT_IPS
+                    query_available_ipv4 _gw_ip $_ip1 1 30 true  # Assign $_gw_ip, update RT_IPS
                 ;;
                 * ) _gw_ip=${__cl_ipv4%.*/*}.1/${__cl_ipv4#*/}  ;;
             esac
         ;;
         JAIL:JAIL|HOST:JAIL)
-            _resolve_available_epair _vif true             # Assign _vif, update RT_EPAIRS
+            query_available_epair _vif true             # Assign _vif, update RT_EPAIRS
             _cl_vif=${_vif}b
             _gw_vif=${_vif}a
             _cl_grp="group EXT_IF group $__gw_cut"         # Standard ifconfig group assignments
@@ -300,13 +175,13 @@ compose_vif_cmds() {
                 none|'') : # Nothing to do
                 ;;
                 auto)  # resolve available IPs and assign
-                    _resolve_available_ipv4 _gw_ip $_ip1 1 30 true  # Assign $_gw_ip, update RT_IPS
+                    query_available_ipv4 _gw_ip $_ip1 1 30 true  # Assign $_gw_ip, update RT_IPS
                     _cl_ip=${_gw_ip%.*/*}.2/${_gw_ip#*/}
                     _cl_grp="group STATIC_IP $_cl_grp"
                     _cl_rt=${_gw_ip%/*}  # Default gateway
                 ;;
                 DHCP)  # Resolve gw IP, tag cl with ifconfig group. (This isnt really recommended)
-                    _resolve_available_ipv4 _gw_ip $_ip1 1 30 true  # Assign $_gw_ip, update RT_IPS
+                    query_available_ipv4 _gw_ip $_ip1 1 30 true  # Assign $_gw_ip, update RT_IPS
                     _cl_grp="group DHCLIENT $_cl_grp"
                 ;;
                 * ) # Enforce the gw .1 IP ending at the most basic level
@@ -332,6 +207,33 @@ compose_vif_cmds() {
             && append _CMDS "echo 'nameserver $_cl_rt' | resolvconf -a $_cl_vif.qubsd" \
             || append _CMDS "dhclient -b $_cl_vif"
     fi
+}
+
+# These helpers are needed so that the primary cmd functions can used downward-scoped variables
+# and for clean designation of when the cell is a gateway, vs when it is a client.
+_resolve_cl_context() {
+    local _fn="_resolve_cl_context" _pfx="$2"
+    unset __cl __cl_cut __cl_type __cl_ipv4 __cl_mtu __cl_gw __cl_extif __cl_isgw
+    __cl="$1"
+    # ifconfig group spec is < 15 chars, *and cannot end in a digit*. Thus the trailing underscore
+    __cl_cut="$(echo $__cl | cut -c1-14)_"
+    __cl_type=$(ctx_get ${_pfx}TYPE)
+    __cl_ipv4=$(ctx_get ${_pfx}IPV4)
+    __cl_mtu=$(ctx_get ${_pfx}MTU)
+    __cl_gw=$(ctx_get ${_pfx}GATEWAY)
+    __cl_extif=$(ctx_get ${_pfx}EXT_IF)
+    quiet query_gw_clients "$__cl" && __cl_isgw=true  # Needed for vif IP resolution conventions
+}
+_resolve_gw_context() {
+    local _fn="_resolve_gw_context" _pfx="$2"
+    unset __gw __gw_cut __gw_type __gw_mtu __gw_intif
+    __gw="$1"
+    # ifconfig group spec is < 15 chars, *and cannot end in a digit*. Thus the trailing underscore
+    __gw_cut="$(echo $__gw | cut -c1-14)_"
+    __gw_type=$(ctx_get ${_pfx}TYPE)
+    __gw_mtu=$(ctx_get ${_pfx}MTU)
+    # A gw-VM should have RT_CTX with INTIF="cell1_tapX,cell2_tapY,..."
+    __gw_intif=$(ctx_get ${_pfx}INT_IF | sed -nE "s/(^|.*,)${__cl}_(tap[0-9]+)(,.*|\$)/\2/p")
 }
 
 # Full composition of the network stack commands for a single cell, and between its gw and clients.
@@ -375,6 +277,7 @@ compose_network_construction_cmds() {
 
 ####################################################################################################
 #######################################  DATASET MANAGEMENT  #######################################
+####################################################################################################
 
 # Return the least-stale snapshot possible. This could be an existing snapshot with no changes,
 # or it might be necessary to create a temporary snapshot. But dont snap a running rootenv.
@@ -719,16 +622,16 @@ compose_bhyve_tap_cmds() {
     # Resolve an unused tap for each purpose. `true` reserves it, so the next one cant collide
     case $_gw in
         ''|none) : ;;  # No gateway, no EXT_IF
-        *)  _resolve_available_tap _tap true || return $(THROW $?)
+        *)  query_available_tap _tap true || return $(THROW $?)
             _ext_if=$_tap
         ;;
     esac
     for _client in $_clients ; do
-        _resolve_available_tap _tap true || return $(THROW $?)
+        query_available_tap _tap true || return $(THROW $?)
         _int_if="${_int_if:+$_int_if,}${_client}_$_tap"
     done
     while [ "${_count:-0}" -gt 0 ] ; do
-        _resolve_available_tap _tap true || return $(THROW $?)
+        query_available_tap _tap true || return $(THROW $?)
         _aux_if="${_aux_if:+$_aux_if,}$_tap"
         _count=$(( _count - 1 ))
     done

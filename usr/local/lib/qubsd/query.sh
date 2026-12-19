@@ -2,6 +2,7 @@
 
 ####################################################################################################
 #################################  PREDICATES (BOOLEAN RESPONSES)  #################################
+####################################################################################################
 
 is_path_exist() {
     local _fn="is_path_exist"
@@ -64,6 +65,7 @@ is_needpop() {
 
 ####################################################################################################
 #####################################  CELL AND PARAM CONFIG  ######################################
+####################################################################################################
 
 # All cells in the qconf. Newline delimited
 query_qconf_cells_and_paths() {
@@ -249,6 +251,7 @@ query_jail_id() {
 
 ####################################################################################################
 ######################################  ZFS/DATASET QUERIES  #######################################
+####################################################################################################
 
 query_datasets() {
     local _fn="query_datasets" _dsets="$1" _pull _newdsets
@@ -340,6 +343,7 @@ query_zfs_mountpoint() {
 
 ####################################################################################################
 #####################################  SYSTEM STATE QUERIES  #######################################
+####################################################################################################
 
 query_onjails() {
     local _fn="query_onjails" _onjails
@@ -495,4 +499,112 @@ query_xwin_cellname() {
               "s@.*var/run/qubsd/X11/(.*)/.X11-unix/X${_xsock},.*@\1@p")
     fi
     [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return $(THROW 235)
+}
+
+
+####################################################################################################
+##########################################  NETWORKING  ############################################
+####################################################################################################
+
+# These go beyond basic system state queries (like querying taps), and also do resolution.
+
+# Finds an unused ipv4 address and assigns it to "$1" with eval. We use eval here because the
+# global cache: RT_IPS needs to be updated, which would be lost with a `new_ip=$(..)` subshell
+# Require $1,$2,$3,$4. Search for available IPaddr using the form: _ip0._ip1._ip2._ip3/_sub
+  # _ip0 is always '10', while _ip1._ip2 comprise the search space
+  # _ip3/_sub convention is '.2/30' for client-side of epair, and '.1/30' for gw side of epair
+  # _reserve ($4) is optional, creating the side-effect up reserving the new IP in global USED_IPS
+query_available_ipv4() {
+    local _fn="query_available_ipv4" _varname="$1" _ip1="$2" _ip3="$3" _sub="$4" _reserve="$5"
+    local _config_ips _used _new_ip
+    assert_int_comparison -g 0 -L 255 -v "$_ip1" || return $(THROW $? _generic "Invalid _ip1")
+    assert_int_comparison -g 0 -L 255 -v "$_ip3" || return $(THROW $? _generic "Invalid _ip3")
+    assert_int_comparison -g 0 -L 31  -v "$_sub" || return $(THROW $? _generic "Invalid _sub")
+
+    # Assemble the full list of used IPs for the comparison
+    query_runtime_ips   # Sets global $RT_IPS
+    _config_ips="$(query_param_values IPV4 | awk '{ print $3 }' | sort -u)"
+    _used="$_config_ips" ; append _used "$RT_IPS"
+
+    # A bit of awk magic guarantees this runs fast instead of nested while-loops + echo|grep (slow)
+    _new_ip=$(printf '%s\n' $_used | awk -F '[./]' -v _ip1="$_ip1" -v ip3="$_ip3" -v _sub="$_sub" '
+        $1 == "10" { used[$2, $3] = 1 }            # Parse the input
+        END {                                      # Search the space
+            for (i = _ip1; i <= 255; i++) {
+                for (j = 1; j <= 255; j++) {
+                    if (!((i, j) in used)) {       # Success. Address not found in hash map
+                        printf "10.%d.%d.%d/%d\n", i, j, ip3, _sub
+                        exit 0
+                    }
+                }
+            }
+            exit 1                                 # Failure. Exhausted the search space
+        }
+    ') || return $(THROW 213 $_fn $_ip1 $_ip3)
+
+    # Again, we need to both A) return a useful result ; and B) update the global cache. Thus `eval`
+    eval $_varname="$_new_ip"
+
+    # If _reserve was passed, then update the RT_IPS, excluding _new_ip from future use
+    [ "$_reserve" ] && append RT_IPS "$_new_ip"
+    return 0
+}
+
+# Finds an unused epair and assigns it to "$1" with eval. We use eval here because the global
+# cache: RT_EPAIRS needs to be updated, which would be lost with a `new_ep=$(..)` subshell
+query_available_epair() {
+    local _fn="query_available_epair" _varname="$1" _reserve="$2" _int=0 _new_ep
+
+    query_runtime_epairs   # Sets global $RT_EPAIRS
+
+    # A bit of awk magic guarantees this runs fast instead of nested while-loops + echo|grep (slow)
+    _new_ep=$(printf '%s\n' $RT_EPAIRS | awk -v _int="$_int" '
+        /^epair[0-9]/ { sub(/^epair/, ""); used[$0+0] = 1 }  # Parse the input
+        END {
+            for (i = _int; i <= 999; i++) {       # Search the space
+                if (!(i in used)) {
+                    printf "epair%d\n", i         # Success. Address not found in hash map
+                    exit 0
+                }
+            }
+            exit 1                                # Failure. Exhausted the search space
+        }
+    ') || return $(THROW 213 $_fn)
+
+    # Again, we need to both A) return a useful result ; and B) update the global cache. Thus `eval`
+    eval "$_varname"="$_new_ep"
+
+    # If _reserve was passed, then update the RT_EPAIRS, excluding _new_ep from future use
+    [ "$_reserve" ] && append RT_EPAIRS "$_new_ep"
+    return 0
+}
+
+# Finds an unused tap and assigns it to "$1" with eval. We use eval here because the global
+# cache: RT_TAPS needs to be updated, which would be lost with a `new_tap=$(..)` subshell
+query_available_tap() {
+    local _fn="query_available_tap" _varname="$1" _reserve="$2" _int=0 _new_tap
+
+    query_runtime_taps     # Sets global $RT_TAPS. `quiet` because fstat can be noisy
+    query_all_taps         # Sets global $ALL_TAPS. A tap that exists but isnt open, is still taken
+
+    # A bit of awk magic guarantees this runs fast instead of nested while-loops + echo|grep (slow)
+    _new_tap=$(printf '%s\n' $RT_TAPS $ALL_TAPS | awk -v _int="$_int" '
+        /^tap[0-9]/ { sub(/^tap/, ""); used[$0+0] = 1 }  # Parse the input
+        END {
+            for (i = _int; i <= 999; i++) {     # Search the space
+                if (!(i in used)) {
+                    printf "tap%d\n", i         # Success. tap not found in hash map
+                    exit 0
+                }
+            }
+            exit 1                              # Failure. Exhausted the search space
+        }
+    ') || return $(THROW 213 $_fn)
+
+    # Again, we need to both A) return a useful result ; and B) update the global cache. Thus `eval`
+    eval "$_varname"="$_new_tap"
+
+    # If _reserve was passed, then update the RT_EPAIRS, excluding _new_ep from future use
+    [ "$_reserve" ] && append RT_TAPS "$_new_tap"
+    return 0
 }
