@@ -15,7 +15,7 @@
 #         "/path/$(basename $0).$$.err"
 #     $MSGS - File(s) to search for messages. Recommend
 #         "/path/lib*.msg /path/$(basename $0).msg"
-#     $D_TMP - tmp or tmpfs directory/mountpoint to use for mktemp and mkfifo
+#     $D_QTMP - tmp or tmpfs directory/mountpoint to use for mktemp and mkfifo
 #     $LOG_FILE   - File to write inline LOG outputs
 #     $DEBUG_FILE - File to write the DEBUG output
 
@@ -263,7 +263,7 @@ trap_init() { trap 'trap_run' EXIT ; trap 'exit 1' HUP INT TERM QUIT ;}
 make_tmp() {
     local _fn="make_tmp" _name="$1" _path
     [ -z "$_name" ] && return $(THROW 7 _generic "Empty variable name passed to make_tmp")
-    _path=$(mktemp $D_TMP/${0##*/}.XXX) || return $(THROW $?)
+    _path=$(mktemp $D_QTMP/${0##*/}.XXX) || return $(THROW $?)
     eval $_name=\$_path
     append TRAP "rm -f $_path"
 }
