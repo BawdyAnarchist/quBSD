@@ -97,6 +97,6 @@ main() {
 [ "$1" = "--trapdoor" ] && main_trapdoor
 
 # Trap not set. Proceed with main(), which copies relevant files into the jail
-[ "$2" ] && . $2 || { printf "%s\n" "$0:  Missing argv \$2. Cannot source lib   raries." && exit 4 ;}
+[ "$2" ] && . $2 || { printf "%s\n" "$0:  Missing argv \$2. Cannot source quBSD libs." && exit 4 ;}
 main "$@" || FATAL
 exit 0  # Guarantee that `jail` does not abort startup
