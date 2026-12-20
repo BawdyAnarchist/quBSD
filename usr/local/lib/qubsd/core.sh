@@ -18,11 +18,11 @@
 #     $D_QTMP - tmp or tmpfs directory/mountpoint to use for mktemp and mkfifo
 #     $LOG_FILE   - File to write inline LOG outputs
 #     $DEBUG_FILE - File to write the DEBUG output
+#     $FD_PROBE   - File descriptor to use for subshell-robuts diagnostics
+#     $FD_DEBUG   - File descriptor to use for DEBUG diagnostics
 
 # Reserved global variable names (in addition to the above):
 #     TRAP, RC, DEBUG_ON,
-# Reserved file descriptors:
-#     fds 8 and 9
 # Optional env variables:
 #     QB_DRY_RUN, QB_VERBOSE, QB_TRACE, QB_QUIET
 
@@ -282,12 +282,14 @@ make_fifo() {
 ########################################  DIAGNOSTIC TOOLS #########################################
 ####################################################################################################
 
-# fd9 is opened, to allow diagnostics tools that print on stdout, even when run in a subshell.
+# eval is required for `$FD_>` openers. Otherwise $FD_ is interpreted as a command.
+
+# $FD_PROBE is opened, to allow diagnostics tools that print on stdout, even when run in a subshell.
 # The commands below (PROBE, ECHO, VERBOSE), all print to stdout, surviving through subshells.
-exec 9>&1                              # fd9 should be closed at line end of daemon, exec, or jexec
-PROBE() { "$@" >&9 ;}                  # Prepend to an arbitrary diagnostic command.
-ECHO() { echo "$@" >&9 ;}              # Prepend to a list of text/variables.
-VERBOSE() { echo ">> $*" >&9; "$@" ;}  # Prepend to normal script commands, to see what was executed
+eval "exec $FD_PROBE>&1"                       # fd9 should be closed for: daemon, jexec, and exec
+PROBE() { "$@" >&$FD_PROBE ;}                  # Prepend to an arbitrary diagnostic command.
+ECHO() { echo "$@" >&$FD_PROBE ;}              # Prepend to a list of text/variables.
+VERBOSE() { echo ">> $*" >&$FD_PROBE; "$@" ;}  # Prepend to normal script commands.
 
 # For longer/verbose outputs, prepend commands with LOG to redirect to a text file instead of stdout
 LOG() { "$@" >> $LOG_FILE ;}
@@ -295,15 +297,15 @@ LOG() { "$@" >> $LOG_FILE ;}
 # This logs every line executed in a script, with targetted START/STOP. Use for deep debugging.
 # Only stderr moves (xtrace is written there). stdout is untouched, so $(...) captures still work.
 DEBUG_START() {
-    [ "$DEBUG_ON" ] && return 0     # Already tracing. A second save would lose the real stderr
-    exec 8>&2 2>> $DEBUG_FILE       # fd8 holds the real stderr until DEBUG_STOP
+    [ "$DEBUG_ON" ] && return 0                # Already tracing. 2nd save would lose the real stderr
+    eval "exec $FD_DEBUG>&2 2>> $DEBUG_FILE"   # fd8 holds the real stderr until DEBUG_STOP
     DEBUG_ON=true
     set -x
 }
 DEBUG_STOP() {
     [ "$DEBUG_ON" ] || return 0     # Not tracing. Restoring from a closed fd8 would kill the script
     set +x
-    exec 2>&8 8>&-
+    eval "exec 2>&$FD_DEBUG $FD_DEBUG>&-"
     DEBUG_ON=
 }
 

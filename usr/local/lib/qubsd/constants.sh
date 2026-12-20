@@ -23,9 +23,9 @@ readonly D_RUNTM="$QRUN/runtime"
 readonly D_QERR="$QRUN/err"
 readonly D_QX11="$QRUN/X11"
 readonly D_XFER="$QRUN/xfer"
-readonly D_TMP="$QRUN/tmp"
+readonly D_QTMP="$QRUN/tmp"
 
-# Exception system and diagnostics
+# Core system and diagnostics
 readonly BASENAME="$(basename $0)"
 readonly ERR="$D_QERR/$BASENAME.$$.err"
 readonly MSGS="$D_QMSG/lib*.msg $D_QMSG/$BASENAME.msg"
@@ -33,6 +33,8 @@ TRAP="rm -f $ERR"   # append/pop TRAP modify the stack
 readonly TRAP_SIGS="HUP INT TERM QUIT EXIT"
 readonly DEBUG_FILE="/root/debug"
 readonly LOG_FILE="/root/loglog"
+readonly FD_PROBE="9"
+readonly FD_DEBUG="8"
 
 # Primary qubsd files
 readonly QCOMMON="$QLIB/common.sh"
