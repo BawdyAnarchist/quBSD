@@ -53,7 +53,7 @@ _is_x11_app() {
 
     if [ "$_COMPAT" ] ; then
         # Use library resolution to figure out if we're dealing with an X11 app
-        jexec -l -U root $_CELL chroot "$_COMPAT" /bin/sh -s -- "$_cmd" 9>&- << 'EOF'
+        eval jexec -l -U root $_CELL chroot "$_COMPAT" /bin/sh -s -- \"$_cmd\" $FD_PROBE>&- << 'EOF'
             _bin=$(which "$1" 2>/dev/null)
             [ -z "$_bin" ] && exit 3
             ldd "$_bin" 2>/dev/null | grep -Eqs 'libX11\.so|libxcb\.so'
@@ -62,7 +62,7 @@ EOF
     else
         # Have to use some gymnastics to be certain we're at the actual pkg name, not just the binary
         # stdin is this script, so pkg gets /dev/null (keeps a bootstrap prompt from eating it)
-        jexec -l -U root $_CELL /bin/sh -s -- "$_cmd" 9>&- << 'EOF'
+        eval jexec -l -U root $_CELL /bin/sh -s -- \"$_cmd\" $FD_PROBE>&- << 'EOF'
             _bin=$(which "$1" 2>/dev/null)
             [ -z "$_bin" ] && exit 3
             _pkg=$(pkg which -q "$_bin" 2>/dev/null < /dev/null)
@@ -151,7 +151,7 @@ compose_xresources_modifications() {
     # Host defaults first. Then the cell's own file on top: read inside the jail, merged without cpp
     [ -f "$HOME/.Xresources" ] \
         && append _CMDS "quiet env DISPLAY=:$_socket xrdb -merge $HOME/.Xresources"
-    append _CMDS "jexec -l -U $_USER $_CELL /bin/cat .Xresources 2>/dev/null 9>&- \
+    append _CMDS "jexec -l -U $_USER $_CELL /bin/cat .Xresources 2>/dev/null $FD_PROBE>&- \
         | quiet env DISPLAY=:$_socket xrdb -nocpp -merge"
     [ "$_DPI" ] && append _CMDS "echo Xft.dpi: $_DPI | quiet env DISPLAY=:$_socket xrdb -merge"
     return 0
@@ -202,9 +202,10 @@ compose_jail_commands() {
         : ${_UCMD:=$_SHELL}
         if [ "$_COMPAT" ] ; then
             append _CMDS \
-                "TRY jexec -l -U root $_CELL chroot $_COMPAT $_SHELL $_CMDMOD 9>&- $_REDIRECT"
+                "TRY jexec -l -U root $_CELL chroot $_COMPAT $_SHELL $_CMDMOD $FD_PROBE>&- $_REDIRECT"
         else
-            append _CMDS "TRY jexec -l -U $_USER $_CELL /bin/sh -c $(quote "$_UCMD") 9>&- $_REDIRECT"
+            append _CMDS \
+                "TRY jexec -l -U $_USER $_CELL /bin/sh -c $(quote "$_UCMD") $FD_PROBE>&- $_REDIRECT"
         fi
         return 0
     fi
@@ -220,7 +221,7 @@ compose_jail_commands() {
         new)
             append _CMDS "daemon -t $(quote "Xephyr: $_socket, Jail: $_CELL, Command: $_UCMD, ") \
                 -o /dev/null -- /bin/sh -c \
-                '. $QCOMMON ; life_supervise_xephyr $_CELL $_USER $_socket' 9>&-"
+                '. $QCOMMON ; life_supervise_xephyr $_CELL $_USER $_socket' $FD_PROBE>&-"
             append _CMDS "life_await_xephyr_launch $_CELL $_USER $_socket"
             compose_xresources_modifications
         ;;
@@ -229,10 +230,10 @@ compose_jail_commands() {
     # Run the jexec command
     if [ "$_COMPAT" ] ; then
         append _CMDS "TRY jexec -l -U root $_CELL chroot $_COMPAT $_SHELL -c \
-            $(quote "su -c $(quote "$_display $_UCMD") $_USER") > /dev/null 2>&1 9>&- &"
+            $(quote "su -c $(quote "$_display $_UCMD") $_USER") > /dev/null 2>&1 $FD_PROBE>&- &"
     else
         append _CMDS "TRY jexec -l -U $_USER $_CELL $_display /bin/sh -c \
-            $(quote "$_UCMD") > /dev/null 2>&1 9>&- &"
+            $(quote "$_UCMD") > /dev/null 2>&1 $FD_PROBE>&- &"
     fi
 
     return 0
@@ -250,7 +251,7 @@ compose_vm_commands() {
     if [ "$VNC" = "true" ] && is_xorg_running ; then
         _vncport=$(hush sed -En 's/.*fbuf,tcp=[^:]*:([0-9]+).*/\1/p' $D_RUNTM/$_CELL/bhyve.cmd)
         { [ "$_vncport" ] || is_dry_run ;} \
-            && append _CMDS "vncviewer 127.0.0.1:$_vncport > /dev/null 2>&1 9>&- &"
+            && append _CMDS "vncviewer 127.0.0.1:$_vncport > /dev/null 2>&1 $FD_PROBE>&- &"
     fi
 
     # tmux console, in the foreground, so it goes last. The PARAM named TMUX is still exported

@@ -10,9 +10,9 @@ append TRAP "$QLEXEC/exec.release $_CELL $2"   # Cleanup mounts and runtime
 # resolvconf defaults to resolv.conf, but this file often has schg flags. Use a symlink instead
 compose_resolvconf_cmds() {
     local _fn="compose_resolvconf_cmds" _resolv="/var/run/resolvconf/resolv.conf"
-    append _CMDS "jexec -l -U root $_CELL /bin/ln -sf $_resolv /etc/resolv.conf 9>&-"
+    append _CMDS "jexec -l -U root $_CELL /bin/ln -sf $_resolv /etc/resolv.conf $FD_PROBE>&-"
     append _CMDS "jexec -l -U root $_CELL /bin/sh -c \
-        $(quote "echo resolv_conf=$_resolv > /etc/resolvconf.conf") 9>&-"
+        $(quote "echo resolv_conf=$_resolv > /etc/resolvconf.conf") $FD_PROBE>&-"
 }
 
 main() {
@@ -22,7 +22,7 @@ main() {
     mute ctx_load_file $RT_CTX || return $(THROW $?)
 
     # Run the overlay and pw merge script from exec.prestart
-    append _CMDS "TRY jexec -l -U root $_CELL /bin/sh -c '/tmp/qb_prestart.sh --trapdoor' 9>&-"
+    append _CMDS "TRY jexec -l -U root $_CELL /bin/sh -c '/tmp/qb_prestart.sh --trapdoor' $FD_PROBE>&-"
 
     # Single unified network construction for _CELL, based on its config
     compose_network_construction_cmds $_CELL || return $(THROW $?)

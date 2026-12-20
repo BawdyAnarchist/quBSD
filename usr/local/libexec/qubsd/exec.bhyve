@@ -34,9 +34,9 @@ spawn_trapdoor() {
     local _fn="spawn_trapdoor"
     unset _CMDS
 
-    # `daemon: bhyve: <vm>` is the proc title that query_onvms relies on. [-f] and `9>&-` (debug
-    # fd from common.sh) let go of the callers fds, or $(exec.bhyve <vm>) hangs for the VMs life
-    append _CMDS "daemon -f -t 'bhyve: $_CELL' -o /dev/null $_EXEC --trapdoor 9>&-"
+    # `daemon: bhyve: <vm>` is the proc title that query_onvms relies on. [-f] and
+    # `$FD_PROBE>&-` let go of the callers fds, or $(exec.bhyve <vm>) hangs for the VMs life
+    append _CMDS "daemon -f -t 'bhyve: $_CELL' -o /dev/null $_EXEC --trapdoor $FD_PROBE>&-"
 
     if is_dry_run ; then
         append _CMDS "$_BHYVE"   # Not run from here. Printed, because the trapdoor would run it
@@ -153,7 +153,7 @@ main_trapdoor() {
 
     # daemon lingers (VM reads as running) until all holders of its output pipe are gone. fd 9
     # (debug fd from common.sh) is a copy, which a long lived child would inherit (tmux server)
-    exec 9>&-
+    eval "exec $FD_PROBE>&-"  # eval required to correctly parse $FD_PROBE
 
     mute ctx_load_file $RT_CTX || return $(THROW $?)
 
