@@ -78,4 +78,4 @@ Assume a running cell might be compromised. Scripts run as host root, and `_CMDS
 1. Never `chroot` into a cell from host. That's the cell's binaries running as host root. Use `jexec`. Configuring a pristine rootenv is the exception.
 2. Values pulled from a cell (file contents, dir names, interface names, `ifconfig -j` output) get sanitized BEFORE they reach `append`: an `assert_`, a strict `case`, or digits-only parsing.
 3. Don't read/write a cell's files from host, if the cell can do it itself via `jexec`. Symlinks inside a cell resolve against host when host follows them.
-4. fd 9 is the host's debug probe. Close it on anything launched into a cell or daemonized: `9>&-`
+4. $FD_DEBUG is the host's debug probe. Close it on anything launched into a cell or daemonized: `9>&-`
