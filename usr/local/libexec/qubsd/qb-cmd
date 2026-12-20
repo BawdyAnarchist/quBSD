@@ -52,8 +52,8 @@ _is_x11_app() {
     is_dry_run && ! is_cell_running $_CELL && return 1   # -D on a stopped cell: nothing to probe
 
     if [ "$_COMPAT" ] ; then
-        # Use library resolution to figure out if we're dealing with an X11 app
-        eval jexec -l -U root $_CELL chroot "$_COMPAT" /bin/sh -s -- \"$_cmd\" $FD_PROBE>&- << 'EOF'
+        # Use library resolution to figure out if we're dealing with an X11 app. FD_PROBE syntax is tricky here
+        eval "jexec -l -U root $_CELL chroot $(quote "$_COMPAT") /bin/sh -s -- $(quote "$_cmd") $FD_PROBE>&-" << 'EOF'
             _bin=$(which "$1" 2>/dev/null)
             [ -z "$_bin" ] && exit 3
             ldd "$_bin" 2>/dev/null | grep -Eqs 'libX11\.so|libxcb\.so'
@@ -62,7 +62,7 @@ EOF
     else
         # Have to use some gymnastics to be certain we're at the actual pkg name, not just the binary
         # stdin is this script, so pkg gets /dev/null (keeps a bootstrap prompt from eating it)
-        eval jexec -l -U root $_CELL /bin/sh -s -- \"$_cmd\" $FD_PROBE>&- << 'EOF'
+        eval "jexec -l -U root $_CELL /bin/sh -s -- $(quote "$_cmd") $FD_PROBE>&-" << 'EOF'
             _bin=$(which "$1" 2>/dev/null)
             [ -z "$_bin" ] && exit 3
             _pkg=$(pkg which -q "$_bin" 2>/dev/null < /dev/null)
