@@ -1,12 +1,5 @@
 #!/bin/sh
 
-. $2  # Passed by base.conf
-
-_CELL=$1
-RT_CTX=$D_RUNTM/$_CELL/ctx.conf
-trap_init
-append TRAP "rm -rf $D_RUNTM/$_CELL"  # Trap here, because RT_CTX might already exist
-
 resolve_runtime_context() {
     local _fn="resolve_runtime_context"
 
@@ -64,10 +57,16 @@ compose_commands() {
 main() {
     local _fn="main"
 
-    resolve_runtime_context || return $(THROW $?)
+    # Entrance verification and setup
+    _CELL=$1
+    RT_CTX=$D_RUNTM/$_CELL/ctx.conf
+    assert_cellname "$_CELL" || return $(THROW $?)
+    trap_init
+    append TRAP "rm -rf $D_RUNTM/$_CELL"  # Trap here, because RT_CTX might already exist
 
-    compose_commands || return $(THROW $?)
-
+    # Business
+    resolve_runtime_context   || return $(THROW $?)
+    compose_commands          || return $(THROW $?)
     execute_commands "$_CMDS" || return $(THROW $?)
 
     # Successful completion of all tasks. Keep RT_CTX by removing it from the trap stack
@@ -76,5 +75,6 @@ main() {
     return 0
 }
 
-main || FATAL
-exit 0   # Guarantee that `jail` does not abort startup
+[ "$2" ] && . $2 || { printf "%s\n" "$0:  Missing argv \$2. Cannot source libraries." && exit 4 ;}
+main "$@" || FATAL
+exit 0  # Guarantee that `jail` does not abort startup

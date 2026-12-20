@@ -1,12 +1,5 @@
 #!/bin/sh
 
-. $2  # Passed by base.conf
-
-_CELL=$1
-RT_CTX=$D_RUNTM/$_CELL/ctx.conf
-trap_init
-append TRAP "rm -rf $D_RUNTM/$_CELL"
-
 # Extra safety mechanism to prevent lingering mounts or cleanup rare kill -9
 compose_cleanup_cmds() {
     local _fn="compose_cleanup_cmds" _mounts _encroot _proc
@@ -52,15 +45,19 @@ compose_commands() {
 main() {
     local _fn="main"
 
-    # bootstrap only needs level 2. Otherwise established runtime might conflict with validation
+    # Entry verification and setup
+    _CELL=$1
+    RT_CTX=$D_RUNTM/$_CELL/ctx.conf
+    trap_init
+    append TRAP "rm -rf $D_RUNTM/$_CELL"
+
+    # Business. Level 2 bootstrap to avoid validation conflicts with current runtime (level 3)
     mute ctx_load_file $RT_CTX || ctx_bootstrap_cell -l 2 -r $_CELL || return $(THROW $?)
-
-    compose_commands || return $(THROW $?)
-
-    # Omit the RECLONE commands for the non-root clones, and disp persist datasets. Unnecessary
-    execute_commands "$_CMDS" || return $(THROW $?)
+    compose_commands           || return $(THROW $?)
+    execute_commands "$_CMDS"  || return $(THROW $?)
     return 0
 }
 
-main || FATAL
-exit 0   # Guarantee that `jail` does not abort startup
+[ "$2" ] && . $2 || { printf "%s\n" "$0:  Missing argv \$2. Cannot source libraries." && exit 4 ;}
+main "$@" || FATAL
+exit 0

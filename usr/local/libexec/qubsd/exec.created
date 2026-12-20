@@ -1,12 +1,5 @@
 #!/bin/sh
 
-. $2  # Passed by base.conf
-
-_CELL=$1
-RT_CTX=$D_RUNTM/$_CELL/ctx.conf
-trap_init
-append TRAP "$QLEXEC/exec.release $_CELL $2"   # Cleanup mounts and runtime
-
 # resolvconf defaults to resolv.conf, but this file often has schg flags. Use a symlink instead
 compose_resolvconf_cmds() {
     local _fn="compose_resolvconf_cmds" _resolv="/var/run/resolvconf/resolv.conf"
@@ -18,24 +11,23 @@ compose_resolvconf_cmds() {
 main() {
     local _fn="main"
 
-    # bootstrap only needs level 2. Otherwise established runtime might conflict with validation
+    # Entrance verification and setup
+    _CELL=$1
+    RT_CTX=$D_RUNTM/$_CELL/ctx.conf
+    trap_init
+    append TRAP "$QLEXEC/exec.release $_CELL $2"   # Cleanup mounts and runtime
+
+    # Business. Run the overlay trapdoor. Jail/bhyve share a merged network construction composition
     mute ctx_load_file $RT_CTX || return $(THROW $?)
-
-    # Run the overlay and pw merge script from exec.prestart
     append _CMDS "TRY jexec -l -U root $_CELL /bin/sh -c '/tmp/qb_prestart.sh --trapdoor' $FD_PROBE>&-"
-
-    # Single unified network construction for _CELL, based on its config
     compose_network_construction_cmds $_CELL || return $(THROW $?)
-
-    # Mechanism for resolvconf to make updates after jail start is complete
-    compose_resolvconf_cmds
-
+    compose_resolvconf_cmds  # resolvconf needs one more update now that jail and network are running
     execute_commands "$_CMDS" || return $(THROW $?)
 
     pop TRAP  # Success. Remove the exec.release trap command
     return 0
 }
 
-main || FATAL
+[ "$2" ] && . $2 || { printf "%s\n" "$0:  Missing argv \$2. Cannot source libraries." && exit 4 ;}
+main "$@" || FATAL
 exit 0   # Guarantee that `jail` does not abort startup
-

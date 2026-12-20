@@ -63,7 +63,7 @@ merge_passwd() {
     return 0
 }
 
-main2() {
+main_trapdoor() {
     local _fn="main2"
     perform_overlay
     merge_passwd
@@ -71,12 +71,18 @@ main2() {
     exit 0
 }
 
-main1() {
+main() {
     local _fn="main1"
 
-    ctx_load_file $RT_CTX || return $(THROW $?)
+    # Entrance verification and setup
+    _CELL=$1
+    RT_CTX=$D_RUNTM/$_CELL/ctx.conf
+    assert_cellname $_CELL || return $(THROW $?)
+    trap_init
+    append TRAP "$QLEXEC/exec.release $_CELL $2"   # Cleanup mounts and runtime
 
     # Copy/prepare the scripts to be run later by exec.created or rc.d
+    ctx_load_file $RT_CTX || return $(THROW $?)
     cp "$0" $R_MNT/tmp/qb_prestart.sh && chmod +x $R_MNT/tmp/qb_prestart.sh
     install -m 555 $QLEXEC/qubsd-netconfd.sh $R_MNT/usr/local/bin
     install -m 555 $QLEXEC/qubsd-netconfd    $R_MNT/usr/local/etc/rc.d
@@ -88,16 +94,9 @@ main1() {
 
 
 # Trap door keeps the script self-contained
-[ "$1" = "--trapdoor" ] && main2
+[ "$1" = "--trapdoor" ] && main_trapdoor
 
-
-# Proceed with normal, host side of the script
-. $2   # Source the libary
-
-_CELL=$1
-RT_CTX=$D_RUNTM/$_CELL/ctx.conf
-trap_init
-append TRAP "$QLEXEC/exec.release $_CELL $2"   # Cleanup mounts and runtime
-
-main1 || FATAL
-exit 0   # Script exits success, to not abort jail startup
+# Trap not set. Proceed with main(), which copies relevant files into the jail
+[ "$2" ] && . $2 || { printf "%s\n" "$0:  Missing argv \$2. Cannot source lib   raries." && exit 4 ;}
+main "$@" || FATAL
+exit 0  # Guarantee that `jail` does not abort startup
