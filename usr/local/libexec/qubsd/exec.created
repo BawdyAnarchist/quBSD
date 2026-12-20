@@ -5,7 +5,7 @@
 _CELL=$1
 RT_CTX=$D_RUNTM/$_CELL/ctx.conf
 trap_init
-append TRAP "$QLEXEC/exec.release $_CELL"   # Cleanup mounts and runtime
+append TRAP "$QLEXEC/exec.release $_CELL $2"   # Cleanup mounts and runtime
 
 # resolvconf defaults to resolv.conf, but this file often has schg flags. Use a symlink instead
 compose_resolvconf_cmds() {

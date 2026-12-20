@@ -97,7 +97,7 @@ main1() {
 _CELL=$1
 RT_CTX=$D_RUNTM/$_CELL/ctx.conf
 trap_init
-append TRAP "$QLEXEC/exec.release $_CELL"   # Cleanup mounts and runtime
+append TRAP "$QLEXEC/exec.release $_CELL $2"   # Cleanup mounts and runtime
 
 main1 || FATAL
 exit 0   # Script exits success, to not abort jail startup
