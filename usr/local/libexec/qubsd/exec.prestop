@@ -16,10 +16,11 @@ compose_commands() {
 main() {
     local _fn="main"
 
-    # Entry verification and setup
+    # Entry validation/setup
     _CELL=$1
     RT_CTX=$D_RUNTM/$_CELL/ctx.conf
-    trap_init
+    trap_init  # Must come before possibility of writing to $ERR, to guarantee cleanup
+    assert_cellname "$_CELL" || return $(THROW $?)
 
     # Business. Level 2 bootstrap to avoid validation conflicts with current runtime (level 3)
     mute ctx_load_file $RT_CTX || ctx_bootstrap_cell -l 2 -r $_CELL || return $(THROW $?)

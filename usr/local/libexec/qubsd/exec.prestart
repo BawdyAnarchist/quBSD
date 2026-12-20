@@ -74,12 +74,12 @@ main_trapdoor() {
 main() {
     local _fn="main1"
 
-    # Entrance verification and setup
+    # Entry validation/setup
     _CELL=$1
     RT_CTX=$D_RUNTM/$_CELL/ctx.conf
-    assert_cellname $_CELL || return $(THROW $?)
-    trap_init
+    trap_init  # Must come before possibility of writing to $ERR, to guarantee cleanup
     append TRAP "$QLEXEC/exec.release $_CELL $2"   # Cleanup mounts and runtime
+    assert_cellname $_CELL || return $(THROW $?)
 
     # Copy/prepare the scripts to be run later by exec.created or rc.d
     ctx_load_file $RT_CTX || return $(THROW $?)

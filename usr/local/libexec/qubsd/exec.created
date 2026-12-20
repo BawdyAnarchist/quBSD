@@ -11,11 +11,12 @@ compose_resolvconf_cmds() {
 main() {
     local _fn="main"
 
-    # Entrance verification and setup
+    # Entry validation/setup
     _CELL=$1
     RT_CTX=$D_RUNTM/$_CELL/ctx.conf
-    trap_init
+    trap_init  # Must come before possibility of writing to $ERR, to guarantee cleanup
     append TRAP "$QLEXEC/exec.release $_CELL $2"   # Cleanup mounts and runtime
+    assert_cellname "$_CELL" || return $(THROW $?)
 
     # Business. Run the overlay trapdoor. Jail/bhyve share a merged network construction composition
     mute ctx_load_file $RT_CTX || return $(THROW $?)

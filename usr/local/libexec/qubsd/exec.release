@@ -48,7 +48,7 @@ main() {
     # Entry verification and setup
     _CELL=$1
     RT_CTX=$D_RUNTM/$_CELL/ctx.conf
-    trap_init
+    trap_init  # Must come before possibility of writing to $ERR, to guarantee cleanup
     append TRAP "rm -rf $D_RUNTM/$_CELL"
 
     # Business. Level 2 bootstrap to avoid validation conflicts with current runtime (level 3)

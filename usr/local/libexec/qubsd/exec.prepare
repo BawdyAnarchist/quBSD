@@ -57,12 +57,12 @@ compose_commands() {
 main() {
     local _fn="main"
 
-    # Entrance verification and setup
+    # Entry validation/setup
     _CELL=$1
     RT_CTX=$D_RUNTM/$_CELL/ctx.conf
+    trap_init  # Must come before possibility of writing to $ERR, to guarantee cleanup
+    append TRAP "rm -rf $D_RUNTM/$_CELL"  # RT_CTX might already exist
     assert_cellname "$_CELL" || return $(THROW $?)
-    trap_init
-    append TRAP "rm -rf $D_RUNTM/$_CELL"  # Trap here, because RT_CTX might already exist
 
     # Business
     resolve_runtime_context   || return $(THROW $?)
