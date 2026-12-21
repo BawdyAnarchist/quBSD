@@ -16,6 +16,7 @@
 #     $MSGS - File(s) to search for messages. Recommend
 #         "/path/lib*.msg /path/$(basename $0).msg"
 #     $D_QTMP - tmp or tmpfs directory/mountpoint to use for mktemp and mkfifo
+#     $D_LOCK - Directory that will act as the primary lock, and pidfile of lock owner
 #     $LOG_FILE   - File to write inline LOG outputs
 #     $DEBUG_FILE - File to write the DEBUG output
 #     $FD_PROBE   - File descriptor to use for subshell-robuts diagnostics
@@ -274,6 +275,117 @@ make_fifo() {
     make_tmp "$_name" || return $(THROW $?)
     eval _path=\$$_name
     rm -f "$_path" && mkfifo -m 600 "$_path" || return $(THROW $?)
+}
+
+
+
+####################################################################################################
+########################################### LOCK SYSTEM  ###########################################
+####################################################################################################
+
+# A lockdir+pidfile detects staleness. A 2nd lockdir prevents races when clearing a stale lock. This
+# is a milliseconds long op; thus, the 2nd lockdir is assumed stale after 1 sec. Scripts clearing
+# the 2nd lock can also race; thus, they must fail/exit after `rm`. This atomically prevents removal
+# of a valid primary lock, while mitigating negative effects of racing for removing the 2nd lock.
+
+
+####################################################################################################
+
+# Prints back to caller one of: free|pass|locked|stale. "free vs pass" distinguishes between
+# whether the lock_init caller should try to mkdir vs accept an existing lock and not mkdir.
+# Side effects: Creates the lock_break directory in the case of a stale lock.
+_lock_status() {
+    local _fn="_lock_status" _ppid=$$ _i=0 _lpid2 _ino _ino2
+
+    [ ! -d "$D_LOCK" ] && printf "%b" "free" && return 0  # No lock directory. Automatic pass
+
+    if mute ps -p "$_lpid" ; then
+        # PID running is not stale. Check for ancestors, and print status back to caller
+        # Prefer to test strings for _ppid, in case of ps errors
+        : ${_depth:=2}  # Default to ancestor tree depth of 2
+        while [ $_i -le $_depth ] && [ ! "$_ppid" = "1" ] ; do
+            [ "$_ppid" = "$_lpid" ] && printf "%b" "pass" && return 0
+            _ppid=$(ps -o ppid= -p $_ppid | tr -d ' ')  # Some shells return whitespace. Trim it.
+            _i=$(( _i + 1 ))
+        done
+        printf "%b" "locked"
+    else
+        if ! mute mkdir $D_LOCK/lock_break ; then
+            # lock_break should lives only milliseconds. Same inode > 1 sec means its holder died
+            _ino=$(hush ls -di $D_LOCK/lock_break | awk '{print $1}')
+            [ "$_ino" ] || { printf "%b" "stale_locked" ; return 0 ;}
+            sleep 1
+            _ino2=$(hush ls -di $D_LOCK/lock_break | awk '{print $1}')
+            [ "$_ino" = "$_ino2" ] && hush rmdir $D_LOCK/lock_break  # Remove stale lock_break
+            printf "%b" "stale_locked"  # Races dont matter if always exit after stale 2nd lock
+            return 0
+        fi
+
+        # Assume PID change is another script who won the race to clear and replace the PID/lock
+        _lpid2=$(hush ls $D_LOCK | grep -Eo "^[0-9]+")
+        if [ "$_lpid" = "$_lpid2" ] ; then
+            printf "%b" "stale"
+        else
+            rmdir $D_LOCK/lock_break
+            printf "%b" "locked"
+        fi
+        return 0
+    fi
+    return 0
+}
+
+# Locking entry point. Checks for stale PID, or matching PID in $$ ancestor tree before failing.
+# [-d] Searches ancestor tree, starting with $$ (self), until $_depth, or PID 1. Defaults to 2.
+# [-m] If there is no lock, make a new one with passed PID. PID is required in that case.
+lock_init() {
+    local _fn="lock_init" _opt OPTIND OPTARG _depth _newpid _lpid _status
+
+    while getopts :d:m: _opt ; do case $_opt in
+        d) _depth="$OPTARG" ; printf "%s\n" "$_depth" | grep -Eqs '^[0-9]+$' \
+                || return $(THROW 7 _generic "Integer is required for [-d] depth")
+        ;;
+        m) _newpid="$OPTARG" ; printf "%s\n" "$_newpid" | grep -Eqs '^[0-9]+$' \
+                || return $(THROW 7 _generic "Numeric PID is required to make a new lock")
+        ;;
+        *)  return $(THROW 8 invalid_opt $OPTARG) ;;
+    esac ; done ; shift $(( OPTIND - 1 ))
+
+    # Acquire primary decision tree data for lock/stale handling
+    _lpid=$(hush ls $D_LOCK | grep -Eo "^[0-9]+")
+    _status=$(_lock_status)
+
+    case $_status:$_newpid in
+
+        # Simple branches. Either locked, or free to pass, potentially with stale removal
+        *locked*) return $(THROW 3 _generic "Temporary lock is in place, try again.") ;;
+        free:|pass:*) return 0 ;;  # Either -m not passed, or lock is in place but owned by ancestor
+        stale:) rm -rf $D_LOCK ; return 0 ;;
+
+        # _newpid branches require more careful handling, particularly when replacing stale lock
+        free:*)
+            # Without lock_break, another script could see the empty dir, and think it's stale
+            mute mkdir $D_LOCK || return $(THROW 3 _generic "Lock is in place")
+            mute mkdir $D_LOCK/lock_break || return $(THROW 3 _generic "Lock is in place")
+
+            if ! mute touch $D_LOCK/$_newpid.pid ; then
+                rm -rf $D_LOCK
+                return $(THROW 3 _generic "failed to write new pidfile")
+            fi
+            rm -rf $D_LOCK/lock_break  # Remove the lock_break now that the pidfile is written
+            return 0
+        ;;
+        stale:*)
+            rm -f $D_LOCK/*.pid
+            if mute touch $D_LOCK/$_newpid.pid ; then
+                rm -rf $D_LOCK/lock_break
+                return 0  # Successfully replaced lock with new PID
+            else
+                rm -rf $D_LOCK  # Failed to replace with new PID. Remove entire lock directory
+                return $(THROW 3 _generic "Lock was broken but failed to acquire new lock")
+            fi
+        ;;
+    esac
+    return 0
 }
 
 

@@ -1,5 +1,6 @@
 #!/bin/sh
 
+
 ## GLOBAL VARIABLES FOR LIBRARIES AND SCRIPTS ##
 # These are crucial, and should never be changed. They are readonly to protect against code bugs
 
@@ -24,6 +25,7 @@ readonly D_QERR="$QRUN/err"
 readonly D_QX11="$QRUN/X11"
 readonly D_XFER="$QRUN/xfer"
 readonly D_QTMP="$QRUN/tmp"
+readonly D_LOCK="$D_QTMP/LOCK"
 
 # Core system and diagnostics
 readonly BASENAME="$(basename $0)"
@@ -78,6 +80,10 @@ readonly CTX_VALIDATE="JCONF,P_DSET,R_DSET"     # Necessary validations in addit
 
 # Cached query globals for rapid stacked/looped information retreival
 readonly QUERY="ALL_TAPS,CELLS,CELLS_QPATHS,DATASETS,MOUNTS,NCPU,ONJAILS,ONVMS,PCICONF,PERSISTSNAPS,ROOTSNAPS,RT_EPAIRS,RT_IPS,RT_TAPS,SNAPSHOTS,SYSMEM"
+
+# Only some scripts need to hold or gate themselves on lock presence
+readonly LOCK_MAKERS="qb-start,qb-cmd,exec-prepare,qb-edit,qb-flags,qb-rename"
+readonly LOCK_OBEYERS="qb-autostart,qb-hostnet"
 
 # zfs props relevant to qubsd operations. Used in `zfs list` queries
 # DO NOT REORDER. Append only for new zfsprops, because awk uses this column ordering for parsing
