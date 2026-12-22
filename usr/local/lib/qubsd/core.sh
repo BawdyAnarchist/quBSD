@@ -152,15 +152,15 @@ _get_msg() {
             found { print }' $MSGS 2>/dev/null)
 
         if [ -z "$_msg" ] ; then
-            _msg="Internal error, function <$_fn>. Message <$_msg_code> not found. Check \$MSGS"
+            _msg="DEVEL: Function <$_fn>. Message <$_msg_code> not found. Check \$MSGS"
         else
-            # The count of '%s' in the $MSGS should match the positionals passed to THROW/MSG
-            # WARNING: Usage of '%' in a message will cause printf errors, unless its a literal '%%'
+            # Count of '%s' in $MSGS should match the count of args passed.
             _args=$(echo "$_msg" | awk '{n += gsub(/%s/, "&")} END{print n+0}')
             if [ "$_args" = "$#" ] ; then
                 _msg=$(printf "$_msg\n" "$@")
             else
-                _msg="Internal error, function <$_fn>. Message <$_msg_code> wants $_args args, got $#"
+                # Replace the _msg with the warning, because otherwise printf errors pollute stdout
+                _msg="DEVEL: Function <$_fn>. Message <$_msg_code> needs $_args args but received $#"
             fi
         fi
     fi
@@ -181,7 +181,7 @@ THROW() {
 
     # _err_code must have a positive integer value. This guarantees correct return behavior.
     ! echo $_err_code | grep -Eqs '^[[:space:]]*[0-9]+[[:space:]]*$' \
-        && _err_code=9 && _msg="Internal error: THROW called with missing or invalid error code"
+        && _err_code=9 && _msg="DEVEL: THROW called with missing or invalid error code"
 
     # A bare `THROW $?` has no _msg_code. It only produces a _msg under QB_TRACE
     _msg=$(_get_msg "$@")

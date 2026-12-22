@@ -22,9 +22,8 @@ CODE  LEVEL      DESCRIPTION
 4     internal   qb-script THROWS (non-lib failures)
 5     internal   <UNUSED>
 6     internal   Invalid function-call attempt
-7     internal   Invalid value passed to a function
-
-8     internal   Function was passed an invalid option
+7     internal   Invalid value/arg passed to a function
+8     internal   Invalid option passed to a function
 9     internal   Err/warn message not found
 
 10    assert     Parameter not part of static list
