@@ -245,7 +245,7 @@ assert_time_format() {
 assert_varname() {
     local _fn="assert_varname" _varname="$1"
     assert_args_set 1 "$1" || return $(THROW $?)
-    u_is_match "$_varname" '^[a-zA-Z_][a-zA-Z0-9_]*$' || return $(THROW 5 _internal5 "$_varname")
+    u_is_match "$_varname" '^[a-zA-Z_][a-zA-Z0-9_]*$' || return $(THROW 7 _internal5 "$_varname")
     return 0
 }
 
