@@ -66,7 +66,7 @@ parse_args() {
 }
 
 # Prints the rows for whichever listing was asked for:  <cell|#default|#type> <PARAM> <value>
-_list_params() {
+list_params() {
     local _fn="_list_params" _type _param _who
 
     if [ "$_DEFAULT" ] ; then
@@ -97,7 +97,7 @@ _list_params() {
 }
 
 # Prints the datasets of the cell [-z], and/or the names of its snapshots [-s]
-_list_zfs() {
+list_zfs() {
     local _fn="_list_zfs"
 
     # Bootstrap already cached the root and persist datasets (those which exist)
@@ -119,8 +119,8 @@ main() {
     parse_args "$@" || return $(THROW $?)
 
     # Each table is aligned by itself, so that long zfs lines dont stretch the PARAMS columns
-    _params=$(_list_params) || return $(THROW $?)
-    _zfs=$(_list_zfs)       || return $(THROW $?)
+    _params=$(list_params) || return $(THROW $?)
+    _zfs=$(list_zfs)       || return $(THROW $?)
     [ "$_params" ] && printf '%s\n' "$_params" | column -t
     [ "$_zfs" ]    && printf '%s\n' "$_zfs"    | column -t
     return 0
