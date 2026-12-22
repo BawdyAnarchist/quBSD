@@ -20,9 +20,10 @@ CODE  LEVEL      DESCRIPTION
 2     internal   Negative responses that are not errors
 3     internal   Lock failure (directory already exists)
 4     internal   qb-script THROWS (non-lib failures)
-5     internal   _varname passed as arg is invalid
+5     internal   <UNUSED>
 6     internal   Invalid function-call attempt
 7     internal   Invalid value passed to a function
+
 8     internal   Function was passed an invalid option
 9     internal   Err/warn message not found
 
@@ -84,6 +85,8 @@ CODE  LEVEL      DESCRIPTION
 134   config     No rootenv children found for the proposed rootenv
 135   config     No disp cells found for the proposed template
 136   config     No cells found with proposed PARAM value
+137-  config     <UNUSED>
+-139  config     <UNUSED>
 
 140   validate   <UNUSED>
 141   validate   autostart
@@ -122,20 +125,28 @@ CODE  LEVEL      DESCRIPTION
 -180  validate   <UNUSED>
 181   validate   Basic cellname validity failure
 182   validate   New cellname failure
+183-  validate   <UNUSED>
+-199  validate   <UNUSED>
 
 200   runtime    Cell not running
 201   runtime    jls error searching for ONJAILS
 202   runtime    pgrep error search for VMs
 203   runtime    Cell already running
 204   runtime    No jail id found
+205-  runtime    <UNUSED>
+-209  runtime    <UNUSED>
 210   runtime    Generic networking problem
 211   runtime    Route not available
 212   runtime    No IP addresses found for any running jails
 213   runtime    Failed to find available IPaddr in the range
+214-  runtime    <UNUSED>
+-219  runtime    <UNUSED>
 220   runtime    General system query error
 221   runtime    Query sysmem error
 222   runtime    num_cpus not found in sysctl
 223   runtime    cpuset failure
+224-  runtime    <UNUSED>
+-229  runtime    <UNUSED>
 230   runtime    Generic error for X11 queries
 231   runtime    Failed to find XID for window
 232   runtime    Failed to find WM_NAME/CLASS
@@ -144,6 +155,8 @@ CODE  LEVEL      DESCRIPTION
 235   runtime    Failed to find X11 cellname
 236   runtime    Failed to acquire host socket
 237   runtime    Failed to resolve popup dimensions
+238-  runtime    <UNUSED>
+-239  runtime    <UNUSED>
 240   runtime    General runtime error
 241   runtime    exec_cmd() failure (lifecycle.sh)
 242   runtime    bhyve exited before device init completed (failed launch)
@@ -151,4 +164,6 @@ CODE  LEVEL      DESCRIPTION
 244   runtime    Trapdoor still busy with release after VM stop
 245   runtime    zvol device node not ready (timeout)
 246   runtime    Unable to unmount VM persist zvol from host
+247-  runtime    <UNUSED>
+-255  runtime    <UNUSED>
 
