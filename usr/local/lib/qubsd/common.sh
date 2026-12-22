@@ -25,3 +25,4 @@
 [ -d "$D_QX11" ]  || mkdir -p $D_QX11
 [ -d "$D_XFER" ]  || mkdir -p $D_XFER
 [ -d "$D_QTMP" ]  || mkdir -p $D_QTMP
+[ -d "$D_LOCK" ]  || mkdir -p $D_LOCK
