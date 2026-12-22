@@ -299,17 +299,16 @@ make_fifo() {
 # whether the lock_init caller should try to ln vs accept an existing lock and not ln.
 # Side effects: Creates the lock_break directory in the case of a stale lock.
 _lock_status() {
-    local _fn="_lock_status" _ppid=$$ _i=0 _lpid2 _ino _ino2
+    local _fn="_lock_status" _ppid=$$ _lpid2 _ino _ino2
 
     [ -z "$_lpid" ] && printf "%b" "free" && return 0  # No pidfile. Automatic pass
 
     if mute ps -p "$_lpid" ; then
         # PID running is not stale. Check for ancestors, and print status back to caller
         # Prefer to test strings for _ppid, in case of ps errors
-        while [ ! "$_ppid" = "1" ] ; do
+        while [ "$_ppid" ] && [ ! "$_ppid" = "1" ] && [ ! "$_ppid" = "0" ] ; do
             [ "$_ppid" = "$_lpid" ] && printf "%b" "pass" && return 0
             _ppid=$(ps -o ppid= -p $_ppid | tr -d ' ')  # Some shells return whitespace. Trim it.
-            _i=$(( _i + 1 ))
         done
         printf "%b" "locked"
     else
@@ -344,7 +343,7 @@ _lock_status() {
 # Locking entry point. Checks for stale PID, or matching PID in $$ ancestor tree before failing.
 # If there is no lock, make a new one with passed PID. PID is required in that case.
 lock_init() {
-    local _fn="lock_init" _newpid="$1" _opt OPTIND OPTARG _depth _newpid _lpid _status
+    local _fn="lock_init" _newpid="$1" _newpid _lpid _status
 
     # Sanitize _newpid
     [ "$_newpid" ] && { printf "%s\n" "$_newpid" | grep -Eqs '^[0-9]+$' \
@@ -383,6 +382,13 @@ lock_init() {
     return 0
 }
 
+# Remove the lock only if it belongs to PID (default $$). Safe in TRAP, even after a `pass`.
+# THIS FUNCTION STILL NEEDS REVIEWED/CHANGED WHEN THE NEW FIFO TRAP SCHEMA IS BUILT
+lock_release() {
+    local _fn="lock_release" _pid="${1:-$$}"
+    [ "$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')" = "$_pid" ] && rm -f $D_LOCK/pidfile
+    return 0
+}
 
 
 ####################################################################################################
