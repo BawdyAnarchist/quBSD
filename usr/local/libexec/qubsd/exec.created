@@ -11,12 +11,14 @@ compose_resolvconf_cmds() {
 main() {
     local _fn="main"
 
+    trap_init  # Must come before possibility of writing to $ERR, to guarantee cleanup
+    append TRAP "lock_release $(query_ppid)"  # Release lock only if `jail` controlled
+
     # Entry validation/setup
     _CELL=$1
     RT_CTX=$D_RUNTM/$_CELL/ctx.conf
-    trap_init  # Must come before possibility of writing to $ERR, to guarantee cleanup
-    append TRAP "$QLEXEC/exec.release $_CELL $2"   # Cleanup mounts and runtime
     assert_cellname "$_CELL" || return $(THROW $?)
+    append TRAP "$QLEXEC/exec.release $_CELL $2"   # Cleanup mounts and runtime
 
     # Business. Run the overlay trapdoor. Jail/bhyve share a merged network construction composition
     mute ctx_load_file $RT_CTX || return $(THROW $?)
@@ -25,7 +27,8 @@ main() {
     compose_resolvconf_cmds  # resolvconf needs one more update now that jail and network are running
     execute_commands "$_CMDS" || return $(THROW $?)
 
-    pop TRAP  # Success. Remove the exec.release trap command
+    # Success. Remove the exec.release trap command
+    pop TRAP ; pop TRAP ; append TRAP "lock_release $(query_ppid)"
     return 0
 }
 

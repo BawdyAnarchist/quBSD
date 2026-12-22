@@ -245,6 +245,8 @@ FATAL() {
 trap_run() {
     local _cmd _nl='
 '
+    rm -f $ERR    # $ERR file must always be cleaned up. This is trap management standard
+
     while [ "$TRAP" ] ; do
         _cmd="${TRAP##*"$_nl"}"
         pop TRAP
@@ -299,7 +301,7 @@ make_fifo() {
 # whether the lock_init caller should try to ln vs accept an existing lock and not ln.
 # Side effects: Creates the lock_break directory in the case of a stale lock.
 _lock_status() {
-    local _fn="_lock_status" _ppid=$$ _lpid2 _ino _ino2
+    local _fn="_lock_status" _ppid=$$ _lpid2= _ino= _ino2=
 
     [ -z "$_lpid" ] && printf "%b" "free" && return 0  # No pidfile. Automatic pass
 
@@ -342,8 +344,9 @@ _lock_status() {
 
 # Locking entry point. Checks for stale PID, or matching PID in $$ ancestor tree before failing.
 # If there is no lock, make a new one with passed PID. PID is required in that case.
+# prints the pidfile PID back to the caller, for better decision capacity by the caller.
 lock_init() {
-    local _fn="lock_init" _newpid="$1" _newpid _lpid _status
+    local _fn="lock_init" _newpid="$1" _lpid= _status=
 
     # Sanitize _newpid
     [ "$_newpid" ] && { printf "%s\n" "$_newpid" | grep -Eqs '^[0-9]+$' \
@@ -352,9 +355,9 @@ lock_init() {
     # Acquire primary decision tree data for lock/stale handling
     _lpid=$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')
     _status=$(_lock_status)
+    printf "%s\n" "$_lpid"
 
     case $_status:$_newpid in
-
         # Simple branches. Either locked, or free to pass
         *locked*) return $(THROW 3 _generic "Temporary lock is in place, try again.") ;;
         free:|pass:*) return 0 ;;  # Either -m not passed, or lock is in place but owned by ancestor
@@ -383,7 +386,6 @@ lock_init() {
 }
 
 # Remove the lock only if it belongs to PID (default $$). Safe in TRAP, even after a `pass`.
-# THIS FUNCTION STILL NEEDS REVIEWED/CHANGED WHEN THE NEW FIFO TRAP SCHEMA IS BUILT
 lock_release() {
     local _fn="lock_release" _pid="${1:-$$}"
     [ "$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')" = "$_pid" ] && rm -f $D_LOCK/pidfile

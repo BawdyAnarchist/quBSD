@@ -12,20 +12,33 @@ compose_commands() {
     append _CMDS "chflags -fR noschg $P_MNT/rw"
 }
 
+# trap_init must come before THROW can write to $ERR (guarantee cleanup).
+# Lock either stays with qb* owner, or `jail` becomes owner. lock_release onl   y if `jail` is owner
+main_init() {
+    local _fn="main_init" _ppid
+    _ppid=$(query_ppid)
+    trap_init
+    quiet lock_init $_ppid || return $(THROW $?)
+    append TRAP "lock_release $_ppid"
+}
 
 main() {
     local _fn="main"
 
+    main_init  # Trap and lock
+
     # Entry validation/setup
     _CELL=$1
     RT_CTX=$D_RUNTM/$_CELL/ctx.conf
-    trap_init  # Must come before possibility of writing to $ERR, to guarantee cleanup
     assert_cellname "$_CELL" || return $(THROW $?)
 
     # Business. Level 2 bootstrap to avoid validation conflicts with current runtime (level 3)
     mute ctx_load_file $RT_CTX || ctx_bootstrap_cell -l 2 -r $_CELL || return $(THROW $?)
     compose_commands
     execute_commands "$_CMDS"  || return $(THROW $?)
+
+    # Success. Remove the lock_release trap, and let exec.release conduct trap_release
+    pop TRAP
     return 0
 }
 

@@ -74,12 +74,14 @@ main_trapdoor() {
 main() {
     local _fn="main1"
 
+    trap_init  # Must come before possibility of writing to $ERR, to guarantee cleanup
+    append TRAP "lock_release $(query_ppid)"  # Release lock only if `jail` controlled
+
     # Entry validation/setup
     _CELL=$1
     RT_CTX=$D_RUNTM/$_CELL/ctx.conf
-    trap_init  # Must come before possibility of writing to $ERR, to guarantee cleanup
-    append TRAP "$QLEXEC/exec.release $_CELL $2"   # Cleanup mounts and runtime
     assert_cellname $_CELL || return $(THROW $?)
+    append TRAP "$QLEXEC/exec.release $_CELL $2"   # Cleanup mounts and runtime
 
     # Copy/prepare the scripts to be run later by exec.created or rc.d
     ctx_load_file $RT_CTX || return $(THROW $?)
@@ -87,8 +89,8 @@ main() {
     install -m 555 $QLEXEC/qubsd-netconfd.sh $R_MNT/usr/local/bin
     install -m 555 $QLEXEC/qubsd-netconfd    $R_MNT/usr/local/etc/rc.d
 
-    # Pop exec.release from the trap
-    pop TRAP
+    # Success. Keep the lock (until exec.created success), and do not run exec.release
+    pop TRAP ; pop TRAP
     return 0
 }
 

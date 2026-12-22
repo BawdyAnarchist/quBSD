@@ -6,7 +6,7 @@ compose_cleanup_cmds() {
 
     # Extra safety mechanism to prevent lingering mounts or cleanup rare kill -9
     [ "$R_MNT" ] && _mounts=$(mount | grep -Eo "$R_MNT/[^[:blank:]]+" | tr '\n' ' ')
-    [ "$_mounts" ] && append _CMDS "umount -f $_mounts"
+    [ "$_mounts" ] && append _CMDS "TRY umount -f $_mounts"  # Dont pollute stdout with umount fail
 
     # Clean up the jail's /var/run directory
     append _CMDS "hush rm -rf $D_RUNTM/$_CELL"
@@ -45,10 +45,13 @@ compose_commands() {
 main() {
     local _fn="main"
 
-    # Entry verification and setup
+    trap_init  # Must come before possibility of writing to $ERR, to guarantee cleanup
+    append TRAP "lock_release $(query_ppid)"  # Release lock only if `jail` controlled
+
+    # Entry validation/setup
     _CELL=$1
     RT_CTX=$D_RUNTM/$_CELL/ctx.conf
-    trap_init  # Must come before possibility of writing to $ERR, to guarantee cleanup
+    assert_cellname "$_CELL" || return $(THROW $?)
     append TRAP "rm -rf $D_RUNTM/$_CELL"
 
     # Business. Level 2 bootstrap to avoid validation conflicts with current runtime (level 3)

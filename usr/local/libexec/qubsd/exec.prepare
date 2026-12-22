@@ -54,23 +54,34 @@ compose_commands() {
     fi
 }
 
+# trap_init must come before THROW can write to $ERR (guarantee cleanup).
+# Lock either stays with qb* owner, or `jail` becomes owner. lock_release only if `jail` is owner
+main_init() {
+    local _fn="main_init" _ppid
+    _ppid=$(query_ppid)
+    trap_init
+    quiet lock_init $_ppid || return $(THROW $?)
+    append TRAP "lock_release $_ppid"
+}
+
 main() {
     local _fn="main"
+
+    main_init  # Trap and lock
 
     # Entry validation/setup
     _CELL=$1
     RT_CTX=$D_RUNTM/$_CELL/ctx.conf
-    trap_init  # Must come before possibility of writing to $ERR, to guarantee cleanup
-    append TRAP "rm -rf $D_RUNTM/$_CELL"  # RT_CTX might already exist
     assert_cellname "$_CELL" || return $(THROW $?)
+    append TRAP "rm -rf $RT_CTX"   # RT_CTX might already exist. Remove on failure
 
     # Business
     resolve_runtime_context   || return $(THROW $?)
     compose_commands          || return $(THROW $?)
     execute_commands "$_CMDS" || return $(THROW $?)
 
-    # Successful completion of all tasks. Keep RT_CTX by removing it from the trap stack
-    is_dry_run || pop TRAP
+    # Success. Keep the lock (until exec.created success), and keep RT_CTX for next exec script
+    is_dry_run || { pop TRAP ; pop TRAP ;}
 
     return 0
 }
