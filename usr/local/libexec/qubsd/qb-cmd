@@ -1,10 +1,8 @@
 #!/bin/sh
 
-# Options and X11 window determine variables; incorporated by a single `eval` at the end
-
-. $QCOMMON
-
-trap_init
+# Complex program that seeks to make it easy for a user to access cells, whether by terminal, vnc,
+# or launching and managing the lifecycle of a new Xephyr window. Extensive testing should follow
+# any changes to this script, as it's not entirely intuitive, and the eval cmd is very sensitive.
 
 parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG
@@ -266,26 +264,27 @@ compose_vm_commands() {
 main() {
     local _fn="main"
 
+    # Lock unnecessary. Let exec.* and qb-* compete for lock on their own. No danger in failed cmd
+    trap_init
     parse_args "$@" || return $(THROW $?)
 
     # Make sure the _CELL is running. Bootstrap covers an edge case: jail has never been started,
     # so no R_MNT exists. A secondary bootstrap after start, fixes the globals for later parsing
     if ! is_cell_running $_CELL ; then
-        life_start_cell "$_CELL" || return $(THROW $?)
+        life_start_cell "$_CELL"  || return $(THROW $?)
         ctx_bootstrap_cell $_CELL || return $(THROW $?)
     fi
 
     case $TYPE in
         HOST) clear_err && trap - $TRAP_SIGS && append _CMDS "exec xterm" ;;
         JAIL) compose_jail_commands || return $(THROW $?) ;;
-        VM) compose_vm_commands || return $(THROW $?) ;;
+        VM)   compose_vm_commands   || return $(THROW $?) ;;
     esac
 
     execute_commands "$_CMDS" || return $(THROW $?)
-
     return 0
 }
 
+. $QCOMMON
 main "$@" || FATAL
-
 exit 0

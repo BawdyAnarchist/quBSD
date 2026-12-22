@@ -1,9 +1,5 @@
 #!/bin/sh
 
-. $QCOMMON
-
-trap_init
-
 parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG _arg _prev _level=2
 
@@ -118,6 +114,8 @@ _list_zfs() {
 main() {
     local _fn="main" _params _zfs
 
+    # Initialization
+    trap_init
     parse_args "$@" || return $(THROW $?)
 
     # Each table is aligned by itself, so that long zfs lines dont stretch the PARAMS columns
@@ -128,5 +126,6 @@ main() {
     return 0
 }
 
+. $QCOMMON
 main "$@" || FATAL
 exit 0

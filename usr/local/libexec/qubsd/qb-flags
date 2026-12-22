@@ -1,9 +1,5 @@
 #!/bin/sh
 
-. $QCOMMON
-
-trap_init
-
 parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG _level=2
     while getopts dhru _opt ; do case $_opt in
@@ -46,13 +42,13 @@ compose_commands() {
 main() {
     local _fn="main"
 
-    parse_args "$@" || return $(THROW $?)
-
+    trap_init
+    parse_args "$@"           || return $(THROW $?)
     compose_commands
-
     execute_commands "$_CMDS" || return $(THROW $?)
 }
 
+. $QCOMMON
 main "$@" || FATAL
 exit 0
 

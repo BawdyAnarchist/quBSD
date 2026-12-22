@@ -1,9 +1,5 @@
 #!/bin/sh
 
-. $QCOMMON
-
-trap_init
-
 parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG _return=0
     while getopts fhn _opt ; do case $_opt in
@@ -117,6 +113,10 @@ compose_restart_commands() {
 main() {
     local _fn="main"
 
+    # Initiaization
+    trap_init
+    lock_init $$    || return $(THROW $?)
+    append TRAP "lock_release $$"
     parse_args "$@" || return $(THROW $?)
 
     # A number of variables are needed. Integrate this into checks
@@ -133,6 +133,6 @@ main() {
     return 0
 }
 
-
+. $QCOMMON
 main "$@" || FATAL
 exit 0

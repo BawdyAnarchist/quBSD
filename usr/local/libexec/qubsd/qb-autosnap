@@ -1,9 +1,5 @@
 #!/bin/sh
 
-. $QCOMMON
-
-trap_init
-
 parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG
     while getopts dhs: _opt ; do case $_opt in
@@ -146,16 +142,14 @@ compose_zfs_commands() {
     u_is_blank "$_p_snaps" || append _CMDS "zfs snapshot -o qb:ttl=${_TTL} $_p_snaps"
 }
 
+# qb-autosnap has potential for long run times. UX demands that we dont lock the script.
+# However obey locks. Since this is intended for cron, try 3 times to wait for lock to clear.
 main_init() {
     local _fn="main_init" _try
-
     trap_init
-
-    # Try 3 times to pass the lock. THROW on the 3rd failure.
-    # Due to potential long run times, UX demands that we dont acquire a new lock
     for _try in 1 2 3 ; do
-        [ $_try -lt 3 ] && lock_init && break
-        [ $_try -eq 3 ] && { lock_init && break || return $(THROW $?) ;}
+        [ $_try -lt 3 ] && quiet lock_init && break
+        [ $_try -eq 3 ] && { quiet lock_init && break || return $(THROW $?) ;}
         sleep 1
     done
 }
@@ -167,9 +161,9 @@ main() {
     parse_args "$@"           || return $(THROW $?)
     compose_zfs_commands
     execute_commands "$_CMDS" || return $(THROW $?)
-
     return 0
 }
 
+. $QCOMMON
 main "$@" || FATAL
 exit 0

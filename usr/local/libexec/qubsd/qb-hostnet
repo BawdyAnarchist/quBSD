@@ -1,9 +1,5 @@
 #!/bin/sh
 
-. $QCOMMON
-
-trap_init
-
 parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG
 	while getopts dht:u _opt ; do case $_opt in
@@ -25,16 +21,15 @@ parse_args() {
     return 0
 }
 
+# Sleep until TIMEOUT, and only raise the packet filter again if there aren't
+# still freebsd-update or pkg commands being run (includes pkgbase)
 timeout_wait_loop() {
     local _fn="timeout_wait_loop"
 
     sleep $_TIMEOUT
-
-    # Check that there aren't still freebsd-update or pkg commands being run (includes pkgbase)
     while pgrep -qf '/usr/sbin/freebsd-update' || pgrep -q 'pkg' ; do
         sleep 10
     done
-
     pfctl -f $_PF_BLOCK
 }
 
@@ -65,14 +60,13 @@ compose_commands() {
 main() {
     local _fn="main"
 
-    parse_args "$@" || return $(THROW $?)
-
+    trap_init
+    parse_args "$@"           || return $(THROW $?)
     compose_commands
-
     execute_commands "$_CMDS" || return $(THROW $?)
-
     return 0
 }
 
+. $QCOMMON
 main "$@" || FATAL
 exit 0

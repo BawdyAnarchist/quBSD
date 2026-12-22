@@ -1,11 +1,5 @@
 #!/bin/sh
 
-. $QCOMMON
-
-# ^C is the normal way out of qb-stat, so a signal exits 0 instead of trap_init's default of 1
-trap_init
-trap 'exit 0' HUP INT TERM QUIT
-
 parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG _conf="$QETC/qb-stat.conf" _col _func _key _i=0
     while getopts c:h _opt ; do case $_opt in
@@ -273,6 +267,10 @@ print_data() {
 main() {
     local _fn="main"
 
+    # ^C is the normal way out of qb-stat, so a signal exits 0 instead of trap_init's default of 1
+    trap_init
+    trap 'exit 0' HUP INT TERM QUIT
+
     parse_args "$@" || return $(THROW $?)
 
     while : ; do
@@ -282,5 +280,6 @@ main() {
     done
 }
 
+. $QCOMMON
 main "$@" || FATAL
 exit 0

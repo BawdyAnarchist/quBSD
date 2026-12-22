@@ -2,13 +2,9 @@
 
 # qb-edit hard THROWs on syntax failures (level 1), and soft THROWs on config/runtime failures.
 # Syntax errors are a safety issue, but config errors are not. Thus [-F FORCE] may be used.
-
+#
 # Every edit reduces to a single pair: the _FILE to change, and what its _PARAM line becomes
 # (_NEWVAL). [-D] is just a blank _NEWVAL, and cell vs default is just a different _FILE.
-
-. $QCOMMON
-
-trap_init
 
 parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG _ptype
@@ -229,13 +225,20 @@ _compose_commands() {
 main() {
     local _fn="main"
 
-    parse_args "$@"   || return $(THROW $?)
-    _resolve_change   || return $(THROW $?)
-    _validate_change  || return $(THROW $?)
-    _compose_commands || return $(THROW $?)
+    # Initialization
+    trap_init
+    lock_init $$    || return $(THROW $?)
+    append TRAP "lock_release $$"
+    parse_args "$@" || return $(THROW $?)
 
+    # Business
+    _resolve_change           || return $(THROW $?)
+    _validate_change          || return $(THROW $?)
+    _compose_commands         || return $(THROW $?)
     execute_commands "$_CMDS" || return $(THROW $?)
+    return 0
 }
 
+. $QCOMMON
 main "$@" || FATAL
 exit 0
