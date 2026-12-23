@@ -27,7 +27,7 @@ CODE  TYPE         DESCRIPTION
 8     DEVEL        <UNUSED>
 9     DEVEL        <UNUSED>
 
-10    core/common
+10    core/common  Command failure in the execution stack
 11    core/common
 12    core/common
 13    core/common
