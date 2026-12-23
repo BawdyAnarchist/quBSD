@@ -107,7 +107,7 @@ execute_commands() {
     _line=1
     while [ "$_line" -le "$_lines" ] ; do
         _cmd=$(printf '%s\n' "$_commands" | sed -n "${_line}p")
-        exec_cmd || return $(THROW $? _text "Failed Command: $_cmd") # THROW the exit status of _cmd
+        exec_cmd || return $(THROW 10 _text "Failed command (exit $?): $_cmd")
         _line=$(( _line + 1 ))
     done
 }
@@ -140,62 +140,72 @@ mute() {                            # Suppress all stdout, and revert any $ERR w
 # Remove the $ERR file
 clear_err() { rm -f $ERR ; return 0 ;}
 
-# Helper function for THROW and MSG, to compile the _msg to be dispositioned
-# Dynamically scoped from the caller: _msg _msg_code _err_code _args. Positionals are the printf args
+# Helper function for THROW and MSG, to compile the final _msg: resolved, tagged, and indented
+# Dynamically scoped from the caller: _msg _msg_code _err_code. Positionals are the printf args
 _get_msg() {
-    # A _msg that already exists is an internal error from the caller. Otherwise look it up
-    if [ -z "$_msg" ] && [ "$_msg_code" ] ; then
-        if [ "$_msg_code" = "_text" ] ; then
-            _msg="$@"  # No lib_*.msg binding necessary for simple text outputs
-        else
-            # Find the message in $MSGS. It must be surrounded by colons `:_msg_code:`
+    local _args _tag=
+
+    # A _msg that already exists is a DEVEL error from the caller. Otherwise resolve the _msg_code
+    [ "$_msg" ] || case $_msg_code in
+        '')    : ;;          # A bare `THROW $?`. It only produces a _msg under QB_TRACE
+        _text) _msg="$*" ;;  # No lib_*.msg binding necessary for simple text outputs
+        *)  # Find the message in $MSGS. It must be surrounded by colons `:_msg_code:`
             _msg=$(awk -v code=":$_msg_code:" '
                 $1 == code { found=1; next }
                 found && /^\/END\// { exit }
                 found { print }' $MSGS 2>/dev/null)
 
+            # Count of '%s' in $MSGS should match the count of args passed.
+            _args=$(printf '%s\n' "$_msg" | awk '{n += gsub(/%s/, "&")} END{print n+0}')
+
             if [ -z "$_msg" ] ; then
                 _msg="DEVEL: Function <$_fn>, message <$_msg_code> not found. Check \$MSGS"
+            elif [ "$_args" = "$#" ] ; then
+                _msg=$(printf "$_msg\n" "$@")
             else
-                # Count of '%s' in $MSGS should match the count of args passed.
-                _args=$(echo "$_msg" | awk '{n += gsub(/%s/, "&")} END{print n+0}')
-                if [ "$_args" = "$#" ] ; then
-                    _msg=$(printf "$_msg\n" "$@")
-                else
-                    # Replace the _msg with the warning, because otherwise printf errors pollute stdout
-                    _msg="DEVEL: Function <$_fn>. Message <$_msg_code> needs $_args args but received $#"
-                fi
+                # Replace the _msg with the warning, because otherwise printf errors pollute stdout
+                _msg="DEVEL: Function <$_fn>. Message <$_msg_code> needs $_args args but received $#"
             fi
-        fi
-    fi
+        ;;
+    esac
 
-    # Include the trace, then echo back the result
-    case $QB_TRACE in true|True|TRUE) _msg="[$_fn][$_err_code]: $_msg" ;; esac
-    [ "$_msg" ] && printf '%s\n' "$_msg"
-    return 0
+    # Tag with the error code (MSG has none). TRACE adds the function, even for a bare `THROW $?`
+    [ "$_err_code" = "0" ] || _tag="[$_err_code]"
+    case $QB_TRACE in
+        true|True|TRUE) _tag="[$_fn]$_tag" ;;
+        *) [ "$_msg" ] || return 0 ;;  # No message, and no trace. Nothing to report
+    esac
+    [ "$_tag" ] && _msg="$_tag${_msg:+ $_msg}"
+
+    # Echo back the result with a 2-space indentation. :usage: does not get indented
+    case $_msg_code in
+        usage) printf '%s\n' "$_msg" ;;
+        *)     printf '%s\n' "$_msg" | sed "s/^/  /" ;;
+    esac
 }
 
 # Primary error reporting system
 THROW() {
-    local _err_code="$1" _msg_code="$2" _msg= _args= IFS
+    local _err_code="$1" _msg_code="$2" _msg= IFS
     unset IFS  # Prevent any custom/stray IFS from causing delimiting errors
 
     # Assign codes and shift, so that "$@" works with printf
     [ "$_err_code" ] && shift && [ "$_msg_code" ] && shift
 
+    # _err_code must have a positive integer value. This guarantees correct return behavior.
     case $_err_code in
-        0) _err_code=5 ; QB_TRACE=true ; _msg="DEVEL: THROW called with code 0" ;;  # Don't THROW 0
-        3|4|5|6|7|8|9) QB_TRACE=true ;;  # Turn on TRACE for DEVEL codes. Easier troubleshooting
-        *) # _err_code must have a positive integer value. This guarantees correct return behavior.
-            ! echo $_err_code | grep -Eqs '^[[:space:]]*[0-9]+[[:space:]]*$' \
-                && _err_code=5 && _msg="DEVEL: THROW called with missing or invalid error code"
+        0)           _err_code=5 ; _msg="DEVEL: THROW called with code 0" ;;  # Don't THROW 0
+        ''|*[!0-9]*) _err_code=5 ; _msg="DEVEL: THROW called with missing or invalid error code" ;;
     esac
+
+    # Turn on TRACE for DEVEL codes, and for function/command not found. Easier troubleshooting
+    case $_err_code in [3-9]|127) QB_TRACE=true ;; esac
 
     # A bare `THROW $?` has no _msg_code. It only produces a _msg under QB_TRACE
     _msg=$(_get_msg "$@")
 
-    # Write _msg to $ERR with a 2-space indentation
-    [ "$_msg" ] && printf '%s\n' "[$_err_code] $_msg" | sed "s/^/  /" >> $ERR
+    # Write the finished _msg to $ERR
+    [ "$_msg" ] && printf '%s\n' "$_msg" >> $ERR
     echo "$_err_code"
 }
 
@@ -203,20 +213,20 @@ THROW() {
 #   -e: Send the message to $ERR instead of the screen
 #   -p: Print $ERR      -c: Clear $ERR when done
 MSG() {
-    local IFS _opt OPTIND OPTARG _clear= _errfile= _printerr= _msg_code _err_code=0 _msg= _args=
+    local IFS _opt OPTIND OPTARG _clear= _errfile= _printerr= _msg_code _err_code=0 _msg=
     unset IFS  # Prevent any custom/stray IFS from causing delimiting errors
 
-    while getopts cep _opt ; do case $_opt in
+    # Leading colon keeps getopts quiet on a bad option, and puts its letter in OPTARG
+    while getopts :cep _opt ; do case $_opt in
         c) _clear=true ;;
         e) _errfile=true ;;
         p) _printerr=true ;;
-        *) return $(THROW 7 _dev_opt_bad $OPTARG) ;;
+        *) return $(THROW 7 _dev_opt_bad "$OPTARG") ;;
     esac ; done ; shift $(( OPTIND - 1 ))
 
-    # Assign _msg_code and shift so that "$@" works with printf. :usage: does not get indented
+    # Assign _msg_code and shift so that "$@" works with printf
     _msg_code="$1" ; [ "$#" -gt 0 ] && shift
     [ "$_msg_code" ] && _msg=$(_get_msg "$@")
-    [ "$_msg" ] && [ ! "$_msg_code" = "usage" ] && _msg=$(printf '%s\n' "$_msg" | sed "s/^/  /")
 
     [ "$_msg" ] && [ "$_errfile" ] && printf '%s\n' "$_msg" >> $ERR
     [ "$_printerr" ] && [ -f "$ERR" ] && cat $ERR
