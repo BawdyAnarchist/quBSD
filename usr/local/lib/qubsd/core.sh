@@ -198,7 +198,7 @@ THROW() {
         ''|*[!0-9]*) _err_code=5 ; _msg="DEVEL: THROW called with missing or invalid error code" ;;
     esac
 
-    # Turn on TRACE for DEVEL codes, and for function/command not found. Easier troubleshooting
+    # Turn on TRACE for DEVEL codes and function/command not found (127). Easier troubleshooting
     case $_err_code in [3-9]|127) QB_TRACE=true ;; esac
 
     # A bare `THROW $?` has no _msg_code. It only produces a _msg under QB_TRACE
