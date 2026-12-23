@@ -362,7 +362,7 @@ compose_reclone_root_cmds() {
     _snap=$(_resolve_snapname_rootenv $(ctx_get ${_pfxloc}R_DSET))
     case $? in
         0)  : ;;
-        2) append _CMDS "zfs snapshot -o qb:ttl=1m $_snap" ;;
+        254) append _CMDS "zfs snapshot -o qb:ttl=1m $_snap" ;;
         *)  return $(THROW $? _text "failed to get root snapshot name") ;;
     esac
 
@@ -398,7 +398,7 @@ compose_reclone_persist_cmds() {
     _snap=$(_resolve_snapname_persist $(ctx_get ${_pfxloc}P_DSET))
     case $? in
         0) : ;;
-        2) append _CMDS "zfs snapshot -o qb:ttl=1m $_snap" ;;
+        254) append _CMDS "zfs snapshot -o qb:ttl=1m $_snap" ;;
         *)  return $(THROW $? _text "failed to get persistent snapshot name")  ;;
     esac
 

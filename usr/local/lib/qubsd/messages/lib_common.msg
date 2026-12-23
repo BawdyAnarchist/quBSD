@@ -32,7 +32,7 @@ Invalid option [%s] passed to function
 /END/
 
 :_opt_missing:
-Required option missing from function call
+Option required: [%s]
 /END/
 
 :_arg_bad:
@@ -43,7 +43,11 @@ Invalid argument/value < %s > passed to function
 Missing argument/value passed to function
 /END/
 
-:mutex:
+:_mutex:
 Options: [%s] are mutually exclusive
+/END/
+
+:_var_bad:
+DEVEL: Invalid variable name < %s > passed to function for assignment
 /END/
 

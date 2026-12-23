@@ -10,7 +10,7 @@ parse_args() {
         *) exit 1 ;;  # getopts handles the warning
     esac  ;  done  ;  shift $(( OPTIND - 1 ))
 
-    case $_ACTION in down|up|revert) : ;; *) return $(THROW 1 _opt_missing '[-d|-u|-r]') ;; esac
+    case $_ACTION in down|up|revert) : ;; *) return $(THROW 1 _opt_missing '-d|-u|-r') ;; esac
 
     _CELL="$1"
     assert_cellname "$_CELL"   || return $(THROW $?)  # Necessary sanitization for getopts weirdness

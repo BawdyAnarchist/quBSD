@@ -184,7 +184,7 @@ THROW() {
     [ "$_err_code" ] && shift && [ "$_msg_code" ] && shift
 
     case $_err_code in
-        0) return $(THROW 5 _dev_arg_bad _err_code) ;;  # Do not THROW success
+        0) _err_code=5 ; QB_TRACE=true ; _msg="DEVEL: THROW called with code 0" ;;  # Don't THROW 0
         3|4|5|6|7|8|9) QB_TRACE=true ;;  # Turn on TRACE for DEVEL codes. Easier troubleshooting
         *) # _err_code must have a positive integer value. This guarantees correct return behavior.
             ! echo $_err_code | grep -Eqs '^[[:space:]]*[0-9]+[[:space:]]*$' \

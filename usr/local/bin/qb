@@ -5,7 +5,7 @@
 . /usr/local/lib/qubsd/common.sh
 
 main() {
-    [ -z "$_SUBCMD" ] && return $(THROW 1 _generic "qb: ERROR: No command provided")
+    [ -z "$_SUBCMD" ] && return $(THROW 1 _text "qb: ERROR: No command provided")
     case $_SUBCMD in
         help|-h|-H|--h|--help) return $(THROW 1 usage) ;;
     esac
@@ -14,7 +14,7 @@ main() {
         shift
         exec "$QLEXEC/qb-$_SUBCMD" "$@"
     else
-        return $(THROW 1 _generic "qb: ERROR: < $_SUBCMD > not found. Use [-h] for command list")
+        return $(THROW 1 _text "qb: ERROR: < $_SUBCMD > not found. Use [-h] for command list")
     fi
 }
 
