@@ -14,7 +14,7 @@ ctx_unset() {
 
     while getopts :P: _opt ; do case $_opt in
         P) _params="$OPTARG" ;;
-        *) return $(THROW 7 _dev_opt_bad $_opt) ;;
+        *) return $(THROW 7 _dev_opt_bad $OPTARG) ;;
     esac ; done ; shift $(( OPTIND - 1 ))
 
     # Guarnatee sanitary inputs
@@ -131,7 +131,7 @@ ctx_validate_params() {
         l) _level="$OPTARG"  ;;
         p) assert_pass   "$OPTARG" && _pass="$OPTARG"   || return $(THROW $?) ;;
         P) assert_params "$OPTARG" && _params="$OPTARG" || return $(THROW $?) ;;
-        *)  return $(THROW 7 _dev_opt_bad $_opt) ;;
+        *)  return $(THROW 7 _dev_opt_bad $OPTARG) ;;
     esac ; done ; shift $(( OPTIND - 1 ))
     _cell="$1" _pfx="$2"
 
@@ -177,7 +177,7 @@ ctx_write_runtime() {
 
     while getopts :P: _opt ; do case $_opt in
         P) assert_params "$OPTARG" && _params="$OPTARG,$CONTEXT" || return $(THROW $?) ;;
-        *)  return $(THROW 7 _dev_opt_bad $_opt) ;;
+        *)  return $(THROW 7 _dev_opt_bad $OPTARG) ;;
     esac ; done ; shift $(( OPTIND - 1 ))
     _cell="$1" _pfx="$2"
 
@@ -246,7 +246,7 @@ ctx_bootstrap_cell() {
         p)  _passopt="-p $OPTARG" ;;
         P)  _paramsopt="-P $OPTARG" ;;
         r)  _rt="true" ;;
-        *)  return $(THROW 7 _dev_opt_bad $_opt) ;;
+        *)  return $(THROW 7 _dev_opt_bad $OPTARG) ;;
     esac ; done ; shift $(( OPTIND - 1 ))
 
     _cell="$1" _pfx="$2"

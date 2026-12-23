@@ -128,7 +128,7 @@ assert_int_comparison() {
         l) assert_integer "$OPTARG" && _l="$OPTARG" || return $(THROW $?) ;;
         L) assert_integer "$OPTARG" && _L="$OPTARG" || return $(THROW $?) ;;
         v) assert_integer "$OPTARG" && _v="$OPTARG" || return $(THROW $?) ;;
-        *) return $(THROW 7 _dev_opt_bad $_opt) ;;
+        *) return $(THROW 7 _dev_opt_bad $OPTARG) ;;
     esac  ;  done  ;  shift $(( OPTIND - 1 ))
 
     # Check each option one by one. Opts and _val already sanitized as integer format -> no quotes

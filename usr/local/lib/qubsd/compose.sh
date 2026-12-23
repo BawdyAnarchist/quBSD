@@ -10,7 +10,7 @@ compose_start_cell_cmds() {
 
     while getopts :r _opt ; do case $_opt in
         r) _rt=true ;;
-        *) return $(THROW 7 _dev_opt_bad $_opt) ;;
+        *) return $(THROW 7 _dev_opt_bad $OPTARG) ;;
     esac ; done ; shift $(( OPTIND - 1 ))
 
     _cell="$1" _pfx="$2"
@@ -41,7 +41,7 @@ compose_stop_cell_cmds() {
 
     while getopts :r _opt ; do case $_opt in
         r) _rt=true ;;
-        *) return $(THROW 7 _dev_opt_bad $_opt) ;;
+        *) return $(THROW 7 _dev_opt_bad $OPTARG) ;;
     esac ; done ; shift $(( OPTIND - 1 ))
 
     _cell="$1" _pfx="$2"

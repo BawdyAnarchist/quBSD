@@ -27,7 +27,7 @@ u_echo_grep() {
     while getopts :d:q _opt ; do case $_opt in
         d)  _delim="$OPTARG" ;;
         q)  _quiet="-qs" ;;
-        *)  return $(THROW 7 _dev_opt_bad $_opt) ;;
+        *)  return $(THROW 7 _dev_opt_bad $OPTARG) ;;
     esac ; done ; shift $(( OPTIND - 1 ))
 
     if [ -z "$_delim" ] ; then

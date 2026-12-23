@@ -210,7 +210,7 @@ MSG() {
         c) _clear=true ;;
         e) _errfile=true ;;
         p) _printerr=true ;;
-        *) return $(THROW 7 _dev_opt_bad $_opt) ;;
+        *) return $(THROW 7 _dev_opt_bad $OPTARG) ;;
     esac ; done ; shift $(( OPTIND - 1 ))
 
     # Assign _msg_code and shift so that "$@" works with printf. :usage: does not get indented
