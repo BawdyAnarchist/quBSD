@@ -4,7 +4,7 @@
 ---
 
 ## Variables
-CAPS: Globals defined via libraries (with a few exceptions). This includes not only those defined in constants.sh, but PARAMS from context.sh, and cached globals assigned in query.sh. RT_CTX is an exception, because it can't be defined until the cell has been provided. Except for `$RC` from core.sh, and the env variables: QB_DRY_RUN, QB_VERBOSE, QB_TRACE, QB_QUIET, ... anything that can be a CAPS global should be listed in constants.sh, under some other grouping. For example: PARAMS_BASE, or QUERY (cached globals).
+CAPS: Globals defined via libraries (with a few exceptions). This includes not only those defined in constants.sh, but PARAMS from context.sh, and cached globals assigned in query.sh. RT\_CTX is an exception, because it can't be defined until the cell has been provided. Except for `$RC` from core.sh, and the env variables: QB\_DRY\_RUN, QB\_VERBOSE, QB\_TRACE, QB\_QUIET, ... anything that can be a CAPS global should be listed in constants.sh, under some other grouping. For example: PARAMS\_BASE, or QUERY (cached globals).
 \_CAPS: These globals fall only under the scope of individual scripts. We keep the capitalization so that it's very obvious we're dealing with a global, and the underscore to easily delineate that it's not a library-defined global. NOTE: \_CMDS and \_BHYVE are both lib and script assigned. They're the exceptions to the rule.
 \_lower: Always local to a function.
 \_\_lower: Dynamically scoped by the caller via a _helper_function, for sibling functions of the caller.
@@ -30,7 +30,7 @@ The eval-based context.sh system can bootstrap multiple cells in the same script
 6. Be very careful of calling these functions to the background in parallel, unless strong prefix deconfliction is implemented.
 
 ## Script flow
-Generally speaking, scripts seek to ingest, bootstrap, and assert/validate as early as possible, often in parse_args. Scripts are compositional in nature, deferring system mutation until the last moment. `append _CMDS` is the preferred way of composing state mutations, which is then executed via `execute_commands "$_CMDS"`. This enables dry\_run as a convenient tool for testing changes before running them.
+Generally speaking, scripts seek to ingest, bootstrap, and assert/validate as early as possible, often in parse\_args. Scripts are compositional in nature, deferring system mutation until the last moment. `append _CMDS` is the preferred way of composing state mutations, which is then executed via `execute_commands "$_CMDS"`. This enables dry\_run as a convenient tool for testing changes before running them.
 
 However, some future composition might depend on a state mutation (such as starting a cell). Or in other cases, a command might be too complex, multi-line, or too much "quote and escape hell" to append(). It's acceptable to wrap those calls in a separate function, and `append _CMDS <function>`. As a last resort, conduct a state mutation before `execute_commands()`. qb-cmd is an example where state is mutated early in the script, particularly to construct the {jid}{socket} for Xephyr, followed by a full compose-then-execute pipeline. Furthermore, the `quote()` function is available for handling free-form strings (user commands, param values) that go into append.
 
@@ -44,8 +44,9 @@ Implements the core part of the quBSD framework. It's context blind, portable, a
 - message percolation through the call stack
 - Non THROW user level messages (warnings or otherwise)
 
+### core functions
 THROW has the form:
-` || return $(THROW _code message_id "$data" "$data2" ...)`   # \_code is defined in docs/fault_matrix.txt ; message\_id lives in lib/qubsd/messages
+` || return $(THROW _code message_id "$data" "$data2" ...)`   # \_code is defined in docs/fault\_matrix.txt ; message\_id lives in lib/qubsd/messages
 ` || return $(THROW 1 _generic "Specific message to write to $ERR")`
 ` || return $(THROW $?)` # Percolates failures from below without changing the return code
 Function TRACE depends on the `local _fn="funct_name"` convention.
@@ -59,6 +60,15 @@ Main should have the form:
 `main "$@" || FATAL`
 
 MSG can be used to print messages immediately for the user, or to add a message silently to ERR for later use.
+
+### core messages
+Generally speaking we prefer inline comments with the lookup key and form: `THROW X _text "inline message"`. However, when messages get reused, need special formatting, or are too long for inline commenting, move the message into one of the \*.msg files. All usage messages belong in the \*.msg files.
+
+ Where possible, we prefer to identify errors where only a developer could have made the error, and to prepend those codes with `dev`, and the message with `DEVEL: `.
+
+**lib_common.msg** - Messages that get reused across multiple libraries/scripts. They're denoted as being common because they start with a leading \_underscore. No other message types get a leading underscore. Most DEVEL: messages are here with codes: `_dev`, but it's possible to have them in other parts of the code too, in which case if they're not common, they will have no leading underscore.
+**lib_assert.msg and lib_validate.msg** - While these libs do have supplementary assertions/validations, they primarily deal with parameters. The simplification and standardization preference here is to make the message code exactly the same name as the function, so that `THROW X $_fn` calls the message. Use `$_fn,msg_name` if the caller needs multiple THROW/MSG calls.
+
 
 ## Library Notes
 **constants.sh** - Pure GLOBALS that reduce filepath verbosity, enforce parameter safety, and support/initialize toolchain dependencies.
