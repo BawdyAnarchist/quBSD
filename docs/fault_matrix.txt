@@ -15,17 +15,39 @@ Validate:
   - Scripts of varying purposes need the ability to PASS (ignore) explicit ctx_validate_params()
     failiures without THROWing ctx_validate_params(). Thus, validate.sh gets unique codes.
 
-CODE  LEVEL      DESCRIPTION
-1     internal   General errors
-2     internal   Negative responses that are not errors
-3     internal   Lock failure (directory already exists)
-4     internal   qb-script THROWS (non-lib failures)
-5     internal   <UNUSED>
-6     internal   Invalid function-call attempt
-7     internal   Invalid value/arg passed to a function
-8     internal   Invalid option passed to a function
-9     internal   Err/warn message not found
+CODE  TYPE         DESCRIPTION
+0     reserved     BSD/*nix reserved
+1     reserved     BSD/*nix reserved. Standard top level exit for qb-scripts
+2     reserved     BSD/*nix reserved
+3     DEVEL        <UNUSED>
+4     DEVEL        <UNUSED>
+5     DEVEL        THROW called with invalid/missing error code ($_err_code)
+6     DEVEL        <UNUSED>
+7     DEVEL        Library function called improperly (missing arg/opt/value)
+8     DEVEL        <UNUSED>
+9     DEVEL        <UNUSED>
 
+10    core/common
+11    core/common
+12    core/common
+13    core/common
+14    core/common
+15    core/common
+16    core/common
+17    core/common
+18    core/common
+19    core/common
+
+##################### Range 120-169 are BSD/*nix reserved #####################
+120-  reserved     BSD/*nix reserved
+127   reserved     BSD/*nix, function/command not found
+-169  reserved     BSD/*nix reserved
+
+254   core/common  Negative returns that are not errors
+255   reserved     BSD/*nix reserved
+
+
+###########################  CODES TO BE DISPOSITIONED  #######################
 10    assert     Parameter not part of static list
 11    assert     Missing arguments (assert_args_set)
 12    assert     Boolean "TRUE|true|FALSE|false"

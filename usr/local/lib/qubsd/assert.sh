@@ -123,12 +123,12 @@ assert_int_comparison() {
     local _fn="assert_int_comparison" _opt OPTARG OPTIND _val _g _G _l _L _v
 
     while getopts :g:G:l:L:v: _opt ; do case $_opt in
-        g) assert_integer "$OPTARG" && _g="$OPTARG" || return $(THROW 13 _internal3 "$OPTARG") ;;
-        G) assert_integer "$OPTARG" && _G="$OPTARG" || return $(THROW 13 _internal3 "$OPTARG") ;;
-        l) assert_integer "$OPTARG" && _l="$OPTARG" || return $(THROW 13 _internal3 "$OPTARG") ;;
-        L) assert_integer "$OPTARG" && _L="$OPTARG" || return $(THROW 13 _internal3 "$OPTARG") ;;
-        v) assert_integer "$OPTARG" && _v="$OPTARG" || return $(THROW 13 _internal3 "$OPTARG") ;;
-        *) return $(THROW 8 invalid_opt $OPTARG) ;;  # getopts warning suppressed, it's handled here
+        g) assert_integer "$OPTARG" && _g="$OPTARG" || return $(THROW $?) ;;
+        G) assert_integer "$OPTARG" && _G="$OPTARG" || return $(THROW $?) ;;
+        l) assert_integer "$OPTARG" && _l="$OPTARG" || return $(THROW $?) ;;
+        L) assert_integer "$OPTARG" && _L="$OPTARG" || return $(THROW $?) ;;
+        v) assert_integer "$OPTARG" && _v="$OPTARG" || return $(THROW $?) ;;
+        *) return $(THROW 7 _dev_opt_bad $_opt) ;;
     esac  ;  done  ;  shift $(( OPTIND - 1 ))
 
     # Check each option one by one. Opts and _val already sanitized as integer format -> no quotes
@@ -245,7 +245,7 @@ assert_time_format() {
 assert_varname() {
     local _fn="assert_varname" _varname="$1"
     assert_args_set 1 "$1" || return $(THROW $?)
-    u_is_match "$_varname" '^[a-zA-Z_][a-zA-Z0-9_]*$' || return $(THROW 7 _internal5 "$_varname")
+    u_is_match "$_varname" '^[a-zA-Z_][a-zA-Z0-9_]*$' || return $(THROW 7 _var_bad "$_varname")
     return 0
 }
 

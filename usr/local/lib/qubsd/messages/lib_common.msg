@@ -1,24 +1,49 @@
-:_internal0:
-Internal bug: set_ctx() is missing positional parameter(s)
+################################################################################
+##############################  DEVELOPER ERRORS  ##############################
+################################################################################
+
+:_dev_opt_bad:
+DEVEL: Invalid option [%s] passed to function
 /END/
 
-:_internal1:
-<UNUSED>
+:_dev_opt_missing:
+DEVEL: Required option missing from function call
 /END/
 
-:_internal2:
-Internal bug: Invalid value < %s > passed to function < %s >
+:_dev_arg_bad:
+DEVEL: Invalid argument/value < %s > passed to function
 /END/
 
-:_internal3:
-Internal bug: Non-integer < %s > passed to assert_int_comparison()
+:_dev_arg_missing:
+DEVEL: Missing argument/value < %s > in function call
 /END/
 
-:_internal4:
-Internal bug: Mismatch between $1 provided (_cell), and _pfx value
+:_dev_var_bad:
+DEVEL: Invalid variable name < %s > passed to function for assignment
 /END/
 
-:_internal5:
-Internal bug: Invalid variable name < %s > passed as arg for assignment in function
+
+################################################################################
+###########################  GENERAL SHARED ERRORS  ############################
+################################################################################
+
+:_opt_bad:
+Invalid option [%s] passed to function
+/END/
+
+:_opt_missing:
+Required option missing from function call
+/END/
+
+:_arg_bad:
+Invalid argument/value < %s > passed to function
+/END/
+
+:_arg_missing:
+Missing argument/value passed to function
+/END/
+
+:mutex:
+Options: [%s] are mutually exclusive
 /END/
 

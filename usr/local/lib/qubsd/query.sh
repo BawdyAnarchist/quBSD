@@ -54,12 +54,12 @@ is_route_available() {
 
 is_xorg_running() {
     local _fn="is_xorg_running"
-    pgrep -fq Xorg && return 0 || return 2
+    pgrep -fq Xorg && return 0 || return 254
 }
 
 # Determine if process is detached, but Xorg is running (needs a popup)
 is_needpop() {
-    ! ps -p $$ -o state | grep -qs -- '+' && is_xorg_running && return 0 || return 2
+    ! ps -p $$ -o state | grep -qs -- '+' && is_xorg_running && return 0 || return 254
 }
 
 
@@ -524,9 +524,9 @@ query_xwin_cellname() {
 query_available_ipv4() {
     local _fn="query_available_ipv4" _varname="$1" _ip1="$2" _ip3="$3" _sub="$4" _reserve="$5"
     local _config_ips _used _new_ip
-    assert_int_comparison -g 0 -L 255 -v "$_ip1" || return $(THROW $? _generic "Invalid _ip1")
-    assert_int_comparison -g 0 -L 255 -v "$_ip3" || return $(THROW $? _generic "Invalid _ip3")
-    assert_int_comparison -g 0 -L 31  -v "$_sub" || return $(THROW $? _generic "Invalid _sub")
+    assert_int_comparison -g 0 -L 255 -v "$_ip1" || return $(THROW $? _text "Invalid _ip1")
+    assert_int_comparison -g 0 -L 255 -v "$_ip3" || return $(THROW $? _text "Invalid _ip3")
+    assert_int_comparison -g 0 -L 31  -v "$_sub" || return $(THROW $? _text "Invalid _sub")
 
     # Assemble the full list of used IPs for the comparison
     query_runtime_ips   # Sets global $RT_IPS

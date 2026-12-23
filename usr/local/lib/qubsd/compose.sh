@@ -1,7 +1,7 @@
 #!/bin/sh
 
 ####################################################################################################
-###########################################  NETWORKING  ###########################################
+###########################################  START/STOP  ###########################################
 ####################################################################################################
 
 # $1 is required. [-r] allows caller to defer is_cell_running to runtime, vs immediate
@@ -10,7 +10,7 @@ compose_start_cell_cmds() {
 
     while getopts :r _opt ; do case $_opt in
         r) _rt=true ;;
-        *) return $(THROW 8 invalid_opt $OPTARG) ;;
+        *) return $(THROW 7 _dev_opt_bad $_opt) ;;
     esac ; done ; shift $(( OPTIND - 1 ))
 
     _cell="$1" _pfx="$2"
@@ -29,7 +29,7 @@ compose_start_cell_cmds() {
     case $_type in
         JAIL) append _CMDS "${_rt}jail -c $_cell" ;;
         VM)   append _CMDS "${_rt}/bin/sh $QLEXEC/exec.bhyve $_cell" ;;
-        *)    return $(THROW 7 _generic "Cell < $_cell > is neither a jail nor a VM") ;;
+        HOST) return 0 ;;
     esac
     return 0
 
@@ -41,7 +41,7 @@ compose_stop_cell_cmds() {
 
     while getopts :r _opt ; do case $_opt in
         r) _rt=true ;;
-        *) return $(THROW 8 invalid_opt $OPTARG) ;;
+        *) return $(THROW 7 _dev_opt_bad $_opt) ;;
     esac ; done ; shift $(( OPTIND - 1 ))
 
     _cell="$1" _pfx="$2"
@@ -60,7 +60,7 @@ compose_stop_cell_cmds() {
     case $_type in
         JAIL) append _CMDS "${_rt}jail -r $_cell" ;;
         VM)   append _CMDS "${_rt}/bin/sh $QLEXEC/exec.bhyve $_cell stop" ;;
-        *)    return $(THROW 7 _generic "Cell < $_cell > is neither a jail nor a VM") ;;
+        HOST) return 0 ;;
     esac
     return 0
 
@@ -316,7 +316,7 @@ EOF
         [ "$_written" = "0" ] && echo $_snap && return 0
 
         # Last avail rootenv snap is in fact stale (or non-existent). Prepare a new one.
-        echo "$_dset@$(date +%s)" && return 2   # '2' tells caller to perform a new snapshot
+        echo "$_dset@$(date +%s)" && return 254   # '2' tells caller to perform a new snapshot
     fi
 }
 
@@ -339,7 +339,7 @@ _resolve_snapname_persist() {
     [ "$_written" = "0" ] && echo $_snap && return 0
 
     # Last avail rootenv snap is in fact stale (or non-existent). Prepare a new one.
-    echo "$_dset@$(date +%s)" && return 2   # '2' tells caller to perform a new snapshot
+    echo "$_dset@$(date +%s)" && return 254   # '2' tells caller to perform a new snapshot
 }
 
 # Makes a full composition of the commands required to re/clone the rootenv dataset for appjail/VM
@@ -356,14 +356,14 @@ compose_reclone_root_cmds() {
     _r_mnt=$(ctx_get ${_pfx}R_MNT)
 
     # Need the root dataset of the rootenv, to choose the snapshot
-    ctx_bootstrap_cell $_rootenv $_pfxloc || return $(THROW $? _generic "< $_rootenv > bootstrap failed")
+    ctx_bootstrap_cell $_rootenv $_pfxloc || return $(THROW $? _text "< $_rootenv > bootstrap failed")
 
     # Use exit code to determine if a new snapshot is needed/possible, for most recent rootenv state
     _snap=$(_resolve_snapname_rootenv $(ctx_get ${_pfxloc}R_DSET))
     case $? in
         0)  : ;;
         2) append _CMDS "zfs snapshot -o qb:ttl=1m $_snap" ;;
-        *)  return $(THROW $? _generic "failed to get root snapshot name") ;;
+        *)  return $(THROW $? _text "failed to get root snapshot name") ;;
     esac
 
     if [ "$_r_mnt" ] ; then
@@ -392,14 +392,14 @@ compose_reclone_persist_cmds() {
     _p_mnt=$(ctx_get ${_pfx}P_MNT)
 
     # Need the persist dataset of the template, to choose the snapshot
-    ctx_bootstrap_cell $_template $_pfxloc || return $(THROW $? _generic "< $_template > bootstrap failed")
+    ctx_bootstrap_cell $_template $_pfxloc || return $(THROW $? _text "< $_template > bootstrap failed")
 
     # Use exit code to determine if a new snapshot is needed/possible, for most recent persist state
     _snap=$(_resolve_snapname_persist $(ctx_get ${_pfxloc}P_DSET))
     case $? in
         0) : ;;
         2) append _CMDS "zfs snapshot -o qb:ttl=1m $_snap" ;;
-        *)  return $(THROW $? _generic "failed to get persistent snapshot name")  ;;
+        *)  return $(THROW $? _text "failed to get persistent snapshot name")  ;;
     esac
 
     if [ "$_p_mnt" ] ; then
@@ -735,7 +735,7 @@ compose_reclone_persist_vm_cmds() {
 
     # Need the persist dataset of the template, and all of its children
     ctx_bootstrap_cell $_template $_pfxloc \
-        || return $(THROW $? _generic "< $_template > bootstrap failed")
+        || return $(THROW $? _text "< $_template > bootstrap failed")
     _t_dset=$(ctx_get ${_pfxloc}P_DSET)
     _dsets=$(hush zfs list -Hro name $_t_dset)
     [ "$_dsets" ] || return $(THROW 125 $_fn $_template $_t_dset)

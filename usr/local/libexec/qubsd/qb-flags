@@ -3,14 +3,14 @@
 parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG _level=2
     while getopts dhru _opt ; do case $_opt in
-        d) [ -z "$_ACTION" ] && _ACTION="down"   || return $(THROW 4 mut_excl_opts '[-d|-u|-r]') ;;
+        d) [ -z "$_ACTION" ] && _ACTION="down"   || return $(THROW 1 _mutex '[-d|-u|-r]') ;;
         h) MSG usage ; exit 0 ;;
-        u) [ -z "$_ACTION" ] && _ACTION="up"     || return $(THROW 4 mut_excl_opts '[-d|-u|-r]') ;;
-        r) [ -z "$_ACTION" ] && _ACTION="revert" || return $(THROW 4 mut_excl_opts '[-d|-u|-r]') ;;
+        u) [ -z "$_ACTION" ] && _ACTION="up"     || return $(THROW 1 _mutex '[-d|-u|-r]') ;;
+        r) [ -z "$_ACTION" ] && _ACTION="revert" || return $(THROW 1 _mutex '[-d|-u|-r]') ;;
         *) exit 1 ;;  # getopts handles the warning
     esac  ;  done  ;  shift $(( OPTIND - 1 ))
 
-    case $_ACTION in down|up|revert) : ;; *) return $(THROW 4 missing_opt '[-d|-u|-r]') ;; esac
+    case $_ACTION in down|up|revert) : ;; *) return $(THROW 1 _opt_missing '[-d|-u|-r]') ;; esac
 
     _CELL="$1"
     assert_cellname "$_CELL"   || return $(THROW $?)  # Necessary sanitization for getopts weirdness

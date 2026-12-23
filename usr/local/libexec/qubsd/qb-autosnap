@@ -10,7 +10,7 @@ parse_args() {
     esac ; done ; shift $(( OPTIND - 1 ))
 
     # Must provide [-d] and/or [-t]
-    [ -z "$_DESTROY" ] && [ -z "$_TTL" ] && return $(THROW 4 $_fn)
+    [ -z "$_DESTROY" ] && [ -z "$_TTL" ] && return $(THROW 1 $_fn)
 
     # Sanitize _TTL
     [ "$_TTL" ] && { assert_time_format "$_TTL" || return $(THROW $? ${_fn}_2) ;}

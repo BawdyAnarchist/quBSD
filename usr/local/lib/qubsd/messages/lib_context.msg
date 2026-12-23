@@ -1,3 +1,6 @@
+:dev_arg_mismatch:
+DEVEL: Mismatch between $1 vs _pfx value: < %s > vs < %s >. They should be identical.
+/END/
 
 :ctx_bootstrap_cell:
 Cell < %s > is invalid - basic configuration problem

@@ -18,7 +18,7 @@ life_start_cell() {
         JAIL:true) append _CMDS "jail -c $_cell" && return 0 ;;
         JAIL:false) jail -c $_cell || return $(THROW $?) ;;
         VM:*) /bin/sh $QLEXEC/exec.bhyve $_cell || return $(THROW $?) ;;  # already DRY_RUN aware
-        *)    return $(THROW 7 _generic "Cell < $_cell > is neither a jail nor a VM") ;;
+        HOST:*) return 0 ;;
     esac
     return 0
 }
@@ -36,7 +36,7 @@ life_stop_cell() {
         JAIL:true) append _CMDS "jail -r $_cell" && return 0 ;;
         JAIL:false) jail -r $_cell || return $(THROW $?) ;;
         VM:*) /bin/sh $QLEXEC/exec.bhyve $_cell stop || return $(THROW $?) ;;
-        *)    return $(THROW 7 _generic "Cell < $_cell > is neither a jail nor a VM") ;;
+        HOST:*) return 0 ;;
     esac
     return 0
 }
@@ -76,7 +76,7 @@ life_bhyve_prepare() {
         if is_dry_run ; then
             # DRY_RUN must never write. Bootstrap and validate in memory, leave RT_CTX alone
             ctx_bootstrap_cell -l 3 -p 169,170 $_cell $_pfx \
-                || return $(THROW $? _generic "Cell < $_cell > bootstrap failed")
+                || return $(THROW $? _text "Cell < $_cell > bootstrap failed")
         else
             ctx_bootstrap_cell -l 3 -p 169,170 -r $_cell $_pfx || return $(THROW $?)
         fi
@@ -221,7 +221,7 @@ life_await_xephyr_launch() {
     until quiet jexec -l -U $_user $_cell env DISPLAY=:$_socket bspc wm -g ; do
         if [ $_count -ge 100 ] ; then
             quiet pkill -f "Xephyr .* :$_socket\$"   # Supervisor sees Xephyr go, and cleans up
-            return $(THROW 4 xephyr_fail $_socket $_cell)
+            return $(THROW 1 xephyr_fail $_socket $_cell)
         fi
         sleep .05 ; _count=$(( _count + 1 ))
     done

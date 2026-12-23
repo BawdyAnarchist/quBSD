@@ -1,5 +1,6 @@
 #!/bin/sh
 
+
 ####################################################################################################
 ############################################  SEARCHES  ############################################
 ####################################################################################################
@@ -21,12 +22,12 @@ u_is_match() {
 
 # Simplify common `echo | grep` operations, while still providing a quiet and delimiter option
 u_echo_grep() {
-    local _fn="u_echo_grep" _opts OPTARG OPTIND _delim _quiet
+    local _fn="u_echo_grep" _opt OPTIND OPTARG _delim _quiet
 
-    while getopts :d:q _opts ; do case $_opts in
+    while getopts :d:q _opt ; do case $_opt in
         d)  _delim="$OPTARG" ;;
         q)  _quiet="-qs" ;;
-        *)  return $(THROW 8 invalid_opt $OPTARG) ;;
+        *)  return $(THROW 7 _dev_opt_bad $_opt) ;;
     esac ; done ; shift $(( OPTIND - 1 ))
 
     if [ -z "$_delim" ] ; then
@@ -85,3 +86,4 @@ u_argv_drop_last() {
     while [ $# -gt 1 ] ; do _out="$_out $(quote "$1")" ; shift ; done
     printf '%s\n' "$_out"
 }
+

@@ -107,7 +107,7 @@ execute_commands() {
     _line=1
     while [ "$_line" -le "$_lines" ] ; do
         _cmd=$(printf '%s\n' "$_commands" | sed -n "${_line}p")
-        exec_cmd || return $(THROW 241 $_fn "$_cmd")
+        exec_cmd || return $(THROW $? _text "Failed Command: $_cmd") # THROW the exit status of _cmd
         _line=$(( _line + 1 ))
     done
 }
@@ -145,22 +145,26 @@ clear_err() { rm -f $ERR ; return 0 ;}
 _get_msg() {
     # A _msg that already exists is an internal error from the caller. Otherwise look it up
     if [ -z "$_msg" ] && [ "$_msg_code" ] ; then
-        # Find the message in $MSGS. It must be surrounded by colons `:_msg_code:`
-        _msg=$(awk -v code=":$_msg_code:" '
-            $1 == code { found=1; next }
-            found && /^\/END\// { exit }
-            found { print }' $MSGS 2>/dev/null)
-
-        if [ -z "$_msg" ] ; then
-            _msg="DEVEL: Function <$_fn>. Message <$_msg_code> not found. Check \$MSGS"
+        if [ "$_msg_code" = "_text" ] ; then
+            _msg="$@"  # No lib_*.msg binding necessary for simple text outputs
         else
-            # Count of '%s' in $MSGS should match the count of args passed.
-            _args=$(echo "$_msg" | awk '{n += gsub(/%s/, "&")} END{print n+0}')
-            if [ "$_args" = "$#" ] ; then
-                _msg=$(printf "$_msg\n" "$@")
+            # Find the message in $MSGS. It must be surrounded by colons `:_msg_code:`
+            _msg=$(awk -v code=":$_msg_code:" '
+                $1 == code { found=1; next }
+                found && /^\/END\// { exit }
+                found { print }' $MSGS 2>/dev/null)
+
+            if [ -z "$_msg" ] ; then
+                _msg="DEVEL: Function <$_fn>, message <$_msg_code> not found. Check \$MSGS"
             else
-                # Replace the _msg with the warning, because otherwise printf errors pollute stdout
-                _msg="DEVEL: Function <$_fn>. Message <$_msg_code> needs $_args args but received $#"
+                # Count of '%s' in $MSGS should match the count of args passed.
+                _args=$(echo "$_msg" | awk '{n += gsub(/%s/, "&")} END{print n+0}')
+                if [ "$_args" = "$#" ] ; then
+                    _msg=$(printf "$_msg\n" "$@")
+                else
+                    # Replace the _msg with the warning, because otherwise printf errors pollute stdout
+                    _msg="DEVEL: Function <$_fn>. Message <$_msg_code> needs $_args args but received $#"
+                fi
             fi
         fi
     fi
@@ -179,15 +183,19 @@ THROW() {
     # Assign codes and shift, so that "$@" works with printf
     [ "$_err_code" ] && shift && [ "$_msg_code" ] && shift
 
-    # _err_code must have a positive integer value. This guarantees correct return behavior.
-    ! echo $_err_code | grep -Eqs '^[[:space:]]*[0-9]+[[:space:]]*$' \
-        && _err_code=9 && _msg="DEVEL: THROW called with missing or invalid error code"
+    case $_err_code in
+        0) return $(THROW 5 _dev_arg_bad _err_code) ;;  # Do not THROW success
+        3|4|5|6|7|8|9) QB_TRACE=true ;;  # Turn on TRACE for DEVEL codes. Easier troubleshooting
+        *) # _err_code must have a positive integer value. This guarantees correct return behavior.
+            ! echo $_err_code | grep -Eqs '^[[:space:]]*[0-9]+[[:space:]]*$' \
+                && _err_code=5 && _msg="DEVEL: THROW called with missing or invalid error code"
+    esac
 
     # A bare `THROW $?` has no _msg_code. It only produces a _msg under QB_TRACE
     _msg=$(_get_msg "$@")
 
     # Write _msg to $ERR with a 2-space indentation
-    [ "$_msg" ] && printf '%s\n' "$_msg" | sed "s/^/  /" >> $ERR
+    [ "$_msg" ] && printf '%s\n' "[$_err_code] $_msg" | sed "s/^/  /" >> $ERR
     echo "$_err_code"
 }
 
@@ -202,6 +210,7 @@ MSG() {
         c) _clear=true ;;
         e) _errfile=true ;;
         p) _printerr=true ;;
+        *) return $(THROW 7 _dev_opt_bad $_opt) ;;
     esac ; done ; shift $(( OPTIND - 1 ))
 
     # Assign _msg_code and shift so that "$@" works with printf. :usage: does not get indented
@@ -265,7 +274,7 @@ trap_init() { trap 'trap_run' EXIT ; trap 'exit 1' HUP INT TERM QUIT ;}
 # mktemp standardization, with inbuilt trap management
 make_tmp() {
     local _fn="make_tmp" _name="$1" _path
-    [ -z "$_name" ] && return $(THROW 7 _generic "Empty variable name passed to make_tmp")
+    [ -z "$_name" ] && return $(THROW 7 _text "Empty variable name passed to make_tmp")
     _path=$(mktemp $D_QTMP/${0##*/}.XXX) || return $(THROW $?)
     eval $_name=\$_path
     append TRAP "rm -f $_path"
@@ -350,7 +359,7 @@ lock_init() {
 
     # Sanitize _newpid
     [ "$_newpid" ] && { printf "%s\n" "$_newpid" | grep -Eqs '^[0-9]+$' \
-        || return $(THROW 7 _generic "Numeric PID is required to make a new lock") ;}
+        || return $(THROW 7 _text "Numeric PID is required to make a new lock") ;}
 
     # Acquire primary decision tree data for lock/stale handling
     _lpid=$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')
@@ -359,13 +368,13 @@ lock_init() {
 
     case $_status:$_newpid in
         # Simple branches. Either locked, or free to pass
-        *locked*) return $(THROW 3 _generic "Temporary lock is in place, try again.") ;;
+        *locked*) return $(THROW 3 _text "Temporary lock is in place, try again.") ;;
         free:|pass:*) return 0 ;;  # Either -m not passed, or lock is in place but owned by ancestor
 
         # _newpid branches require more careful handling, particularly when replacing stale lock
         free:*)
             # Others may see the empty dir, but only pidfile is the lock. ln -s decides the winner
-            mute ln -s $_newpid $D_LOCK/pidfile || return $(THROW 3 _generic "Lock is in place")
+            mute ln -s $_newpid $D_LOCK/pidfile || return $(THROW 3 _text "Lock is in place")
             return 0
         ;;
         stale:*)
@@ -378,7 +387,7 @@ lock_init() {
                 [ "$_newpid" ] || rm -f $D_LOCK/pidfile  # Without -m, just clear the stale lock
                 return 0  # Successfully replaced lock with new PID
             else
-                return $(THROW 3 _generic "Lock was broken but failed to acquire new lock")
+                return $(THROW 3 _text "Lock was broken but failed to acquire new lock")
             fi
         ;;
     esac

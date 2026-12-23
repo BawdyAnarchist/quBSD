@@ -16,17 +16,17 @@ parse_args() {
         " "[!-]*) : ;;                       # No options at all. Everything is a positional
         *" BHYVE_CUSTM"|*" BHYVEOPTS") : ;;  # PARAM is the last word. No VALUE was given
         *" -- "*) : ;;                       # [--] is present, and has something after it
-        *" BHYVE_CUSTM "*|*" BHYVEOPTS "*) return $(THROW 4 bhyve_value) ;;
+        *" BHYVE_CUSTM "*|*" BHYVEOPTS "*) return $(THROW 1 bhyve_value) ;;
     esac
 
     while getopts c:d:DFhp: _opt ; do case $_opt in
         c)  _CELL="$OPTARG"
             assert_optarg   || return $(THROW $?)
-            [ "$_DEFAULT" ] && return $(THROW 7 mut_excl_opts "[-c] [-d]")  # Edit one or the other
+            [ "$_DEFAULT" ] && return $(THROW 1 _mutex "[-c] [-d]")  # Edit one or the other
         ;;
         d)  _DEFAULT="$OPTARG"
             assert_optarg   || return $(THROW $?)
-            [ "$_CELL" ]    && return $(THROW 7 mut_excl_opts "[-c] [-d]")  # Edit one or the other
+            [ "$_CELL" ]    && return $(THROW 1 _mutex "[-c] [-d]")  # Edit one or the other
         ;;
         D)  _DELETE="true" ;;
         F)  _FORCE="true" ;;
@@ -41,10 +41,10 @@ parse_args() {
     [ -z "$_VALUE" ] && [ "$1" ] && _VALUE="$1" && shift
 
     # Final checks on raw user options/args
-    [ "$1" ] && return $(THROW 4 extra_args)  # No args should remain. If so, assume user error
-    [ "$_CELL" ] || [ "$_DEFAULT" ] || return $(THROW 4 cell_missing)
-    [ "$_PARAM" ] || return $(THROW 4 param_missing)
-    [ -z "$_DELETE" ] && [ -z "$_VALUE" ] && return $(THROW 4 value_missing $_PARAM)
+    [ "$1" ] && return $(THROW 1 extra_args)  # No args should remain. If so, assume user error
+    [ "$_CELL" ] || [ "$_DEFAULT" ] || return $(THROW 1 cell_missing)
+    [ "$_PARAM" ] || return $(THROW 1 param_missing)
+    [ -z "$_DELETE" ] && [ -z "$_VALUE" ] && return $(THROW 1 value_missing $_PARAM)
 
     # Normalize and sanitize _PARAM
     _PARAM=$(u_to_upper "$_PARAM")  # Standardize user input (user-friendly upper/lower input)
@@ -59,28 +59,28 @@ parse_args() {
         assert_ptype $_DEFAULT || return $(THROW $? ptype)      # Sanitize user input
         _TYPE=$(u_to_upper $_DEFAULT)                        # BASE|JAIL|VM
         _FILE=$(ctx_get DEF_$_TYPE)
-        is_path_exist -f "$_FILE" || return $(THROW $? _generic "Missing defaults file: $_FILE")
+        is_path_exist -f "$_FILE" || return $(THROW $? _text "Missing defaults file: $_FILE")
     fi
 
     # Host is special case. Has file in $D_CELLS, but a small set of modifiable params
     [ "$_TYPE" = "HOST" ] && { u_echo_grep -qd , "$PARAMS_HOST" "$_PARAM" \
-        || return $(THROW 4 host $PARAMS_HOST) ;}
+        || return $(THROW 1 host $PARAMS_HOST) ;}
 
     # Type specific PARAMS (jail|vm) only belong to that type. Base PARAMS can go anywhere,
     # because defaults.$type can include base parameters
     _ptype=$(u_to_upper $(query_param_type $_PARAM))
     case $_ptype in
         BASE|$_TYPE) : ;;
-        *) return $(THROW 4 type $_PARAM $_ptype $_TYPE) ;;
+        *) return $(THROW 1 type $_PARAM $_ptype $_TYPE) ;;
     esac
 
     # Certain _PARAMS are excluded from being defaults, either for safety or sensibility
     [ "$_DEFAULT" ] && u_echo_grep -qd , "$PARAMS_EXCL_DEFAULT" "$_PARAM" \
-        && return $(THROW 4 default_invalid $_PARAM)
+        && return $(THROW 1 default_invalid $_PARAM)
 
     # CLASS and ROOTENV are hard _CELL requirements. Defaults are for convenience, not fallbacks
     if [ "$_DELETE" ] && [ "$_CELL" ] ; then
-        case $_PARAM in CLASS|ROOTENV) return $(THROW 4 no_delete $_PARAM) ;; esac
+        case $_PARAM in CLASS|ROOTENV) return $(THROW 1 no_delete $_PARAM) ;; esac
     fi
 
     # Basic syntax validation of user inputs. Save the higher level checks for later
@@ -142,8 +142,8 @@ _resolve_change() {
 
     # The edit would change nothing. Under [-D], that means there was nothing to delete
     [ "$_NEWVAL" = "$_oldval" ] || return 0
-    [ "$_DELETE" ] && return $(THROW 4 delete_nothing $_PARAM $_FILE)
-    return $(THROW 4 no_change)
+    [ "$_DELETE" ] && return $(THROW 1 delete_nothing $_PARAM $_FILE)
+    return $(THROW 1 no_change)
 }
 
 # Each cell the change reaches, is validated against its config as it will be after the change.
@@ -203,7 +203,7 @@ _validate_change() {
     fi
 
     # THROW not only for hard failures, but even just MSGs
-    is_path_exist -s "$ERR" && { [ "$_FORCE" ] || return $(THROW 4 use_force) ;}
+    is_path_exist -s "$ERR" && { [ "$_FORCE" ] || return $(THROW 1 use_force) ;}
     return 0
 }
 

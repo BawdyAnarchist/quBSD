@@ -41,7 +41,7 @@ spawn_trapdoor() {
     if is_dry_run ; then
         append _CMDS "$_BHYVE"   # Not run from here. Printed, because the trapdoor would run it
     else
-        echo "$_BHYVE" > $_RT_CMD || return $(THROW 1 _generic "Failed to write: $_RT_CMD")
+        echo "$_BHYVE" > $_RT_CMD || return $(THROW 1 _text "Failed to write: $_RT_CMD")
     fi
 
     execute_commands "$_CMDS" || return $(THROW $?)
@@ -67,11 +67,11 @@ await_bhyve() {
 run_bhyve() {
     local _fn="run_bhyve" _launch _pid _rc
 
-    _launch=$(hush cat $_RT_CMD) || return 4
+    _launch=$(hush cat $_RT_CMD) || return 4  # bhyve's own return code
 
     if [ "$TMUX" = "true" ] ; then
         # tmux is the parent of bhyve, not us. It prints the pid, and pwait blocks on its exit
-        _pid=$(eval "$_launch") || return 4
+        _pid=$(eval "$_launch") || return 4  # bhyve's own return code
         _rc=$(hush pwait -v $_pid | sed -En "s/.*exited with status ([0-9]+).*/\1/p")
     else
         # We are the parent of bhyve. This line doesnt return until the VM is done
@@ -174,15 +174,15 @@ main() {
     local _fn="main" _type
 
     # Sanitize, and refuse anything that isnt a VM, before any part of the system is touched
-    mute assert_cellname "$_CELL"   || return $(THROW 4 usage)
+    mute assert_cellname "$_CELL"   || return $(THROW 1 usage)
     _type=$(query_cell_type $_CELL) || return $(THROW $?)
-    [ "$_type" = "VM" ] || return $(THROW 4 not_vm $_CELL)
+    [ "$_type" = "VM" ] || return $(THROW 1 not_vm $_CELL)
 
     case $_OPT in
         ''|start)   main_start    || return $(THROW $?) ;;
         stop)       main_stop     || return $(THROW $?) ;;
         --trapdoor) main_trapdoor || return $(THROW $?) ;;
-        *)          return $(THROW 4 usage) ;;
+        *)          return $(THROW 1 usage) ;;
     esac
     return 0
 }

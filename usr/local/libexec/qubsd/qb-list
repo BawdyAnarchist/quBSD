@@ -32,11 +32,11 @@ parse_args() {
                 && hush u_echo_grep -qd , "$PARAMS_ALL" "$(u_to_upper "$_arg")" ; then
             _PARAM="$_arg"
         elif [ "$_DEFAULT" ] ; then
-            return $(THROW 4 ptype)  # Defaults have no cell. Only a type and/or param apply
+            return $(THROW 1 ptype)  # Defaults have no cell. Only a type and/or param apply
         elif [ -z "$_CELL" ] ; then
             _CELL="$_arg"
         else
-            return $(THROW 4 extra_args)
+            return $(THROW 1 extra_args)
         fi
     done
 
@@ -44,16 +44,16 @@ parse_args() {
     [ "$_PARAM" ] && _PARAM=$(u_to_upper "$_PARAM")
 
     # Sanitize the combination of what was asked for
-    [ "$_CELL" ] && [ "$_DEFAULT" ] && return $(THROW 4 mut_excl_opts '[-c|-d]')
-    { [ "$_SNAPS" ] || [ "$_ZFS" ] ;} && [ -z "$_CELL" ] && return $(THROW 4 blank_cell)
-    [ "$_CELL" ] || [ "$_PARAM" ] || [ "$_DEFAULT" ] || return $(THROW 4 missing_args)
+    [ "$_CELL" ] && [ "$_DEFAULT" ] && return $(THROW 1 _mutex '[-c|-d]')
+    { [ "$_SNAPS" ] || [ "$_ZFS" ] ;} && [ -z "$_CELL" ] && return $(THROW 1 blank_cell)
+    [ "$_CELL" ] || [ "$_PARAM" ] || [ "$_DEFAULT" ] || return $(THROW 1 _args_missing)
 
     # Validate _PARAM and _DEFAULT
     [ "$_PARAM" ] && { assert_param "$_PARAM" || return $(THROW $?) ;}
     case $_DEFAULT in
         ''|base|jail|vm) : ;;
         all) _DEFAULT="base jail vm" ;;
-        *) return $(THROW 4 ptype) ;;
+        *) return $(THROW 1 ptype) ;;
     esac
 
     # Validate _CELL (_level 2 is downward-scoped, the cell must exist). Bootstrap then provides

@@ -74,7 +74,7 @@ IPaddr: < %s > is CIDR; however, quBSD reserves the '.1' ending for the gateway.
 /END/
 
 :assert_optarg:
-User Error: Bad options usage
+User Error: Do not place a dash in front of the option value
 /END/
 
 :assert_param:

@@ -15,7 +15,7 @@ parse_args() {
         D) export QB_DRY_RUN=true ;;
         e) _EPHM="true" ;;
         h) MSG usage ; exit 0 ;;
-        H) [ -z "$_XENV" ] && _XENV=host || return $(THROW 4 mut_excl_opts '[-H|-y|-w|-W]') ;;
+        H) [ -z "$_XENV" ] && _XENV=host || return $(THROW 1 _mutex '[-H|-y|-w|-W]') ;;
         l) _COMPAT="/compat/ubuntu" ;;
         L) _COMPAT="$OPTARG" ; assert_bareword "$_COMPAT" || return $(THROW $? bareword $_opt) ;;
         p) _POPUP="true" ;;
@@ -23,9 +23,9 @@ parse_args() {
         r) _USER="root" ;;
         s) _SHELL="$OPTARG" ; assert_bareword "$_SHELL" || return $(THROW $? bareword $_opt) ;;
         u) _USER="$OPTARG"  ; assert_bareword "$_USER"  || return $(THROW $? bareword $_opt) ;;
-        y) [ -z "$_XENV" ] && _XENV=none || return $(THROW 4 mut_excl_opts '[-H|-y|-w|-W]') ;;
-        w) [ -z "$_XENV" ] && _XENV=new  || return $(THROW 4 mut_excl_opts '[-H|-y|-w|-W]') ;;
-        W) [ -z "$_XENV" ] && _XENV=same || return $(THROW 4 mut_excl_opts '[-H|-y|-w|-W]') ;;
+        y) [ -z "$_XENV" ] && _XENV=none || return $(THROW 1 _mutex '[-H|-y|-w|-W]') ;;
+        w) [ -z "$_XENV" ] && _XENV=new  || return $(THROW 1 _mutex '[-H|-y|-w|-W]') ;;
+        W) [ -z "$_XENV" ] && _XENV=same || return $(THROW 1 _mutex '[-H|-y|-w|-W]') ;;
         *) exit 1 ;;
     esac  ;  done  ;  shift $(( OPTIND - 1 ))
 
@@ -43,7 +43,7 @@ parse_args() {
 _is_x11_app() {
     local _fn="_is_x11_app" _cmd
 
-    [ "$_UCMD" ] || return 2  # No _UCMD was given, so we never presume it to be an X11 app
+    [ "$_UCMD" ] || return 254  # No _UCMD was given, so we never presume it to be an X11 app
 
     # `jexec -l` gives the jail a clean env, so the binary name is passed as $1, not exported
     _cmd=$(echo "$_UCMD" | awk '{print $1}')
@@ -96,7 +96,7 @@ _resolve_runtime_variables() {
 
     # Make sure the user has a home directory
     [ ! "$_USER" = "root" ] && [ ! -d "$R_MNT/home/$_USER" ] && [ ! -d "$P_MNT/home/$_USER" ] \
-        && return $(THROW 4 no_home "$_USER")
+        && return $(THROW 1 no_home "$_USER")
 
     # If no XENV was explicitly passed, then see if _UCMD (if given), is an X11 app
     [ -z $_XENV ] && { _is_x11_app && _XENV=new || _XENV=none ;}
@@ -108,14 +108,14 @@ _resolve_socket() {
     local _fn="_resolve_socket" _socket _jid _int=0
 
     # Without Xorg running, there is no socket to resolve
-    is_xorg_running || return $(THROW 4 no_xorg)
+    is_xorg_running || return $(THROW 1 no_xorg)
 
     case $_XENV in
         same) query_xwin_socket || return $(THROW $?) ;;
         host)
             # Make sure the proper nullfs mount is present
             mount | grep -Eqs "/tmp/.X11-unix on $R_MNT/tmp/.X11-unix" \
-                || return $(THROW 4 no_host_x11_mount $_CELL $JCONF)
+                || return $(THROW 1 no_host_x11_mount $_CELL $JCONF)
             query_x11_host_socket || return $(THROW $?)
         ;;
         new)
@@ -124,7 +124,7 @@ _resolve_socket() {
 
             # Make sure the proper nullfs mount is present
             mount | grep -Eqs "$D_QX11/$_CELL/.X11-unix on $R_MNT/tmp/.X11-unix" \
-                || return $(THROW 4 no_jail_x11_mount $_CELL $JCONF)
+                || return $(THROW 1 no_jail_x11_mount $_CELL $JCONF)
 
             _jid=$(query_jail_id $_CELL) || return $(THROW $?)
             while [ $_int -le 99 ] ; do
@@ -136,7 +136,7 @@ _resolve_socket() {
             done
 
             # Don't error if it was just a DRY_RUN. Continue and emit cmds with no socket
-            [ "$_int" = "success" ] || return $(THROW 4 socket_fail "$_CELL")
+            [ "$_int" = "success" ] || return $(THROW 1 socket_fail "$_CELL")
             echo $_socket
         ;;
     esac
@@ -175,7 +175,7 @@ create_ephmjail() {
     # Create dispjail and disable the no_destroy protection
     if ! $QLEXEC/qb-create -y -p GATEWAY=none -p IPV4=none -p NO_DESTROY=false \
             -p AUTOSNAP=false -c dispjail -t $_TEMPLCELL $_CELL > /dev/null 2>&1 ; then
-        return $(THROW 4 ephm_fail $_CELL)
+        return $(THROW 1 ephm_fail $_CELL)
     fi
 
     # Monitor for any EPHM ps TT that are open, with detached script. Will destroy EPHM after.
@@ -242,7 +242,7 @@ compose_vm_commands() {
 
     # exec.bhyve only returns once bhyve is up. Not ready here means another start is in flight
     is_dry_run || is_bhyve_ready $_CELL \
-        || return $(THROW 4 _generic "VM < $_CELL > is still starting. Try again in a moment")
+        || return $(THROW 1 _text "VM < $_CELL > is still starting. Try again in a moment")
 
     # VNC viewer, detached. The fbuf port is on the launch line, which exec.bhyve keeps in runtime
     # for the life of the VM. DRY_RUN on a stopped VM has no launch line, so the port stays blank
@@ -257,7 +257,7 @@ compose_vm_commands() {
     [ "$TMUX" = "true" ] && append _CMDS "env -u TMUX /usr/local/bin/tmux attach -t =$_CELL"
 
     # Nothing was added: no console, and no framebuffer (or no Xorg to view it with)
-    [ "$_CMDS" = "$_had" ] && return $(THROW 4 no_comm_device $_CELL)
+    [ "$_CMDS" = "$_had" ] && return $(THROW 1 no_comm_device $_CELL)
     return 0
 }
 

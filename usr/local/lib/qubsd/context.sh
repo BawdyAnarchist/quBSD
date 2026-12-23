@@ -14,7 +14,7 @@ ctx_unset() {
 
     while getopts :P: _opt ; do case $_opt in
         P) _params="$OPTARG" ;;
-        *) return $(THROW 8 invalid_opt $OPTARG) ;;
+        *) return $(THROW 7 _dev_opt_bad $_opt) ;;
     esac ; done ; shift $(( OPTIND - 1 ))
 
     # Guarnatee sanitary inputs
@@ -131,7 +131,7 @@ ctx_validate_params() {
         l) _level="$OPTARG"  ;;
         p) assert_pass   "$OPTARG" && _pass="$OPTARG"   || return $(THROW $?) ;;
         P) assert_params "$OPTARG" && _params="$OPTARG" || return $(THROW $?) ;;
-        *)  return $(THROW 8 invalid_opt $OPTARG) ;;
+        *)  return $(THROW 7 _dev_opt_bad $_opt) ;;
     esac ; done ; shift $(( OPTIND - 1 ))
     _cell="$1" _pfx="$2"
 
@@ -148,7 +148,7 @@ ctx_validate_params() {
         eval  _value="\${${_pfx}$_param}"
 
         _validation_function="validate_param_$(u_to_lower $_param)"
-        quiet type $_validation_function || return $(THROW 6 $_fn "$_param" "$_validation_function")
+        quiet type $_validation_function || return $(THROW 127 $_fn "$_param" "$_validation_function")
         # _level _value _cell _pfx are downward-scoped to avoid 'param drilling' in validation
         eval $_validation_function || PASS -c $_pass || return $(THROW $?)
     done
@@ -177,7 +177,7 @@ ctx_write_runtime() {
 
     while getopts :P: _opt ; do case $_opt in
         P) assert_params "$OPTARG" && _params="$OPTARG,$CONTEXT" || return $(THROW $?) ;;
-        *)  return $(THROW 8 invalid_opt $OPTARG) ;;
+        *)  return $(THROW 7 _dev_opt_bad $_opt) ;;
     esac ; done ; shift $(( OPTIND - 1 ))
     _cell="$1" _pfx="$2"
 
@@ -186,7 +186,8 @@ ctx_write_runtime() {
     assert_pfx "$_pfx" || return $(THROW $?)
 
     # Double check the function usage by requiring $1 to be equivalent to the _pfx ctx
-    [ "$_pfx" ] && { [ "$(ctx_get $_pfx)" = "$_cell" ] || return $(THROW 7 _internal4) ;}
+    [ "$_pfx" ] && \
+        { [ "$(ctx_get $_pfx)" = "$_cell" ] || return $(THROW 7 dev_arg_mismatch "$_cell" "$_pfx") ;}
 
     # Remove runtime context if it exists, make sure the directory exists
     _rt_ctx=$(ctx_get ${_pfx}RT_CTX)
@@ -218,7 +219,7 @@ ctx_runtime_upsert() {
     is_path_exist -f $_rt_ctx || return $(THROW $? _missing_context $_rt_ctx)
 
     # DEL/ADD avoids potential syntax pollution inherent to sed search-and-replace
-    sed -i '' -E "/^$_key=/d" $_rt_ctx || return $(THROW 1 _generic "Failed to update: $_rt_ctx")
+    sed -i '' -E "/^$_key=/d" $_rt_ctx || return $(THROW 1 _text "Failed to update: $_rt_ctx")
     printf '%s\n' "$_key=\"$_val\"" >> $_rt_ctx
     return 0
 }
@@ -245,7 +246,7 @@ ctx_bootstrap_cell() {
         p)  _passopt="-p $OPTARG" ;;
         P)  _paramsopt="-P $OPTARG" ;;
         r)  _rt="true" ;;
-        *)  return $(THROW 8 invalid_opt $OPTARG) ;;
+        *)  return $(THROW 7 _dev_opt_bad $_opt) ;;
     esac ; done ; shift $(( OPTIND - 1 ))
 
     _cell="$1" _pfx="$2"
@@ -257,10 +258,10 @@ ctx_bootstrap_cell() {
 
     # Optional validation and write runtime
     [ "$_level" = "0" ] || { ctx_validate_params $_levelopt $_passopt $_paramsopt $_cell $_pfx \
-        || return $(THROW $? _generic "Cell validation failed") ;}
+        || return $(THROW $? _text "Cell validation failed") ;}
 
     [ "$_rt" ] && { ctx_write_runtime $_paramsopt $_cell $_pfx \
-        || return $(THROW $? _generic "Failed to write runtime context") ;}
+        || return $(THROW $? _text "Failed to write runtime context") ;}
 
     return 0
 }

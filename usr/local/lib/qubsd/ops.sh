@@ -8,14 +8,14 @@
 # Query the user for continuation. Optional $1='-s' to require a hard-type `yes' to continue
 op_user_continue() {
     local _fn="op_user_continue" _response
-    [ "$1" ] && [ ! "$1" = '-s' ] && return $(THROW _internal2 "$1" $_fn)
+    [ "$1" ] && [ ! "$1" = '-s' ] && return $(THROW 7 _arg_bad "$1")
 
     printf "%b" "    CONTINUE? (Y/n): "
     read _response
     case "$1:$_response" in
         '-s':yes|'-s':YES) return 0 ;;
         :y|:yes|:Y|:YES) return 0 ;;
-        *) return 2 ;;
+        *) return 254 ;;
     esac
 }
 
