@@ -75,10 +75,10 @@ life_bhyve_prepare() {
         # p_dsets are cloned from rootenv, disps from their template. They might not yet exist
         if is_dry_run ; then
             # DRY_RUN must never write. Bootstrap and validate in memory, leave RT_CTX alone
-            ctx_bootstrap_cell -l 3 -p 169,170 $_cell $_pfx \
+            ctx_bootstrap_cell -l 3 -p 176,180 $_cell $_pfx \
                 || return $(THROW $? _text "Cell < $_cell > bootstrap failed")
         else
-            ctx_bootstrap_cell -l 3 -p 169,170 -r $_cell $_pfx || return $(THROW $?)
+            ctx_bootstrap_cell -l 3 -p 176,177,180,181 -r $_cell $_pfx || return $(THROW $?)
         fi
     fi
 
@@ -119,8 +119,8 @@ life_bhyve_created() {
     # DRY_RUN never launched it. Pretend, so that the commands for its clients get printed too
     is_dry_run && append ONVMS "0 daemon: bhyve: $_cell"
 
-    # Single unified network construction for cell, based on its config. (52: VM-to-VM, skipped)
-    compose_network_construction_cmds $_cell $_pfx || PASS 52 || return $(THROW $?)
+    # Single unified network construction for cell, based on its config. (254: VM-to-VM, skipped)
+    compose_network_construction_cmds $_cell $_pfx || PASS 254 || return $(THROW $?)
 
     [ "$_CMDS" ] || return 0   # No gateway, and no running clients
     execute_commands "$_CMDS" || return $(THROW $?)

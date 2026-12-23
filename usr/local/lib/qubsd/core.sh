@@ -195,6 +195,7 @@ THROW() {
     # _err_code must have a positive integer value. This guarantees correct return behavior.
     case $_err_code in
         0)           _err_code=5 ; _msg="DEVEL: THROW called with code 0" ;;  # Don't THROW 0
+        254)         _err_code=5 ; _msg="DEVEL: THROW called with code 254 (not a fault)" ;;
         ''|*[!0-9]*) _err_code=5 ; _msg="DEVEL: THROW called with missing or invalid error code" ;;
     esac
 
@@ -236,7 +237,7 @@ MSG() {
 }
 
 # Means of ignoring specific error codes. Simultaneous [-c] clear_err $ERR, if desired.
-# Example: my_funct || PASS -c "11,121,242" || return $(THROW $?)
+# Example: my_funct || PASS -c "11,116" || return $(THROW $?)
 PASS() {
     RC=$?  # Exit code of function in question must be immediate
     [ -z "$1" ] && return $RC  # In some cases, $1 could be blank. Passthru error code in that case
@@ -378,13 +379,13 @@ lock_init() {
 
     case $_status:$_newpid in
         # Simple branches. Either locked, or free to pass
-        *locked*) return $(THROW 3 _text "Temporary lock is in place, try again.") ;;
+        *locked*) return $(THROW 11 _text "Temporary lock is in place, try again.") ;;
         free:|pass:*) return 0 ;;  # Either -m not passed, or lock is in place but owned by ancestor
 
         # _newpid branches require more careful handling, particularly when replacing stale lock
         free:*)
             # Others may see the empty dir, but only pidfile is the lock. ln -s decides the winner
-            mute ln -s $_newpid $D_LOCK/pidfile || return $(THROW 3 _text "Lock is in place")
+            mute ln -s $_newpid $D_LOCK/pidfile || return $(THROW 11 _text "Lock is in place")
             return 0
         ;;
         stale:*)
@@ -397,7 +398,7 @@ lock_init() {
                 [ "$_newpid" ] || rm -f $D_LOCK/pidfile  # Without -m, just clear the stale lock
                 return 0  # Successfully replaced lock with new PID
             else
-                return $(THROW 3 _text "Lock was broken but failed to acquire new lock")
+                return $(THROW 11 _text "Lock was broken but failed to acquire new lock")
             fi
         ;;
     esac

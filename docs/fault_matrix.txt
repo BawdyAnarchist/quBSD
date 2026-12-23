@@ -1,190 +1,131 @@
-These codes are for use in the library functions and primitives. They inform higher level scripts exactly what/where the error was, as many scripts have differing boundaries for what is acceptable vs not; and what is repairable vs not.
+The return code schema below provides a minimal data structure by which caller switching can be fine
+tuned. Particularly, assert and validate are *ALWAYS* expected to have specific return codes, even
+if practically speaking, many of them will not actually switch a higher function. This has been done
+largely for standardization, and a robust data structure that could be useful in future expansion.
 
-The operational principle is a 4-level system of errors:
-qubsd/internal:
-  - Unhandled/undefined; framework bugs, internal code errors, useful messages for development bugs
-Syntax/Assert:   _level=1
-  - Invalid user input, missing arguments, bad formatting
-Config/Topology: _level=2
-  - Static dependenices: missing files, datasets, snapshots.
-Runtime/State:   _level=3
-  - Dynamic system allocations: IP collisions, file locks, process state, system resource availability
+Unique core functionality and developer-level codes have also been carved out, with plenty of
+expansion room. HOWEVER, in the most general sense, 1 is expected to be the default.
 
-Additional Category:
-Validate:
-  - Scripts of varying purposes need the ability to PASS (ignore) explicit ctx_validate_params()
-    failiures without THROWing ctx_validate_params(). Thus, validate.sh gets unique codes.
+RULES
+  1         The default return, typically for things that a caller won't branch on. Most functions
+            in query, config, compose, ops, and runtime failures should be 1, with some exceptions.
+  3-9,127   DEVEL. Only a developer can trip these (never users). QB_TRACE automatically activated.
+  10-39     core.sh framework mechanisms. Not precisely for branching, but fundamental enough to
+            merit their own unique code in the fault_matrix data structure.
+  40-99     assert.sh. One code per function. Should rarely (if ever) receive PASS, due to safety.
+  100-119   validate.sh. One code per-level, per-function. Level 1 is always percolated from assert
+   +170-253 rather than replaced by validate. Level 2 and 3 each get a unique code per function.
+  254       Negative answer but not a fault. Examples: `is_*` predicates ; queries that found
+            nothing ; or a declined prompt. Attempting to THROW 254 trips a DEVEL error.
 
-CODE  TYPE         DESCRIPTION
-0     reserved     BSD/*nix reserved
-1     reserved     BSD/*nix reserved. Standard top level exit for qb-scripts
-2     reserved     BSD/*nix reserved
-3     DEVEL        <UNUSED>
-4     DEVEL        <UNUSED>
-5     DEVEL        THROW called with invalid/missing error code ($_err_code)
-6     DEVEL        <UNUSED>
-7     DEVEL        Library function called improperly (missing arg/opt/value)
-8     DEVEL        <UNUSED>
-9     DEVEL        <UNUSED>
+LAYOUT
+  0-2       reserved     BSD/*nix
+  3-9       DEVEL
+  10-39     core         (spare slots are for new framework mechanisms, not for new messages)
+  40-99     assert       alphabetical by function. New functions append after the last used
+  100-119   validate     alphabetical by function, continued at 170. New functions append after
+  120-169   reserved     BSD/*nix
+  170-253   validate     (continued)
+  254       negative answer, not a fault
+  255       reserved     BSD/*nix
 
-10    core/common  Command failure in the execution stack
-11    core/common
-12    core/common
-13    core/common
-14    core/common
-15    core/common
-16    core/common
-17    core/common
-18    core/common
-19    core/common
+CODE  TYPE      FUNCTION / DESCRIPTION
+0     reserved  Success
+1     reserved  Generic failure. Standard top level exit for qb-scripts, and the default THROW
+2     reserved  BSD/*nix
+3     DEVEL     <UNUSED>
+4     DEVEL     exec.* script invoked without the library path in argv $2 (libs not yet sourced)
+5     DEVEL     THROW called with an invalid/missing error code, or with 0 or 254
+6     DEVEL     <UNUSED>
+7     DEVEL     Library function called improperly (missing arg/opt/value)
+8     DEVEL     <UNUSED>
+9     DEVEL     <UNUSED>
+
+10    core      Command failure inside the _CMDS execution stack (execute_commands)
+11    core      Lock is in place, or could not be acquired (lock_init)
+12-39 core      <UNUSED>
+
+40    assert    assert_args_set
+41    assert    assert_bareword
+42    assert    assert_bhyve_custm
+43    assert    assert_bhyveopts
+44    assert    assert_bool_tf
+45    assert    assert_bytesize
+46    assert    assert_cellname
+47    assert    assert_cellname_new
+48    assert    assert_class
+49    assert    assert_cpupin
+50    assert    assert_cpuset
+51    assert    assert_dataset_name
+52    assert    assert_devfs_rule
+53    assert    assert_int_comparison
+54    assert    assert_integer
+55    assert    assert_ipv4
+56    assert    assert_optarg
+57    assert    assert_param
+58    assert    assert_params            (percolates assert_param)
+59    assert    assert_pass
+60    assert    assert_pfx
+61    assert    assert_ppt
+62    assert    assert_ptype
+63    assert    assert_schg
+64    assert    assert_seclvl
+65    assert    assert_taps
+66    assert    assert_time_format
+67    assert    assert_varname
+68    assert    assert_vcpus
+69-99 assert    <UNUSED>
+
+100   validate  validate_cellname            (level 2)
+101   validate  validate_cellname_new        (level 2)
+102   validate  validate_param_autosnap      (level 2)  <UNUSED: level 1 only>
+103   validate  validate_param_autostart     (level 2)  <UNUSED: level 1 only>
+104   validate  validate_param_backup        (level 2)  <UNUSED: level 1 only>
+105   validate  validate_param_bhyve_custm   (level 2)  <UNUSED: level 1 only>
+106   validate  validate_param_bhyveopts     (level 2)  <UNUSED: level 1 only>
+107   validate  validate_param_class         (level 2)  <UNUSED: level 1 only>
+108   validate  validate_param_control       (level 2)
+109   validate  validate_param_cpupin        (level 2)
+110   validate  validate_param_cpupin        (level 3)
+111   validate  validate_param_cpuset        (level 2)  <UNUSED>
+112   validate  validate_param_cpuset        (level 3)
+113   validate  validate_param_devfs_rule    (level 2)
+114   validate  validate_param_envsync       (level 2)  <UNUSED: stub>
+115   validate  validate_param_gateway       (level 2)  <UNUSED: MSG only>
+116   validate  validate_param_ipv4          (level 2)
+117   validate  validate_param_ipv4          (level 3)
+118   validate  validate_param_jconf         (level 2)
+119   validate  <UNUSED>  (kept free so that maxmem does not straddle the reserved range)
 
 ##################### Range 120-169 are BSD/*nix reserved #####################
 120-  reserved     BSD/*nix reserved
-127   reserved     BSD/*nix, function/command not found
+127   reserved     BSD/*nix, function/command not found (also used by ctx_validate_params)
 -169  reserved     BSD/*nix reserved
 
-254   core/common  Negative returns that are not errors
-255   reserved     BSD/*nix reserved
+170   validate  validate_param_maxmem        (level 2)  <UNUSED>
+171   validate  validate_param_maxmem        (level 3)  <UNUSED: MSG only>
+172   validate  validate_param_memsize       (level 2)  <UNUSED>
+173   validate  validate_param_memsize       (level 3)
+174   validate  validate_param_mtu           (level 2)
+175   validate  validate_param_no_destroy    (level 2)  <UNUSED: level 1 only>
+176   validate  validate_param_p_dset        (level 2)
+177   validate  validate_param_p_zfs         (level 2)
+178   validate  validate_param_ppt           (level 2)  <UNUSED>
+179   validate  validate_param_ppt           (level 3)
+180   validate  validate_param_r_dset        (level 2)
+181   validate  validate_param_r_zfs         (level 2)
+182   validate  validate_param_rootenv       (level 2)
+183   validate  validate_param_schg          (level 2)  <UNUSED: level 1 only>
+184   validate  validate_param_seclvl        (level 2)  <UNUSED: level 1 only>
+185   validate  validate_param_taps          (level 2)  <UNUSED: level 1 only>
+186   validate  validate_param_template      (level 2)
+187   validate  validate_param_tmux          (level 2)  <UNUSED: level 1 only>
+188   validate  validate_param_vcpus         (level 2)  <UNUSED>
+189   validate  validate_param_vcpus         (level 3)
+190   validate  validate_param_vnc           (level 2)  <UNUSED: level 1 only>
+191   validate  validate_param_wiremem       (level 2)  <UNUSED: level 1 only>
+192-  validate  <UNUSED>
+-253  validate  <UNUSED>
 
-
-###########################  CODES TO BE DISPOSITIONED  #######################
-10    assert     Parameter not part of static list
-11    assert     Missing arguments (assert_args_set)
-12    assert     Boolean "TRUE|true|FALSE|false"
-13    assert     Integer, positive or negative
-14    assert     Integer valid, comparison failed
-15    assert     IPV4 CIDR invalid
-16    assert     Cellname formatting failure
-17    assert     Dataset name formatting failure
-18    assert     Class formatting failure
-19    assert     Bytsize format failure
-20    assert     Time format failure
-21    assert     cpuset formatting failure
-22    assert     schg formatting failure
-23    assert     seclvl formatting failure
-24    assert     ptype (base|jail|vm) failure
-25    assert     user failed to provide $OPTARG
-26    assert     devfs_rule failure
-27    assert     pass formatting failure
-28    assert     pfx formatting failure
-29    assert     cpupin invalid
-30    assert     <UNUSED>
-31    assert     bhyve_custm formatting failure
-32    assert     bhyveopts formatting failure
-33    assert     ppt formatting failure
-34    assert     taps formatting failure
-35    assert     vcpus formatting failure
-36    assert     value returned for shell is unsafe
-37-   assert     <UNUSED>
--49   assert     <UNUSED>
-
-50    compose    <UNUSED>
-51    compose    <UNUSED>
-52    compose    VM-to-VM connection unsupported
-53    compose    bhyve PCI slots exhausted
-54    compose    tmux session name (VM console) already in use
-55    compose    No unused VNC port
-56    compose    PPT device not found
-57-   compose    <UNUSED>
--109  compose    <UNUSED>
-
-110   config     Path invalid
-111   config     Cell JCONF missing
-112   config     Cell QCONF missing
-120   config     Generic ZFS command failure
-121   config     Generic missing dataset
-122   config     Root snapshot missing
-123   config     Persist snapshot missing
-124   config     Root dataset missing
-125   config     Persist dataset missing
-126-  [reserved] Error codes used for specific purposes in shell
--129  [reserved]
-130   config     QCONF query failure
-131   config     Parameter missing from QCONF
-132   config     Unable to determine TYPE from QCONF
-133   config     No networking clients found for proposed gateway
-134   config     No rootenv children found for the proposed rootenv
-135   config     No disp cells found for the proposed template
-136   config     No cells found with proposed PARAM value
-137-  config     <UNUSED>
--139  config     <UNUSED>
-
-140   validate   <UNUSED>
-141   validate   autostart
-142   validate   autosnap
-143   validate   backup
-144   validate   bhyveopts
-145   validate   bhyve_custm
-146   validate   class
-147   validate   control
-148   validate   cpuset
-149   validate   envsync
-150   validate   gateway
-151   validate   ipv4
-152   validate   maxmem
-153   validate   memsize
-154   validate   mtu
-155   validate   no_destroy
-156   validate   ppt
-157   validate   p_zfs
-158   validate   rootenv
-159   validate   r_zfs
-160   validate   schg
-161   validate   seclvl
-162   validate   taps
-163   validate   template
-164   validate   tmux
-165   validate   vcpus
-166   validate   vnc
-167   validate   wiremem
-168   validate   jconf
-169   validate   r_dset
-170   validate   p_dset
-171   validate   devfs_rule
-172   validate   cpupin
-173-  validate   <UNUSED>
--180  validate   <UNUSED>
-181   validate   Basic cellname validity failure
-182   validate   New cellname failure
-183-  validate   <UNUSED>
--199  validate   <UNUSED>
-
-200   runtime    Cell not running
-201   runtime    jls error searching for ONJAILS
-202   runtime    pgrep error search for VMs
-203   runtime    Cell already running
-204   runtime    No jail id found
-205-  runtime    <UNUSED>
--209  runtime    <UNUSED>
-210   runtime    Generic networking problem
-211   runtime    Route not available
-212   runtime    No IP addresses found for any running jails
-213   runtime    Failed to find available IPaddr in the range
-214-  runtime    <UNUSED>
--219  runtime    <UNUSED>
-220   runtime    General system query error
-221   runtime    Query sysmem error
-222   runtime    num_cpus not found in sysctl
-223   runtime    cpuset failure
-224-  runtime    <UNUSED>
--229  runtime    <UNUSED>
-230   runtime    Generic error for X11 queries
-231   runtime    Failed to find XID for window
-232   runtime    Failed to find WM_NAME/CLASS
-233   runtime    Failed to find X11 socket
-234   runtime    Failed to find X11 PID
-235   runtime    Failed to find X11 cellname
-236   runtime    Failed to acquire host socket
-237   runtime    Failed to resolve popup dimensions
-238-  runtime    <UNUSED>
--239  runtime    <UNUSED>
-240   runtime    General runtime error
-241   runtime    exec_cmd() failure (lifecycle.sh)
-242   runtime    bhyve exited before device init completed (failed launch)
-243   runtime    bhyve hung during device init (launch watchdog)
-244   runtime    Trapdoor still busy with release after VM stop
-245   runtime    zvol device node not ready (timeout)
-246   runtime    Unable to unmount VM persist zvol from host
-247-  runtime    <UNUSED>
--255  runtime    <UNUSED>
-
+254   core      Negative answer, not a fault. Plain `return 254`. Never THROWn
+255   reserved  BSD/*nix reserved

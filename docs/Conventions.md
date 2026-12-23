@@ -52,9 +52,11 @@ THROW has the form:
 Function TRACE depends on the `local _fn="funct_name"` convention.
 
 PASS ignores specific return codes when the caller knows they're acceptable:
-`my_funct || PASS "11,121" || return $(THROW $?)` # Comma separated for PASS "$1"
+`my_funct || PASS "11,116" || return $(THROW $?)` # Comma separated for PASS "$1"
 
 TRY is for moments when you know a \_CMDS line might fail in `execute_commands`, but you do not wish to exit the script with error. Otherwise, *any failure in exec_cmd() will cause the entire script to exit*.
+
+A function that ran correctly, but whose answer is "no/none" (predicates `is_*`, queries that found nothing, a declined prompt, "no new snapshot needed") uses a plain `return 254`. It is not a fault: no message, and never THROWn (THROW 254 is a DEVEL error). The caller decides whether that answer is a fault, and if so, THROWs its own code and message. Everything else that fails is `THROW 1 <msg>`, unless a caller must branch on it (see docs/fault\_matrix.txt).
 
 Main should have the form:
 `main "$@" || FATAL`
@@ -78,7 +80,7 @@ Generally speaking we prefer inline comments with the lookup key and form: `THRO
 **assert.sh** - Pure syntax sanitization. Context unaware. Primary concern is safety guarantee. Often perfect syntax validation can also be achieved, but focus on safety not validation. Use validate.sh if necessary to guarantee the configuration intent.
 **query.sh** - Returns data about both quBSD config state, and system state. Many calls will create a cache stored in a GLOBAL. Validations are never performed, but some minimal assertions are sometimes performed. Callers should be aware of the context of, and how they use the data returned from these queries.
 **context.sh** - Global namespace deconfliction, bootstrapping of configuration (lazy loading), and writing the runtime context to disk. Note - writing RT_CTX is not considered a true system state mutation.
-**validate.sh** - Context aware sanitization, with optional validation at the config level (level 2), or runtime level (level 3)
+**validate.sh** - Context aware sanitization, with optional validation at the config level (level 2), or runtime level (level 3). Level 1 is always a pure assert, so its failure percolates the assert's code with `THROW $?`. A validate function owns one code per level it reaches, from level 2 up. The code of a THROW is decided by its position: between the level 1 and level 2 gates it's the level 2 code; after the level 2 gate it's the level 3 code. Non-PARAM validations (validate\_cellname\*) default to `: ${_level:=2}`, so direct callers neednt set one.
 **compose.sh** - Larger more complex compositional pipelines. These are often shared between scripts, but not always. \_resolve() functions might also live here that serve the compose functions.
 **ops.sh** - Operational level helpers for system mutations. These serve the higher level functions/scripts, but don't fit cleanly into other libraries.
 **lifecycle.sh** - Coordinators and/or supervisors for high level functions of system operation. Also, the append and execution model.

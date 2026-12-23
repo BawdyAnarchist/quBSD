@@ -59,7 +59,7 @@ parse_args() {
         assert_ptype $_DEFAULT || return $(THROW $? ptype)      # Sanitize user input
         _TYPE=$(u_to_upper $_DEFAULT)                        # BASE|JAIL|VM
         _FILE=$(ctx_get DEF_$_TYPE)
-        is_path_exist -f "$_FILE" || return $(THROW $? _text "Missing defaults file: $_FILE")
+        is_path_exist -f "$_FILE" || return $(THROW 1 _text "Missing defaults file: $_FILE")
     fi
 
     # Host is special case. Has file in $D_CELLS, but a small set of modifiable params
@@ -192,9 +192,9 @@ _validate_change() {
     # A new default answers for more than a cell does. `case` allows future expansion if necessary
     if [ "$_DEFAULT" ] && [ "$_NEWVAL" ] ; then
         # If no cell inherits it (yet), none could object. Then the value is checked by itself.
-        # IPV4 cant be checked without a cell (151), but for a default, the MSG below covers it
+        # IPV4 cant be checked without a cell (116), but for a default, the MSG below covers it
         eval "$_PARAM=\$_NEWVAL"
-        [ "$_checked" ] || hush ctx_validate_params -l 3 -p 151 -P $_PARAM
+        [ "$_checked" ] || hush ctx_validate_params -l 3 -p 116 -P $_PARAM
 
         case $_PARAM in
             IPV4) case $_NEWVAL in none|auto|DHCP) : ;; *) MSG -e ipv4 ;; esac ;;  # No CIDR default

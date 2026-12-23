@@ -47,7 +47,7 @@ _is_x11_app() {
 
     # `jexec -l` gives the jail a clean env, so the binary name is passed as $1, not exported
     _cmd=$(echo "$_UCMD" | awk '{print $1}')
-    is_dry_run && ! is_cell_running $_CELL && return 1   # -D on a stopped cell: nothing to probe
+    is_dry_run && ! is_cell_running $_CELL && return 254   # -D on a stopped cell: nothing to probe
 
     if [ "$_COMPAT" ] ; then
         # Use library resolution to figure out if we're dealing with an X11 app. FD_PROBE syntax is tricky here
@@ -126,7 +126,7 @@ _resolve_socket() {
             mount | grep -Eqs "$D_QX11/$_CELL/.X11-unix on $R_MNT/tmp/.X11-unix" \
                 || return $(THROW 1 no_jail_x11_mount $_CELL $JCONF)
 
-            _jid=$(query_jail_id $_CELL) || return $(THROW $?)
+            _jid=$(query_jail_id $_CELL) || return $(THROW 1 _text "No jail ID found for < $_CELL >")
             while [ $_int -le 99 ] ; do
                 _socket="${_jid}${_int}"
                 [ ! -e "/tmp/.X11-unix/X$_socket" ] \

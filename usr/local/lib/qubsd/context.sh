@@ -86,7 +86,7 @@ ctx_load_file() {
     local _fn="ctx_load_file" _file="$1" _pfx="$2" _params _params_eval
 
     # Guarantee sanitary inputs
-    is_path_exist -f "$_file" || return $(THROW $?)
+    is_path_exist -f "$_file" || return $(THROW 1 _text "File not found: $_file")
     assert_pfx "$_pfx" || return $(THROW $?)
 
     # First read the file to get PARAMS, then local them to prevent clobber before pfx is assigned
@@ -164,7 +164,7 @@ ctx_load_runtime() {
 
     if [ "$_cell" = "host" ] ; then
         ctx_bootstrap_cell host $_pfx || return $(THROW $?)
-        ctx_validate_params -l 3 -p 18 -P $PARAMS_HOST host $_pfx || return $(THROW $?)
+        ctx_validate_params -l 3 -P $PARAMS_HOST host $_pfx || return $(THROW $?)
     else
         ctx_load_file $D_RUNTM/$_cell/ctx.conf $_pfx || return $(THROW $?)
     fi
@@ -216,7 +216,7 @@ ctx_runtime_upsert() {
     assert_varname "$_key" || return $(THROW $?)
 
     _rt_ctx=$D_RUNTM/$_cell/ctx.conf
-    is_path_exist -f $_rt_ctx || return $(THROW $? _missing_context $_rt_ctx)
+    is_path_exist -f $_rt_ctx || return $(THROW 1 _missing_context $_rt_ctx)
 
     # DEL/ADD avoids potential syntax pollution inherent to sed search-and-replace
     sed -i '' -E "/^$_key=/d" $_rt_ctx || return $(THROW 1 _text "Failed to update: $_rt_ctx")

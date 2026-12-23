@@ -22,7 +22,7 @@ VM < %s > failed to launch. bhyve exited before its devices were initialized.
   To see the reason, run the bhyve command printed by:  env DRY_RUN=true exec.bhyve %s
 /END/
 
-:await_bhyve_2:
+:await_bhyve,hung:
 VM < %s > hung during device initialization (60 secs), and was stopped.
   A passthru device that doesnt respond, is the usual cause
 /END/

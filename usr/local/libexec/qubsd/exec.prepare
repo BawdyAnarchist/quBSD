@@ -10,7 +10,7 @@ resolve_runtime_context() {
     # If OWNER is empty, then qb isnt coordinating, and `jail` must initialize the runtime context
     if [ -z "$OWNER" ] ; then
         # p_dsets are cloned from rootenv, disps from their template. They might not yet exist
-        ctx_bootstrap_cell -l 3 -p 169,170 -r $_CELL || return $(THROW $?)
+        ctx_bootstrap_cell -l 3 -p 176,180 -r $_CELL || return $(THROW $?)
     fi
     return 0
 }

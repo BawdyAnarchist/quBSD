@@ -7,11 +7,11 @@ Argument missing or blank
 Require bareword, containing only <a-zA-Z/._->, and must not start with a dash
 /END/
 
-:assert_bhyveopts_1:
+:assert_bhyveopts,chars:
 Invalid BHYVE option. Permissible: <AaCDeHhPSuWwxY>
 /END/
 
-:assert_bhyveopts_2:
+:assert_bhyveopts,duplicate:
 BHYVE options contains a duplicate character
 /END/
 
@@ -32,7 +32,7 @@ Invalid cellname < %s >. Must start/end with alpha-numeric.
   May contain '-' (dash) or '_' (underscore), but not consecutively.
 /END/
 
-:assert_cellname_2:
+:assert_cellname,reserved:
 Cellname cannot be: 'none', 'qubsd', or 'host'
 /END/
 
@@ -42,6 +42,10 @@ Must be one of: < %s >
 
 :assert_cpupin:
 Require:  comma separated integers
+/END/
+
+:assert_cpupin,duplicate:
+Invalid CPUPIN: < %s >. Duplicate CPU listed.
 /END/
 
 :assert_cpuset:
@@ -68,7 +72,11 @@ Integer comparison failure. %s %s %s
 Require: CIDR IVP4 address; or one of the following: <none|auto|DHCP>
 /END/
 
-:assert_ipv4_2:
+:assert_ipv4,range:
+IPaddr: < %s > has an octet or subnet mask out of range. Use CIDR notation (with subnet)
+/END/
+
+:assert_ipv4,reserved:
 IPaddr: < %s > is CIDR; however, quBSD reserves the '.1' ending for the gateway.
   If you MUST use '.1', then use IPV4="none" , and configure a persistent rc.conf.local
 /END/

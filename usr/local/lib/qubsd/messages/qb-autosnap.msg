@@ -3,7 +3,7 @@
 Must provide a command. [-d] and/or [-s]
 /END/
 
-:parse_args_2:
+:parse_args,ttl:
 Invalid [-s <time-to-live>]. Must include a TTL for autosnaps
 /END/
 

@@ -129,7 +129,7 @@ compose_vif_cmds() {
 
     # Resolve gw and cl vifs depending on their type (tap vs epair)
     case $__cl_type:$__gw_type in
-        VM:VM) return 52  # No action. This is unsupported for now. This stanza must come first
+        VM:VM) return 254  # No action. This is unsupported for now. This stanza must come first
         ;;
         JAIL:VM|HOST:VM)
             _cl_vif=$__gw_intif                           # compose bhyve assigns/adds tap to RT_CTX
@@ -427,7 +427,7 @@ compose_reclone_persist_cmds() {
 _resolve_bhyve_slot() {
     local _fn="_resolve_bhyve_slot"
     __slot=$(( __slot + 1 ))
-    [ $__slot -le 28 ] || return $(THROW 53 $_fn)   # bhyve has no slot above 31. Never overflow
+    [ $__slot -le 28 ] || return $(THROW 1 $_fn)   # bhyve has no slot above 31. Never overflow
 }
 
 _resolve_bhyve_cpu() {
@@ -546,7 +546,7 @@ _resolve_bhyve_fbuf() {
     _used=$(hush sockstat -P tcp | awk '{print $6}' | sed -En "s/.*:([0-9]+)\$/\1/p")
     while u_echo_grep -q "$_used" "$_port" ; do
         _port=$(( _port + 1 ))
-        [ $_port -lt 6000 ] || return $(THROW 55 $_fn)
+        [ $_port -lt 6000 ] || return $(THROW 1 $_fn)
     done
 
     __bhy_fbuf="-s 29,fbuf,tcp=127.0.0.1:$_port,w=1920,h=1080 -s 30,xhci,tablet"
@@ -561,7 +561,7 @@ _resolve_bhyve_console() {
 
     # tmux refuses duplicate session names. Without this, the launch fails with no explanation
     if ! is_bhyve_ready $_cell && quiet /usr/local/bin/tmux has-session -t "=$_cell" ; then
-        return $(THROW 54 $_fn $_cell $_cell)
+        return $(THROW 1 $_fn $_cell $_cell)
     fi
 
     __bhy_com="-l com1,stdio"
@@ -662,7 +662,7 @@ compose_bhyve_ppt_attach_cmds() {
         _sel="pci$(echo $_pci | tr '/' ':')"   # pciconf/devctl selector format
         _drv=$(hush pciconf -l $_sel | sed -En "s/^([^@]+)@.*/\1/p")
         case $_drv in
-            '')        return $(THROW 56 $_fn $_pci) ;;   # Not on this machine
+            '')        return $(THROW 1 $_fn $_pci) ;;   # Not on this machine
             ppt[0-9]*) : ;;                             # Already ppt. Nothing to do
             *)         append _CMDS "devctl set driver -f $_sel ppt" ;;
         esac
@@ -738,7 +738,7 @@ compose_reclone_persist_vm_cmds() {
         || return $(THROW $? _text "< $_template > bootstrap failed")
     _t_dset=$(ctx_get ${_pfxloc}P_DSET)
     _dsets=$(hush zfs list -Hro name $_t_dset)
-    [ "$_dsets" ] || return $(THROW 125 $_fn $_template $_t_dset)
+    [ "$_dsets" ] || return $(THROW 1 $_fn $_template $_t_dset)
 
     # The newest snapshot is reused, but only if every dataset has it, and none changed since
     _snap=$(hush zfs list -Ht snapshot -o name -s creation $_t_dset | tail -1)

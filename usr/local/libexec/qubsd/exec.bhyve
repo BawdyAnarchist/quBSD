@@ -55,10 +55,10 @@ await_bhyve() {
 
     until is_bhyve_ready $_CELL ; do
         # No trapdoor means that bhyve died, and that its release was already performed
-        query_trapdoor > /dev/null || return $(THROW 242 $_fn $_CELL $_CELL)
+        query_trapdoor > /dev/null || return $(THROW 1 $_fn $_CELL $_CELL)
 
         # Not a tuning knob, just a watchdog. A bad ppt device can stall bhyve for a long while
-        [ $_count -lt 600 ] || return $(THROW 243 ${_fn}_2 $_CELL)
+        [ $_count -lt 600 ] || return $(THROW 1 $_fn,hung $_CELL)
         sleep .1 ; _count=$(( _count + 1 ))
     done
 }
@@ -88,7 +88,7 @@ main_start() {
     # Same as jail: a running VM cant be created twice. DRY_RUN only prints, so it's let through.
     # The 2nd check catches a bhyve that outlived its trapdoor (it still needs a `stop` first)
     if is_cell_running $_CELL || is_bhyve_ready $_CELL ; then
-        is_dry_run || return $(THROW 203 $_fn $_CELL)
+        is_dry_run || return $(THROW 1 $_fn $_CELL)
     fi
 
     # From here until bhyve is up, any failure (or ^C) returns the host to its resting state.
@@ -132,7 +132,7 @@ main_stop() {
     # The trapdoor performs the release when bhyve exits. Wait on it, same as `jail -r` would.
     # Prestop repeats, for a trapdoor so new that bhyve hadnt created the instance to destroy yet
     while _pids=$(query_trapdoor) && ! is_dry_run ; do
-        [ $_count -lt 30 ] || return $(THROW 244 $_fn $_CELL)
+        [ $_count -lt 30 ] || return $(THROW 1 $_fn $_CELL)
         hush pwait -t 1 $_pids || life_bhyve_prestop $_CELL || return $(THROW $?)
         _count=$(( _count + 1 ))
     done

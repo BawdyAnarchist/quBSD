@@ -27,15 +27,15 @@ op_umount_vm_persist() {
 
     # umount fails if something on host is still using the mountpoint. That must stop a launch
     if mount | grep -qs "^$_dev " ; then
-        umount $_dev || return $(THROW 246 $_fn $_dev)
+        umount $_dev || return $(THROW 1 $_fn $_dev)
     fi
 
-    zfs set volmode=dev $_dset || return $(THROW 120)
+    zfs set volmode=dev $_dset || return $(THROW 1)
 
     # The device node is replaced asynchronously. No blind sleep: wait for geom to let go, and
     # the plain cdev to exist. (zfs can wait 10 secs on a busy zvol. The limit must exceed that)
     until [ -c "$_dev" ] && ! sysctl -n kern.geom.conftxt | grep -qs " zvol/$_dset " ; do
-        [ $_count -lt 150 ] || return $(THROW 245 ${_fn}_2 $_dev)
+        [ $_count -lt 150 ] || return $(THROW 1 $_fn,timeout $_dev)
         sleep .1 ; _count=$(( _count + 1 ))
     done
 }
@@ -49,7 +49,7 @@ op_mount_vm_persist() {
 
     mount | grep -qs "^$_dev " && return 0   # Already mounted. Release must be repeatable
 
-    zfs set volmode=geom $_dset || return $(THROW 120)
+    zfs set volmode=geom $_dset || return $(THROW 1)
 
     # Poll for the provider and its device node, instead of a blind sleep. If it never shows,
     # carry on anyways after 3 secs. The mount attempt below is what really decides
@@ -78,7 +78,7 @@ op_wait_vm_disks() {
 
     for _dev in "$@" ; do
         until [ -c "$_dev" ] ; do
-            [ $_count -lt 50 ] || return $(THROW 245 $_fn $_dev)
+            [ $_count -lt 50 ] || return $(THROW 1 $_fn $_dev)
             sleep .1 ; _count=$(( _count + 1 ))
         done
     done
@@ -107,12 +107,12 @@ _resolve_popup_dimensions() {
     local _fn="_resolve_popup_dimensions" _h=.25 _w=2.5 _res
 
     # Adjust _res that based on inputs from the caller
-    local _res=$(xrandr | sed -En "s/.*connected primary.*x([0-9]+).*/\1/p") || return $(THROW 237 $_fn)
+    local _res=$(xrandr | sed -En "s/.*connected primary.*x([0-9]+).*/\1/p") || return $(THROW 1 $_fn)
     [ "$_res" ] || return $(THROW 1 $_fn)
 
-    _h=$(echo "scale=0 ; $_res * $_h" | bc | cut -d. -f1) || return $(THROW 237 $_fn)
-    _w=$(echo "scale=0 ; $_h * $_w" | bc | cut -d. -f1)   || return $(THROW 237 $_fn)
-    [ "${_w}${_h}" ] && echo "$_w $_h" || return $(THROW 237)
+    _h=$(echo "scale=0 ; $_res * $_h" | bc | cut -d. -f1) || return $(THROW 1 $_fn)
+    _w=$(echo "scale=0 ; $_h * $_w" | bc | cut -d. -f1)   || return $(THROW 1 $_fn)
+    [ "${_w}${_h}" ] && echo "$_w $_h" || return $(THROW 1)
 }
 
 # Intelligently calculate fontsize for popups based on monitor vs system DPI

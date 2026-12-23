@@ -46,7 +46,7 @@ parse_args() {
     # Sanitize the combination of what was asked for
     [ "$_CELL" ] && [ "$_DEFAULT" ] && return $(THROW 1 _mutex '[-c|-d]')
     { [ "$_SNAPS" ] || [ "$_ZFS" ] ;} && [ -z "$_CELL" ] && return $(THROW 1 blank_cell)
-    [ "$_CELL" ] || [ "$_PARAM" ] || [ "$_DEFAULT" ] || return $(THROW 1 _args_missing)
+    [ "$_CELL" ] || [ "$_PARAM" ] || [ "$_DEFAULT" ] || return $(THROW 1 _arg_missing)
 
     # Validate _PARAM and _DEFAULT
     [ "$_PARAM" ] && { assert_param "$_PARAM" || return $(THROW $?) ;}

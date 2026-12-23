@@ -18,16 +18,12 @@ Cell < %s > has no config in %s
 Cellname < %s > collides with existing %s < %s >
 /END/
 
-:validate_param_cpupin:
-Invalid CPUPIN: < %s >. Duplicate CPU listed.
-/END/
-
-:validate_param_cpupin_2:
+:validate_param_cpupin,vcpus:
 Invalid CPUPIN: < %s >. Number of cores listed is < %s >, but the VCPUS
 parameter requests < %s > cores. These must match, or be blank, or 'none'
 /END/
 
-:validate_param_cpupin_3:
+:validate_param_cpupin,busy:
 Invalid CPUPIN: < %s >. The running VM(s) below already have one or more of the cores pinned:
 %s
 /END/
@@ -50,16 +46,20 @@ Invalid %s. Rule number < %s > was not found in %s
 IPV4 CIDR assignment has no effect on VMs. You must modify internal VM config
 /END/
 
-:validate_param_ipv4_2:
+:validate_param_ipv4,vm_gateway:
 GATEWAY < %s > is a VM. Most VM-gateways serve DHCP. Ensure GATEWAY is configured for this IP addr
 /END/
 
-:validate_param_ipv4_3:
+:validate_param_ipv4,config_collision:
 Cell < %s > IPV4 < %s > collides with sibling client of gateway < %s >
 /END/
 
-:validate_param_ipv4_4:
+:validate_param_ipv4,runtime_collision:
 Cell < %s > IPV4 < %s > conflicts with running config of gateway < %s >
+/END/
+
+:validate_param_jconf:
+Jail config file < %s > was not found
 /END/
 
 :validate_param_maxmem:
@@ -76,7 +76,7 @@ Cell < %s > IPV4 < %s > conflicts with running config of gateway < %s >
 MTU < %s > is outside of IPv4 spec boundaries: %s to %s
 /END/
 
-:validate_param_mtu_2:
+:validate_param_mtu,jumbo:
 MTU < %s > is outside of normal boundaries: %s to %s (IPv6 min to jumbo packet normal max)
 /END/
 

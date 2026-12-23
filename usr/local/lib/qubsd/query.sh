@@ -8,15 +8,15 @@
 is_path_exist() {
     local _fn="is_path_exist"
     assert_args_set 2 "$1" "$2" || return $(THROW $?)
-    [ $1 $2 ] && return 0 || return 11
+    [ $1 $2 ] && return 0 || return 254
 }
 
 is_zfs_exist() {
     local _fn="is_zfs_exist"
     assert_args_set 1 "$1" || return $(THROW $?)
     u_echo_grep -q "$DATASETS" "$1" && return 0  # First check DATASETS
-    query_datasets "$1"  || return $(THROW 121)     # Query if missing
-    u_echo_grep -q "$DATASETS" "$1" && return 0 || return 121
+    query_datasets "$1"  || return $(THROW 1)       # Query if missing
+    u_echo_grep -q "$DATASETS" "$1" && return 0 || return 254
 }
 
 is_cell_running() {
@@ -28,13 +28,13 @@ is_cell_running() {
     [ -z "$ONVMS" ] && query_onvms
     u_echo_grep -q "$ONJAILS" "$_cell" && return 0
     u_echo_grep -q "$ONVMS" "bhyve: $_cell" && return 0
-    return 200
+    return 254
 }
 
 # For the few places where logic (not just execution) must change when nothing is really run
 is_dry_run() {
     case $QB_DRY_RUN in true) return 0 ;; esac
-    return 1
+    return 254
 }
 
 # Narrower than is_cell_running(), which keys on the daemon (trapdoor) of a VM. bhyve only sets
@@ -42,14 +42,14 @@ is_dry_run() {
 is_bhyve_ready() {
     local _fn="is_bhyve_ready"
     assert_args_set 1 "$1" || return $(THROW $?)
-    pgrep -xfq "bhyve: $1" && return 0 || return 200
+    pgrep -xfq "bhyve: $1" && return 0 || return 254
 }
 
 # Method of discovering an IP collision in a gateway jail
 is_route_available() {
     local _fn="is_route_available"
     assert_args_set 2 "$1" "$2" || return $(THROW $?)
-    route -nj "$1" get "${2%/*}" | grep -Eqs 'destination: (0|128.0.0.0)' && return 0 || return 211
+    route -nj "$1" get "${2%/*}" | grep -Eqs 'destination: (0|128.0.0.0)' && return 0 || return 254
 }
 
 is_xorg_running() {
@@ -83,14 +83,14 @@ query_file_keyval() {
 
     _val=$(sed -En "s/^[ \t]*$_param=\"(.*)\"[ \t]*/\1/p" $_file)
     [ "$_val" ] && printf '%s\n' "$_val" && return 0
-    return 1
+    return 254
 }
 
 # Return [JAIL|VM] based on $1 CLASS. Bootstraps parameter sourcing
 query_cell_type() {
     local _fn="query_cell_type" _cell _type
     assert_args_set 1 "$1" && _cell="$1" || return $(THROW $?)
-    is_path_exist -f $D_CELLS/$_cell || return $(THROW 112 $_fn "$_cell" "$D_CELLS")
+    is_path_exist -f $D_CELLS/$_cell || return $(THROW 1 $_fn "$_cell" "$D_CELLS")
 
     # This function is used for bootstrap. Do not rely on external functions, direct `sed`
     _type=$(sed -En "s/CLASS=\"(.*)\"/\1/p" $D_CELLS/$_cell)
@@ -98,7 +98,7 @@ query_cell_type() {
         *jail) echo "JAIL" ;;
         *VM)   echo "VM"   ;;
         *host) echo "HOST" ;;
-        *) return $(THROW 18 ${_fn}2 "$_cell") ;;
+        *) return $(THROW 1 $_fn,class "$_cell") ;;
     esac
 
     return 0
@@ -119,7 +119,7 @@ query_cell_param() {
     query_file_keyval $_param $DEF_BASE && return 0
 
     # Failed to find a value for the parameter
-    return $(THROW 131 ${_fn} "$_param" "$_cell")
+    return $(THROW 1 $_fn "$_param" "$_cell")
 }
 
 # Require $1 (PARAM), returns: base|jail|vm. Base takes precedence, followed by type (jail vs VM)
@@ -129,7 +129,7 @@ query_param_type() {
     u_echo_grep -qd , "$PARAMS_BASE" "$1" && echo "base" && return 0
     u_echo_grep -qd , "$PARAMS_JAIL" "$1" && echo "jail" && return 0
     u_echo_grep -qd , "$PARAMS_VM"   "$1" && echo "vm"   && return 0
-    return 132
+    return 254
 }
 
 # List the $1 (PARAM) value for all cells in $D_CELLS, with individual default-value resolution
@@ -139,7 +139,8 @@ query_param_values() {
     assert_args_set 1 "$1" && _param="$1" || return $(THROW $?)
 
     query_qconf_cells_and_paths  # Get list of all cells and their qconf paths
-    _param_type=$(query_param_type $_param) || return $(THROW $?)
+    _param_type=$(query_param_type $_param) \
+        || return $(THROW 1 _text "Param < $_param > is not in PARAMS_BASE, PARAMS_JAIL, or PARAMS_VM")
 
     # Prepare default values for individual cell resolution
     _defval_base=$(sed -En "s|^$_param=\"(.*)\"|\1|p" $DEF_BASE)
@@ -179,7 +180,7 @@ query_cells_by_param() {
 
     _vals=$(query_param_values $_param) || return $(THROW $?)
     _val=$(echo "$_vals" | awk -v val="$_match" '$3 == val {print $1}')
-    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return 136  # One name per line
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return 254  # One name per line
 }
 
 # All clients that a gateway serves
@@ -187,7 +188,7 @@ query_gw_clients() {
     local _fn="query_gw_clients" _val
     assert_args_set 1 "$1" || return $(THROW $?)
     _val=$(query_cells_by_param GATEWAY "$1")
-    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return 133  # One name per line
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return 254  # One name per line
 }
 
 # Return the filenames of all the qubsd configs of a particular gateway
@@ -195,7 +196,7 @@ query_gw_client_configs() {
     local _fn="query_gw_client_configs" _val
     assert_args_set 1 "$1" || return $(THROW $?)
     _val=$(query_cells_by_param GATEWAY "$1" | sed "s|^|$D_CELLS/|")
-    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return 133  # One path per line
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return 254  # One path per line
 }
 
 # Return the names of cells who are cloned from a rootenv (whether currently running or not)
@@ -205,7 +206,7 @@ query_rootenv_children() {
 
     # A rootenv lists itself as ROOTENV, but isnt its own child
     _val=$(query_cells_by_param ROOTENV "$_root" | grep -Fxv "$_root")
-    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return 134  # One name per line
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return 254  # One name per line
 }
 
 # Return the names of cells who's persistent dataset is cloned from a template
@@ -216,10 +217,10 @@ query_template_children() {
     # Only disp cells reclone persist from TEMPLATE. For every other CLASS, the param is inert
     query_qconf_cells_and_paths
     _disps=$(grep -El "^CLASS=\"disp" $CELLS_QPATHS | sed -E "s|^$D_CELLS/||")
-    [ "$_disps" ] || return 135
+    [ "$_disps" ] || return 254
 
     _val=$(query_cells_by_param TEMPLATE "$_template" | grep -Fx "$_disps")
-    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return 135  # One name per line
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return 254  # One name per line
 }
 
 # Provide either the explicit cell shell from /overlay, or use the 0env default
@@ -247,7 +248,7 @@ query_jail_id() {
     assert_args_set 1 "$_cell" || return $(THROW $?)
 
     _val=$(hush jls -j $_cell -n jid | sed "s/jid=//")
-    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return 204
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return 254
 }
 
 ####################################################################################################
@@ -289,9 +290,9 @@ query_zfs_recursive_defaults() {
     _dsets=$(echo "$_dsets" | sort -u)
 
     if [ -z "$_snaps_only" ] ; then
-        DATASETS=$(hush zfs list -Hro $DSET_PROPS $_dsets) || return $(THROW 120)
+        DATASETS=$(hush zfs list -Hro $DSET_PROPS $_dsets) || return $(THROW 1)
     else
-        SNAPSHOTS=$(hush zfs list -t snapshot -Hro $SNAP_PROPS $_dsets) || return $(THROW 120)
+        SNAPSHOTS=$(hush zfs list -t snapshot -Hro $SNAP_PROPS $_dsets) || return $(THROW 1)
     fi
     return 0
 }
@@ -338,7 +339,7 @@ query_persistsnaps() {
 query_zfs_mountpoint() {
     local _fn="query_zfs_mountpoint"
     assert_args_set 1 "$1" || return $(THROW $?)
-    u_echo_grep "$DATASETS" "$1" | awk '{print $2}' && return 0 || return 121
+    u_echo_grep "$DATASETS" "$1" | awk '{print $2}' && return 0 || return 254
 }
 
 
@@ -360,7 +361,7 @@ query_onjails() {
 
 query_onvms() {
     local _fn="query_onvms"
-    ONVMS=$(pgrep -fl "daemon: bhyve:" | sed "s/\[.*]\$//") || return $(THROW 202)
+    ONVMS=$(pgrep -fl "daemon: bhyve:" | sed "s/\[.*]\$//") || return $(THROW 1)
     return 0
 }
 
@@ -368,14 +369,14 @@ query_sysmem() {
     local _fn="query_sysmem"
     [ -z "$SYSMEM" ] && SYSMEM=$(grep -s "avail memory" /var/run/dmesg.boot \
                                 | sed "s/.* = //" | sed "s/ (.*//" | tail -1)
-    [ -z "$SYSMEM" ] && return $(THROW 221)
+    [ -z "$SYSMEM" ] && return $(THROW 1)
     return 0
 }
 
 query_num_cpus() {
     local _fn="query_num_cpus"
     [ -z "$NCPU" ] && NCPU=$(sysctl -n hw.ncpu)
-    [ -z "$NCPU" ] && return $(THROW 222)
+    [ -z "$NCPU" ] && return $(THROW 1)
 }
 
 # With $1 < cell>, all active IPaddr of a running jail. Without $1, active IPs of all running jails
@@ -392,7 +393,7 @@ query_runtime_ips() {
     done
 
     [ "$_val" ] && RT_IPS="$(echo "$_val" | sed '/^$/d')" && return 0
-    return 212
+    return 254
 }
 
 # Returns a list of all epairs currently in use by the system (but without a/b designation)
@@ -460,41 +461,41 @@ query_mtu_extif() {
 query_net_active_xid() {
     local _fn="query_net_active_xid" _val
     _val=$(xprop -root _NET_ACTIVE_WINDOW | sed "s/.*window id # //") \
-        || return $(THROW 231 xfail XID)
-    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return $(THROW 231 xfail XID)
+        || return $(THROW 1 _text "Active window XID not found")
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return $(THROW 1 _text "Active window XID not found")
 }
 
 query_xwin_name() {
     local _fn="query_xwin_name" _xid _val
     _xid=$(query_net_active_xid) || return $(THROW $?)
-    _val=$(xprop -id "$_xid" WM_NAME _NET_WM_NAME WM_CLASS) || return $(THROW 232)
-    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return $(THROW 232)
+    _val=$(xprop -id "$_xid" WM_NAME _NET_WM_NAME WM_CLASS) || return $(THROW 1)
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return $(THROW 1)
 }
 
 query_xwin_socket() {
     local _fn="query_xwin_socket" _xid _val
     _xid=$(query_net_active_xid) || return $(THROW $?)
-    _val=$(xprop -id $_xid | sed -En "s/^WM_NAME.*:([0-9]+)\..*/\1/p") || return $(THROW 233)
-    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return $(THROW 233)
+    _val=$(xprop -id $_xid | sed -En "s/^WM_NAME.*:([0-9]+)\..*/\1/p") || return $(THROW 1)
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return $(THROW 1)
 }
 
 query_xwin_pid() {
     local _fn="query_xwin_pid" _xid _val
     _xid=$(query_net_active_xid) || return $(THROW $?)
-    _val=$(xprop -id $_xid _NET_WM_PID | grep -Eo "[[:alnum:]]+$") || return $(THROW 234)
-    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return $(THROW 234)
+    _val=$(xprop -id $_xid _NET_WM_PID | grep -Eo "[[:alnum:]]+$") || return $(THROW 1)
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return $(THROW 1)
 }
 
 query_x11_host_socket() {
     local _fn="query_x11_host_socket" _val
     _val=$(pgrep -fl Xorg | grep -Eo ":[0-9]+" | grep -Eo "[0-9]+")
-    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return $(THROW 230)
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return $(THROW 1)
 }
 
 query_xwin_cellname() {
     local _fn="query_xwin_cellname" _xid _xsock _val
 
-    is_xorg_running || return $(THROW 235)
+    is_xorg_running || return $(THROW 1)
 
     _xid=$(query_net_active_xid) || return $(THROW $?)
     if [ "$_xid" = "0x0" ] || echo "$_xid" | grep -Eq "not found" \
@@ -505,7 +506,7 @@ query_xwin_cellname() {
         _val=$(pgrep -fl "X11-unix/X${_xsock}" | head -1 | sed -En \
               "s@.*var/run/qubsd/X11/(.*)/.X11-unix/X${_xsock},.*@\1@p")
     fi
-    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return $(THROW 235)
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return $(THROW 1)
 }
 
 
@@ -547,7 +548,7 @@ query_available_ipv4() {
             }
             exit 1                                 # Failure. Exhausted the search space
         }
-    ') || return $(THROW 213 $_fn $_ip1 $_ip3)
+    ') || return $(THROW 1 $_fn $_ip1 $_ip3)
 
     # Again, we need to both A) return a useful result ; and B) update the global cache. Thus `eval`
     eval $_varname="$_new_ip"
@@ -576,7 +577,7 @@ query_available_epair() {
             }
             exit 1                                # Failure. Exhausted the search space
         }
-    ') || return $(THROW 213 $_fn)
+    ') || return $(THROW 1 $_fn)
 
     # Again, we need to both A) return a useful result ; and B) update the global cache. Thus `eval`
     eval "$_varname"="$_new_ep"
@@ -606,7 +607,7 @@ query_available_tap() {
             }
             exit 1                              # Failure. Exhausted the search space
         }
-    ') || return $(THROW 213 $_fn)
+    ') || return $(THROW 1 $_fn)
 
     # Again, we need to both A) return a useful result ; and B) update the global cache. Thus `eval`
     eval "$_varname"="$_new_tap"

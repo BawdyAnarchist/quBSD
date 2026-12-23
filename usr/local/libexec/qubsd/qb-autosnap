@@ -13,7 +13,7 @@ parse_args() {
     [ -z "$_DESTROY" ] && [ -z "$_TTL" ] && return $(THROW 1 $_fn)
 
     # Sanitize _TTL
-    [ "$_TTL" ] && { assert_time_format "$_TTL" || return $(THROW $? ${_fn}_2) ;}
+    [ "$_TTL" ] && { assert_time_format "$_TTL" || return $(THROW $? $_fn,ttl) ;}
 
     # Convenience globals
     _DATE=$(date +%s)

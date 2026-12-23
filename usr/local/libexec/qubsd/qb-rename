@@ -15,7 +15,7 @@ parse_args() {
 
     ctx_bootstrap_cell -l 2 $_CELL || _return=$?
     if [ "$_return" -ne 0 ] ; then
-        [ "$_return" -lt 50 ] && return $(THROW $_return)
+        [ "$_return" -lt 100 ] && return $(THROW $_return)  # Only a validate code (100+) is forceable
         [ -z "$_FORCE" ] && return $(THROW $_return invalid "$_CELL")
     fi
 
@@ -46,7 +46,7 @@ retreive_data() {
     if [ "$_RESTARTS" ] ; then
         _RESTARTS="$(printf '%s\n' "$_RESTARTS" | sort -u)"
         MSG onjails $_CELL "$_RESTARTS"
-        op_user_continue || return $(THROW $? exiting)
+        op_user_continue || return $(THROW 1 exiting)
     fi
 }
 

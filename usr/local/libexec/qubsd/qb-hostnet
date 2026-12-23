@@ -15,7 +15,7 @@ parse_args() {
     _PF_BLOCK="$QETC/pf.conf"
 
 	# Sanitize options/inputs
-    case "$_ACTION" in up|down) : ;; *) return $(THROW 1 _opt_missing '[-u|-d]') ;; esac
+    case "$_ACTION" in up|down) : ;; *) return $(THROW 1 _opt_missing '-u|-d') ;; esac
     assert_int_comparison -g 0 -v $_TIMEOUT || return $(THROW $?)
 
     return 0

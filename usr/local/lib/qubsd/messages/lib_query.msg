@@ -3,7 +3,7 @@
 Cell < %s > has no config file in < %s >
 /END/
 
-:query_cell_type2:
+:query_cell_type,class:
 Cell < %s > has invalid CLASS
 /END/
 
@@ -15,15 +15,15 @@ Failed to find param < %s > for cell < %s >
 Returned env SHELL had an invalid format
 /END/
 
-:_resolve_available_ipv4:
+:query_available_ipv4:
 No available IPv4 was found in the range: 10.%s.X.%s
 /END/
 
-:_resolve_available_epair:
+:query_available_epair:
 No available epair was found (searched epair0 to epair999)
 /END/
 
-:_resolve_available_tap:
+:query_available_tap:
 No available tap was found (searched tap0 to tap999)
 /END/
 
