@@ -423,7 +423,7 @@ lock_init() {
         *locked*) return $(THROW 11 _text "PID: $_lpid holds a temporary lock. Try again.") ;;
         free:) return 0 ;;
         pass:*) : ;;
-        free:*) mute ln -s $_newpid.$_up $D_LOCK/pidfile || { _lpid=${_ltok%%.*}
+        free:*) mute ln -s $_newpid.$_up $D_LOCK/pidfile || { _lpid=${_ltok%%.*} \
                     || return $(THROW 11 _text "PID: $_lpid holds a temporary lock. Try again.") ;}
         ;;
         stale:*) _lock_recover_stale_primary \
