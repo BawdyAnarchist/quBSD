@@ -148,8 +148,8 @@ main_init() {
     local _fn="main_init" _try
     trap_init
     for _try in 1 2 3 ; do
-        [ $_try -lt 3 ] && quiet lock_init && break
-        [ $_try -eq 3 ] && { quiet lock_init && break || return $(THROW $?) ;}
+        [ $_try -lt 3 ] && lock_init && break
+        [ $_try -eq 3 ] && { lock_init && break || return $(THROW $?) ;}
         sleep 1
     done
 }

@@ -60,7 +60,7 @@ main_init() {
     local _fn="main_init" _ppid
     _ppid=$(query_ppid)
     trap_init
-    quiet lock_init $_ppid || return $(THROW $?)
+    lock_init $_ppid || return $(THROW $?)
     append TRAP "lock_release $_ppid"
 }
 

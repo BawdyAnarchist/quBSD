@@ -227,7 +227,7 @@ main() {
 
     # Initialization
     trap_init
-    quiet lock_init $$ || return $(THROW $?)
+    lock_init $$ || return $(THROW $?)
     append TRAP "lock_release $$"
     parse_args "$@" || return $(THROW $?)
 
