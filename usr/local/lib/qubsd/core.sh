@@ -1,12 +1,13 @@
 #!/bin/sh
 
-# This library implements a context blind, portable, flow control framework. Except for the use of
-# `local` and `date`, it is POSIX compliant shell. It enables the following functionality:
+# This library implements a context blind, portable, flow control framework. Except for
+# the use of `local`, it is POSIX compliant shell. It enables the following functionality:
 #     - Delayed execution command composition, with dry-run/verbose semantics for command inspection
 #     - Diagnostic tooling that can return stdout even from within a subshell, or write a log file
 #     - Simplified output redirection that eliminates end-of-line output redirection verbosity
 #     - Messaging system that enables stack tracing, user messages/warnings, and compiled error logs
 #     - Compositional trap system with push/pop semantics, and automated mktemp/mkfifo handling
+#     - Atomic locking with atomic robust stale recovery, and sandboxxed race consequences
 
 #############################################  USAGE  ##############################################
 
@@ -16,7 +17,8 @@
 #     $MSGS - File(s) to search for messages. Recommend
 #         "/path/lib*.msg /path/$(basename $0).msg"
 #     $D_QTMP - tmp or tmpfs directory/mountpoint to use for mktemp and mkfifo
-#     $D_LOCK - Directory that will act as the primary lock, and pidfile of lock owner
+#     $D_LOCK - Directory that will act as the primary lock, and pidfile of lock owner. It must
+#         be emptied at boot (tmpfs, /var/run), because the lock is stamped with the uptime
 #     $LOG_FILE   - File to write inline LOG outputs
 #     $DEBUG_FILE - File to write the DEBUG output
 #     $FD_PROBE   - File descriptor to use for subshell-robuts diagnostics
@@ -310,22 +312,43 @@ make_fifo() {
 # the 2nd lock can also race; thus, they must fail/exit after `rm`. This atomically prevents removal
 # of a valid primary lock, while mitigating negative effects of racing for removing the 2nd lock.
 
-# The pidfile is a symlink whose target is the owner's PID. `ln -s` is atomic, and fails if pidfile
-# already exists; thus a lock never appears without its PID. A stale pidfile is replaced with `mv`,
-# from inside the 2nd lockdir. If the 2nd lock was cleared by another script, there's nothing to mv.
+# Locking takes the atomic form: `ln -s <PID>.<UPTIME>` (fails if pidfile exists). A stale pidfile
+# is replaced by a pidfile stored in the 2nd lockdir during stale recovery, with `mv`.
 
+# UPTIME is `ps -o etime`, age of PID 1 when lock was made. POSIX, monotonic, and immunte to date/
+# ntp changes. A reused PIDs are necessarily younger than pidfile; thus, a lockfile older than its
+# PID is stale. If age can't be read, stale check falls back to PID existence.
 
 ####################################################################################################
 
-# Prints back to caller one of: free|pass|locked|stale. "free vs pass" distinguishes between
-# whether the lock_init caller should try to ln vs accept an existing lock and not ln.
-# Side effects: Creates the lock_break directory in the case of a stale lock.
-_lock_status() {
-    local _fn="_lock_status" _ppid=$$ _lpid2= _ino= _ino2=
+# Prints seconds PID $1 has been alive, or nothing if that cant be determined. `etime` is POSIX, and
+# has the form: [[dd-]hh:]mm:ss. This is monotonic relative to PID1, and immune to date/ntp changes.
+_lock_age() {
+    local _fn="_lock_age"
+    hush ps -o etime= -p "$1" | awk -F'[-:]' '
+        !/^ *(([0-9]+-)?[0-9]+:)?[0-9]+:[0-9]+ *$/ { exit }  # Unreadable. Print nothing
+        { secs = $NF + 60 * $(NF-1)
+          if (NF > 2) secs += 3600 * $(NF-2)
+          if (NF > 3) secs += 86400 * $(NF-3)
+          print secs ; exit }'
+}
 
-    [ -z "$_lpid" ] && printf "%b" "free" && return 0  # No pidfile. Automatic pass
+# Prints: free|pass|locked|stale. "free|pass" distinguishes availability for a new lock VS
+# permission to pass an existing lock. Dynamically scoped: _ltok _lpid _lup _up _age _mono
+_lock_get_status() {
+    local _fn="_lock_status" _ppid=$$ _slack=2 _lage=
+
+    [ -z "$_ltok" ] && printf "%b" "free" && return 0  # No pidfile. Automatic pass
 
     if mute ps -p "$_lpid" ; then
+        # A reused PIDs is necessarily younger than the pidfile, indicating staleness. Also a lock
+        # newer than uptime (pre boot lock). etime is in sec, so _slack=2 absorbs rounding error
+        if [ "$_mono" ] ; then
+            _lage=$(( _up - _lup ))
+            { [ "$_lage" -gt $(( _age + _slack )) ] || [ "$_lage" -lt "-$_slack" ] ;} \
+                && printf "%b" "stale" && return 0
+        fi
+
         # PID running is not stale. Check for ancestors, and print status back to caller
         # Prefer to test strings for _ppid, in case of ps errors
         while [ "$_ppid" ] && [ ! "$_ppid" = "1" ] && [ ! "$_ppid" = "0" ] ; do
@@ -334,72 +357,78 @@ _lock_status() {
         done
         printf "%b" "locked"
     else
-        if ! mute mkdir $D_LOCK/lock_break ; then
-            # lock_break should lives only milliseconds. Same inode > 1 sec means its holder died
-            _ino=$(hush ls -di $D_LOCK/lock_break | awk '{print $1}')
-            [ "$_ino" ] || { printf "%b" "stale_locked" ; return 0 ;}
-            sleep 1
-            _ino2=$(hush ls -di $D_LOCK/lock_break | awk '{print $1}')
-            [ "$_ino" = "$_ino2" ] && hush rm -rf $D_LOCK/lock_break  # Remove stale lock_break
-            printf "%b" "stale_locked"  # Races dont matter if always exit after stale 2nd lock
-            return 0
-        fi
-
-        # Stage new pidfile in lock_break. If another script clears lock_break, this goes with it.
-        # Must stay above the _lpid2 check, else a stalled script could mv over a valid lock
-        mute ln -s ${_newpid:-$$} $D_LOCK/lock_break/$$.pid
-
-        # Assume PID change is another script who won the race to clear and replace the PID/lock
-        _lpid2=$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')
-        if [ "$_lpid" = "$_lpid2" ] ; then
-            printf "%b" "stale"
-        else
-            rm -rf $D_LOCK/lock_break
-            printf "%b" "locked"
-        fi
-        return 0
+        printf "%b" "stale"
     fi
     return 0
 }
 
-# Locking entry point. Checks for stale PID, or matching PID in $$ ancestor tree before failing.
-# If there is no lock, make a new one with passed PID. PID is required in that case.
-# prints the pidfile PID back to the caller, for better decision capacity by the caller.
+# Replaces a stale pidfile with a new one, from inside of the 2nd lock (lock_break). A failure
+# means that another script is contesting the recovery; thus, the caller must THROW and exit.
+# Dynamically scoped from lock_init: _newpid _ltok _up
+_lock_recover_stale_primary() {
+    local _fn="_lock_recover_stale_primary" _newtok="${_newpid:-$$}.$_up" _ltok2= _ino= _ino2=
+
+    if ! mute mkdir $D_LOCK/lock_break ; then
+        # lock_break should lives only milliseconds. Same inode > 1 sec means its holder died
+        _ino=$(hush ls -di $D_LOCK/lock_break | awk '{print $1}')
+        [ "$_ino" ] || return 1
+        sleep 1
+        _ino2=$(hush ls -di $D_LOCK/lock_break | awk '{print $1}')
+        [ "$_ino" = "$_ino2" ] && hush rm -rf $D_LOCK/lock_break  # Remove stale lock_break
+        return 1  # Races dont matter if always exit after stale 2nd lock
+    fi
+
+    # Stage new pidfile in lock_break. If another script clears lock_break, this goes with it.
+    # Must stay above the _ltok2 check, else a stalled script could mv over a valid lock
+    mute ln -s $_newtok $D_LOCK/lock_break/$$.pid
+
+    # Assume PID change is another script who won the race to clear and replace the PID/lock
+    _ltok2=$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')
+    [ "$_ltok" = "$_ltok2" ] || { rm -rf $D_LOCK/lock_break ; return 1 ;}
+
+    # mv is atomic. It swaps the stale pidfile for ours, or fails if lock_break was cleared.
+    # Re-read, in case a stalled script also staged its pidfile in this lock_break
+    mute mv -f $D_LOCK/lock_break/$$.pid $D_LOCK/pidfile
+    rm -rf $D_LOCK/lock_break
+    _ltok2=$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')
+    [ "$_ltok2" = "$_newtok" ] && return 0  # Successfully replaced lock with new PID
+    return 1
+}
+
+# Lock entry point. Negotiates decision tree based on available lock information.
+# Returns success for passing an approved lock or making a new lock; return 11 on any failure.
 lock_init() {
-    local _fn="lock_init" _newpid="$1" _lpid= _status=
+    local _fn="lock_init" _newpid="$1" _ltok= _lpid= _lup= _up= _age= _mono= _status=
 
     # Sanitize _newpid
     [ "$_newpid" ] && { printf "%s\n" "$_newpid" | grep -Eqs '^[0-9]+$' \
         || return $(THROW 7 _text "Numeric PID is required to make a new lock") ;}
 
-    # Acquire primary decision tree data for lock/stale handling
-    _lpid=$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')
-    _status=$(_lock_status)
-    printf "%s\n" "$_lpid"
+    # Acquire primary decision tree data for lock/stale handling. The pidfile holds: PID.UPTIME
+    _ltok=$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')
+    _lpid=${_ltok%%.*}
+    _lup=${_ltok#"$_lpid"}
+    _lup=${_lup#.}
+    case $_lup in *[!0-9]*) _lup= ;; esac  # Not a number, is the same as not having one
 
+    # Uptime must be read before the age of the lock PID; thus a delay only favors the lock owner.
+    # Without all three numbers, there is no monotonic comparison. Only: does the PID exist
+    _up=$(_lock_age 1)
+    [ "$_lpid" ] && _age=$(_lock_age "$_lpid")
+    [ "$_up" ] && [ "$_lup" ] && [ "$_age" ] && _mono=true
+
+    # Decision tree after acquiring the current status of the lock
+    _status=$(_lock_get_status)
     case $_status:$_newpid in
-        # Simple branches. Either locked, or free to pass
-        *locked*) return $(THROW 11 _text "Temporary lock is in place, try again.") ;;
-        free:|pass:*) return 0 ;;  # Either -m not passed, or lock is in place but owned by ancestor
-
-        # _newpid branches require more careful handling, particularly when replacing stale lock
-        free:*)
-            # Others may see the empty dir, but only pidfile is the lock. ln -s decides the winner
-            mute ln -s $_newpid $D_LOCK/pidfile || return $(THROW 11 _text "Lock is in place")
-            return 0
+        *locked*) return $(THROW 11 _text "PID: $_lpid holds a temporary lock. Try again.") ;;
+        free:) return 0 ;;
+        pass:*) : ;;
+        free:*) mute ln -s $_newpid.$_up $D_LOCK/pidfile \
+                    || return $(THROW 11 _text "PID: $_lpid holds a temporary lock. Try again.")
         ;;
-        stale:*)
-            # mv is atomic. It swaps the stale pidfile for ours, or fails if lock_break was cleared.
-            # Re-read, in case a stalled script also staged its pidfile in this lock_break
-            mute mv -f $D_LOCK/lock_break/$$.pid $D_LOCK/pidfile
-            rm -rf $D_LOCK/lock_break
-            _lpid=$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')
-            if [ "$_lpid" = "${_newpid:-$$}" ] ; then
-                [ "$_newpid" ] || rm -f $D_LOCK/pidfile  # Without -m, just clear the stale lock
-                return 0  # Successfully replaced lock with new PID
-            else
-                return $(THROW 11 _text "Lock was broken but failed to acquire new lock")
-            fi
+        stale:*) _lock_recover_stale_primary \
+                    || return $(THROW 11 _text "Clearing stale lock with PID: $_lpid. Try again.")
+            [ "$_newpid" ] || { rm -f $D_LOCK/pidfile ; return 0 ;}  # No new lock, just clear stale
         ;;
     esac
     return 0
@@ -407,8 +436,9 @@ lock_init() {
 
 # Remove the lock only if it belongs to PID (default $$). Safe in TRAP, even after a `pass`.
 lock_release() {
-    local _fn="lock_release" _pid="${1:-$$}"
-    [ "$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')" = "$_pid" ] && rm -f $D_LOCK/pidfile
+    local _fn="lock_release" _pid="${1:-$$}" _ltok=
+    _ltok=$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')
+    [ "${_ltok%%.*}" = "$_pid" ] && rm -f $D_LOCK/pidfile
     return 0
 }
 
