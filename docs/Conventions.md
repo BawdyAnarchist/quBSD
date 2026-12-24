@@ -46,22 +46,34 @@ Implements the core part of the quBSD framework. It's context blind, portable, a
 
 ### core functions
 THROW has the form:
-` || return $(THROW _code message_id "$data" "$data2" ...)`   # \_code is defined in docs/fault\_matrix.txt ; message\_id lives in lib/qubsd/messages
-` || return $(THROW 1 _generic "Specific message to write to $ERR")`
+` || return $(THROW _code _msg_key "$data" "$data2" ...)`   # \_code is defined in docs/fault\_matrix.txt ; \_msg\_key lives in lib/qubsd/messages
+` || return $(THROW 1 _text "Specific message to write to $ERR")`
 ` || return $(THROW $?)` # Percolates failures from below without changing the return code
-Function TRACE depends on the `local _fn="funct_name"` convention.
+Stack tracing (TRACE=true) depends on the `local _fn="funct_name"` convention.
 
 PASS ignores specific return codes when the caller knows they're acceptable:
 `my_funct || PASS "11,116" || return $(THROW $?)` # Comma separated for PASS "$1"
 
 TRY is for moments when you know a \_CMDS line might fail in `execute_commands`, but you do not wish to exit the script with error. Otherwise, *any failure in exec_cmd() will cause the entire script to exit*.
 
-A function that ran correctly, but whose answer is "no/none" (predicates `is_*`, queries that found nothing, a declined prompt, "no new snapshot needed") uses a plain `return 254`. It is not a fault: no message, and never THROWn (THROW 254 is a DEVEL error). The caller decides whether that answer is a fault, and if so, THROWs its own code and message. Everything else that fails is `THROW 1 <msg>`, unless a caller must branch on it (see docs/fault\_matrix.txt).
+MSG can be used to print messages immediately for the user, or to add a message silently to ERR for later use.
 
 Main should have the form:
-`main "$@" || FATAL`
+`main "$@" || FATAL`. This provides the final leg of code percolation and error propgation fully up the stack.
 
-MSG can be used to print messages immediately for the user, or to add a message silently to ERR for later use.
+### fault\_matrix
+Return codes comprise a minimal data structure with dual purpose. Most importantly it simplifies branching via specific errors. When not used for branching, the core subsystems are regarded as fundamental enough to merit their own fault types, if nothing else for standardization and expansion potential. Fault code guidance:
+
+**0-2 reserved for BSD\nix** - Standard usage. Return 1 is generally the quBSD default, when no other code applies.
+**3-9,127 DEVEL (developer)** - Faults that only a developer (not a user) could've caused. Mostly function misuse. Note that 127 is unix "not found."
+**10-39 core subsystems** - Legitimate subsystem failures such as exec\_cmd lock\init failure. Broad query fault types might find their way here in the future.
+**40-119 assert.sh** - Every single syntax assertion receives its own return code. It's unforseeable which assertions might need specific switches in future expansion, or future efficiency/correctness improvements. As such, one code per assertion function, is mandatory.
+**120-169, reserved for BSD/nix**
+**170-253 validate.sh** - Three level validation(1-3):
+1. Pure syntax assertion. Use the assert functions and percolate the code, ie: `THROW $?`
+2. Static config errors. Use a unique code, *per validate function* for each level 2 fault.
+3. Runtime conflicts. Again, use a unique code *per validate function* that does not overlap the level 2 code.
+**254** - A function which ran correctly and whos response is negative/not-found/empty. That includes empty query results, a declined prompt, and `is_*` predicates responding in the negative. Always `return 254`, never `THROW 254`, as it's not a fault (doing so will trigger a DEVEL error). Only the caller should decide to THROW, with a corresponding code/msg.
 
 ### core messages
 Generally speaking we prefer inline comments with the lookup key and form: `THROW X _text "inline message"`. However, when messages get reused, need special formatting, or are too long for inline commenting, move the message into one of the \*.msg files. All usage messages belong in the \*.msg files.
@@ -70,6 +82,13 @@ Generally speaking we prefer inline comments with the lookup key and form: `THRO
 
 **lib_common.msg** - Messages that get reused across multiple libraries/scripts. They're denoted as being common because they start with a leading \_underscore. No other message types get a leading underscore. Most DEVEL: messages are here with codes: `_dev`, but it's possible to have them in other parts of the code too, in which case if they're not common, they will have no leading underscore.
 **lib_assert.msg and lib_validate.msg** - While these libs do have supplementary assertions/validations, they primarily deal with parameters. The simplification and standardization preference here is to make the message code exactly the same name as the function, so that `THROW X $_fn` calls the message. Use `$_fn,msg_name` if the caller needs multiple THROW/MSG calls.
+
+### lock\_init subsystem
+We deploy a dual lock, and dual stale-detection mechanism that vastly reduces the possibility of racing and staleness. With this system, the user should never need to manually deconflict a race, or remove a stale lock.
+
+Primary lock has the atomic form: `ln -s <PID> pidfile`. Upon failure the PID must still be running; else is deemed to be stale, whereby a second lock is placed, claiming ownership of clearing the stale lock. This should take just tens of milliseconds; however, the 2nd lock could still hypothetically become stale.
+
+Thus, if the 2nd lock fails we sleep for 1 sec, and if the 2nd lock still exists, it's deemed to also be stale. Both primary and secondary locks are immediately removed, and the function returns failure. Due to the tiny (but present) possibility of racing to clear primary/secondary stale locks, the caller MUST THROW and exit on this failure. Inform the user to try again.
 
 
 ## Library Notes
