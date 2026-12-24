@@ -1,13 +1,13 @@
 #!/bin/sh
 
-# This library implements a context blind, portable, flow control framework. Except for
-# the use of `local`, it is POSIX compliant shell. It enables the following functionality:
+# This library implements a context blind, portable, flow control framework. Except for the use
+# of `local` (and ELAPSED), it is POSIX compliant shell. It enables the following functionality:
 #     - Delayed execution command composition, with dry-run/verbose semantics for command inspection
 #     - Diagnostic tooling that can return stdout even from within a subshell, or write a log file
 #     - Simplified output redirection that eliminates end-of-line output redirection verbosity
 #     - Messaging system that enables stack tracing, user messages/warnings, and compiled error logs
 #     - Compositional trap system with push/pop semantics, and automated mktemp/mkfifo handling
-#     - Atomic locking with atomic robust stale recovery, and sandboxxed race consequences
+#     - Atomic locking with atomic robust stale recovery, and sandboxed race consequences
 
 #############################################  USAGE  ##############################################
 
@@ -315,8 +315,8 @@ make_fifo() {
 # Locking takes the atomic form: `ln -s <PID>.<UPTIME>` (fails if pidfile exists). A stale pidfile
 # is replaced by a pidfile stored in the 2nd lockdir during stale recovery, with `mv`.
 
-# UPTIME is `ps -o etime`, age of PID 1 when lock was made. POSIX, monotonic, and immunte to date/
-# ntp changes. A reused PIDs are necessarily younger than pidfile; thus, a lockfile older than its
+# UPTIME is `ps -o etime`, age of PID 1 when lock was made. POSIX, monotonic, and immune to date/
+# ntp changes. A reused PID is necessarily younger than pidfile; thus, a lockfile older than its
 # PID is stale. If age can't be read, stale check falls back to PID existence.
 
 ####################################################################################################
@@ -336,12 +336,12 @@ _lock_age() {
 # Prints: free|pass|locked|stale. "free|pass" distinguishes availability for a new lock VS
 # permission to pass an existing lock. Dynamically scoped: _ltok _lpid _lup _up _age _mono
 _lock_get_status() {
-    local _fn="_lock_status" _ppid=$$ _slack=2 _lage=
+    local _fn="_lock_get_status" _ppid=$$ _slack=2 _lage=
 
     [ -z "$_ltok" ] && printf "%b" "free" && return 0  # No pidfile. Automatic pass
 
     if mute ps -p "$_lpid" ; then
-        # A reused PIDs is necessarily younger than the pidfile, indicating staleness. Also a lock
+        # A reused PID is necessarily younger than the pidfile, indicating staleness. Also a lock
         # newer than uptime (pre boot lock). etime is in sec, so _slack=2 absorbs rounding error
         if [ "$_mono" ] ; then
             _lage=$(( _up - _lup ))
@@ -423,8 +423,8 @@ lock_init() {
         *locked*) return $(THROW 11 _text "PID: $_lpid holds a temporary lock. Try again.") ;;
         free:) return 0 ;;
         pass:*) : ;;
-        free:*) mute ln -s $_newpid.$_up $D_LOCK/pidfile \
-                    || return $(THROW 11 _text "PID: $_lpid holds a temporary lock. Try again.")
+        free:*) mute ln -s $_newpid.$_up $D_LOCK/pidfile || { _lpid=${_ltok%%.*}
+                    || return $(THROW 11 _text "PID: $_lpid holds a temporary lock. Try again.") ;}
         ;;
         stale:*) _lock_recover_stale_primary \
                     || return $(THROW 11 _text "Clearing stale lock with PID: $_lpid. Try again.")

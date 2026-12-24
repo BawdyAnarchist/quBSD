@@ -148,7 +148,7 @@ main_init() {
     local _fn="main_init" _try
     trap_init
     for _try in 1 2 3 ; do
-        [ $_try -lt 3 ] && lock_init && break
+        [ $_try -lt 3 ] && mute lock_init && break  # Prevent ERR reporting until 3rd failed attempt
         [ $_try -eq 3 ] && { lock_init && break || return $(THROW $?) ;}
         sleep 1
     done

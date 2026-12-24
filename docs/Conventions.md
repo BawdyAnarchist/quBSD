@@ -90,7 +90,7 @@ Usage: `lock_init || return $(THROW $?)`. Success indicates: not locked, locked 
 
 Primary lock has the atomic form: `ln -s <PID>.<UPTIME> pidfile`. PID is the lock owner, and UPTIME is PID 1 uptime. Upon lock detection, stale checks are run. If the PID is not running, it's stale. If the PID is running, but younger than the pidfile lock time, it is stale (reused PID in that case). If stale, a second lock is placed, claiming ownership of clearing the stale lock. This should take just tens of milliseconds; however, the 2nd lock could still hypothetically become stale.
 
-Thus, if the 2nd lock fails we sleep for 1 sec, and if the 2nd lock still exists, it's deemed to also be stale. Both primary and secondary locks are immediately removed, and the function returns failure. Due to the tiny (but present) possibility of racing to clear primary/secondary stale locks, the caller MUST THROW and exit on this failure. Inform the user to try again.
+Thus, if the function fails to acquire the 2nd lock, it sleeps for 1 sec, and if it still exists, is deemed to also be stale. The 2nd lock is removed, and the function returns failure. Due to the tiny (but present) possibility of racing to clear the 2nd lock, the caller MUST THROW and exit on this failure. Neither should this function attempt to clear the primary lock. The next script to call `lock_init` will clear the primary if stale.
 
 
 ## Library Notes
