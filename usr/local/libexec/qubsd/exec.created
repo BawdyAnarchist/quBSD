@@ -16,14 +16,14 @@ main() {
 
     # Entry validation/setup
     _CELL=$1
-    RT_CTX=$D_RUNTM/$_CELL/ctx.conf
+    _0_RT_CTX=$D_RUNTM/$_CELL/ctx.conf
     assert_cellname "$_CELL" || return $(THROW $?)
     append TRAP "$QLEXEC/exec.release $_CELL $2"   # Cleanup mounts and runtime
 
     # Business. Run the overlay trapdoor. Jail/bhyve share a merged network construction composition
-    mute ctx_load_file $RT_CTX || return $(THROW $?)
+    mute ctx_load_file $_0_RT_CTX _0_ || return $(THROW $?)
     append _CMDS "TRY jexec -l -U root $_CELL /bin/sh -c '/tmp/qb_prestart.sh --trapdoor' $FD_PROBE>&-"
-    compose_network_construction_cmds $_CELL || return $(THROW $?)
+    compose_network_construction_cmds $_CELL _0_ || return $(THROW $?)
     compose_resolvconf_cmds  # resolvconf needs one more update now that jail and network are running
     execute_commands "$_CMDS" || return $(THROW $?)
 

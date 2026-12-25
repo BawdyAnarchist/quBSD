@@ -47,7 +47,7 @@ life_stop_cell() {
 ########################################  BHYVE FUNCTIONS  ########################################
 ###################################################################################################
 
-# VM analogs of the jail exec.* scripts, in the order that exec.bhyve calls them: <cell> [pfx].
+# VM analogs of the jail exec.* scripts, in the order that exec.bhyve calls them: <cell> <pfx>.
 # Each composes, then executes, its own _CMDS. All but prepare, expect a loaded runtime context.
 
 # Analog of exec.prepare. Runtime context, stale cleanup, and datasets handed over for launch
@@ -131,6 +131,7 @@ life_bhyve_created() {
 life_bhyve_prestop() {
     local _fn="life_bhyve_prestop" _cell="$1" _pfx="$2"
     assert_cellname "$_cell" || return $(THROW $?)
+    assert_pfx "$_pfx" || return $(THROW $?)
     unset _CMDS
 
     [ -e "/dev/vmm/$_cell" ] && append _CMDS "hush bhyvectl --vm=$_cell --destroy || PASS 1"

@@ -4,13 +4,13 @@ resolve_runtime_context() {
     local _fn="resolve_runtime_context"
 
     # Load runtime context. 'exec' caller shouldn't exist, if it does, it's stale
-    mute ctx_load_file $RT_CTX   # Dont care if it fails, and dont want an $ERR if it fails
-    [ "$OWNER" = "exec" ] && rm -f $RT_CTX && unset OWNER
+    mute ctx_load_file $_0_RT_CTX _0_   # Dont care if it fails, and dont want an $ERR if it fails
+    [ "$_0_OWNER" = "exec" ] && rm -f $_0_RT_CTX && unset _0_OWNER
 
     # If OWNER is empty, then qb isnt coordinating, and `jail` must initialize the runtime context
-    if [ -z "$OWNER" ] ; then
+    if [ -z "$_0_OWNER" ] ; then
         # p_dsets are cloned from rootenv, disps from their template. They might not yet exist
-        ctx_bootstrap_cell -l 3 -p 176,180 -r $_CELL || return $(THROW $?)
+        ctx_bootstrap_cell -l 3 -p 176,180 -r $_CELL _0_ || return $(THROW $?)
     fi
     return 0
 }
@@ -19,23 +19,23 @@ compose_prepare_cmds() {
     local _fn="compose_prepare_cmds" _mounts _mounted
 
     # Extra safety mechanism to prevent lingering mounts or cleanup rare kill -9
-    [ "$R_MNT" ] && _mounts=$(mount | grep -Eo "$R_MNT/[^[:blank:]]+" | tr '\n' ' ')
+    [ "$_0_R_MNT" ] && _mounts=$(mount | grep -Eo "$_0_R_MNT/[^[:blank:]]+" | tr '\n' ' ')
     [ "$_mounts" ] && append _CMDS "umount -f $_mounts"
 
     # If the persist dataset was found (has P_MNT), then make sure its mounted
-    if [ "$P_MNT" ] ; then
-        _mounted=$(u_echo_grep "$DATASETS" "$P_DSET" | awk '{print $3}')
+    if [ "$_0_P_MNT" ] ; then
+        _mounted=$(u_echo_grep "$DATASETS" "$_0_P_DSET" | awk '{print $3}')
 
         # Handles both mount and encryption password
         if [ ! "$_mounted" = "yes" ] ; then
             is_needpop \
-                && append _CMDS "op_create_popup -c \"zfs mount -l $P_DSET\"" \
-                || append _CMDS "zfs mount -l $P_DSET"
+                && append _CMDS "op_create_popup -c \"zfs mount -l $_0_P_DSET\"" \
+                || append _CMDS "zfs mount -l $_0_P_DSET"
         fi
     fi
 
     # Guarantee basic persistence directories. mkdir is idempotent
-    [ "$P_MNT" ] && append _CMDS "hush mkdir -p $P_MNT/$OV $P_MNT/home"
+    [ "$_0_P_MNT" ] && append _CMDS "hush mkdir -p $_0_P_MNT/$OV $_0_P_MNT/home"
 }
 
 compose_commands() {
@@ -44,13 +44,13 @@ compose_commands() {
     compose_prepare_cmds
 
     # Only clone/reclone for non-rootjails. Otherwise we'll destroy the rootjail
-    if [ ! "$CLASS" = "rootjail" ] ; then
-        compose_reclone_root_cmds $_CELL || return $(THROW $?)
+    if [ ! "$_0_CLASS" = "rootjail" ] ; then
+        compose_reclone_root_cmds $_CELL _0_ || return $(THROW $?)
     fi
 
     # Only clone/reclone for dispjails. Otherwise we'll destroy the appjail persistent data
-    if [ "$CLASS" = "dispjail" ] ; then
-        compose_reclone_persist_cmds $_CELL || return $(THROW $?)
+    if [ "$_0_CLASS" = "dispjail" ] ; then
+        compose_reclone_persist_cmds $_CELL _0_ || return $(THROW $?)
     fi
 }
 
@@ -71,9 +71,9 @@ main() {
 
     # Entry validation/setup
     _CELL=$1
-    RT_CTX=$D_RUNTM/$_CELL/ctx.conf
+    _0_RT_CTX=$D_RUNTM/$_CELL/ctx.conf
     assert_cellname "$_CELL" || return $(THROW $?)
-    append TRAP "rm -rf $RT_CTX"   # RT_CTX might already exist. Remove on failure
+    append TRAP "rm -rf $_0_RT_CTX"   # RT_CTX might already exist. Remove on failure
 
     # Business
     resolve_runtime_context   || return $(THROW $?)

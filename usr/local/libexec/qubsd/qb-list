@@ -59,8 +59,8 @@ parse_args() {
     # Validate _CELL (_level 2 is downward-scoped, the cell must exist). Bootstrap then provides
     # its PARAMS with the defaults already resolved, and caches its zfs datasets
     if [ "$_CELL" ] ; then
-        validate_cellname "$_CELL" || return $(THROW $?)
-        ctx_bootstrap_cell $_CELL  || return $(THROW $?)
+        validate_cellname "$_CELL"    || return $(THROW $?)
+        ctx_bootstrap_cell $_CELL _0_ || return $(THROW $?)
     fi
     return 0
 }
@@ -82,15 +82,15 @@ list_params() {
 
     elif [ "$_PARAM" ] ; then
         # One _PARAM, of one cell
-        echo "$_CELL $_PARAM $(ctx_get $_PARAM)"
+        echo "$_CELL $_PARAM $(ctx_get _0_$_PARAM)"
 
     elif [ -z "$_SNAPS" ] ; then
         # All PARAMS of one cell. They can be quite long, so [-s] prioritizes only the snapshots.
         # Make special notation of lines which source from the default, vs directly. In C locale
         # `#default' sorts above any cellname, which puts the cell's own lines at the bottom
-        for _param in $(printf '%s\n' "$PARAMS_TYPE" | tr ',' '\n' | sort -u) ; do
-            grep -Eqs "^$_param=" $QCONF && _who="$_CELL" || _who="#default"
-            echo "$_who $_param $(ctx_get $_param)"
+        for _param in $(printf '%s\n' "$_0_PARAMS_TYPE" | tr ',' '\n' | sort -u) ; do
+            grep -Eqs "^$_param=" $_0_QCONF && _who="$_CELL" || _who="#default"
+            echo "$_who $_param $(ctx_get _0_$_param)"
         done | LC_ALL=C sort
     fi
     return 0
@@ -104,8 +104,8 @@ list_zfs() {
     [ "$_ZFS" ] && [ "$DATASETS" ] && printf '%s\n' "$DATASETS"
 
     if [ "$_SNAPS" ] ; then
-        hush query_rootsnaps $R_DSET     # hush, because a missing dataset is not an error here
-        hush query_persistsnaps $P_DSET
+        hush query_rootsnaps $_0_R_DSET     # hush, because a missing dataset is not an error here
+        hush query_persistsnaps $_0_P_DSET
         printf '%s\n' "$ROOTSNAPS" "$PERSISTSNAPS" | awk 'NF {print $1}'
     fi
     return 0

@@ -5,16 +5,16 @@ compose_cleanup_cmds() {
     local _fn="compose_cleanup_cmds" _mounts _encroot _proc
 
     # Extra safety mechanism to prevent lingering mounts or cleanup rare kill -9
-    [ "$R_MNT" ] && _mounts=$(mount | grep -Eo "$R_MNT/[^[:blank:]]+" | tr '\n' ' ')
+    [ "$_0_R_MNT" ] && _mounts=$(mount | grep -Eo "$_0_R_MNT/[^[:blank:]]+" | tr '\n' ' ')
     [ "$_mounts" ] && append _CMDS "TRY umount -f $_mounts"  # Dont pollute stdout with umount fail
 
     # Clean up the jail's /var/run directory
     append _CMDS "hush rm -rf $D_RUNTM/$_CELL"
 
     # Determine the mount status of the persistence
-    if [ "$P_MNT" ] ; then
-        _encroot=$(zfs list -o encryptionroot $P_DSET)
-        [ "$_encroot" = "$P_DSET" ] && append _CMDS "zfs umount -u $P_DSET"
+    if [ "$_0_P_MNT" ] ; then
+        _encroot=$(zfs list -o encryptionroot $_0_P_DSET)
+        [ "$_encroot" = "$_0_P_DSET" ] && append _CMDS "zfs umount -u $_0_P_DSET"
     fi
 
     # If dhcp is never found for, exec.poststart runs forever, and stays even after jail -r
@@ -29,16 +29,16 @@ compose_commands() {
     compose_cleanup_cmds
 
     # Only clone/reclone for non-rootjails. Otherwise we'll destroy the rootjail
-    if [ ! "$CLASS" = "rootjail" ] ; then
-        compose_reclone_root_cmds $_CELL || return $(THROW $?)
+    if [ ! "$_0_CLASS" = "rootjail" ] ; then
+        compose_reclone_root_cmds $_CELL _0_ || return $(THROW $?)
     fi
 
     # Only destroy persistent for dispjails. Disps have no P_MNT after reclone.
-    if [ "$CLASS" = "dispjail" ] ; then
-        compose_reclone_persist_cmds $_CELL || return $(THROW $?)
+    if [ "$_0_CLASS" = "dispjail" ] ; then
+        compose_reclone_persist_cmds $_CELL _0_ || return $(THROW $?)
     else
         # Fork and silence to reduce user lag. No libs avail after fork
-        [ -d "$P_MNT" ] && append _CMDS "exec chflags -fR noschg $P_MNT > /dev/null 2>&1"
+        [ -d "$_0_P_MNT" ] && append _CMDS "exec chflags -fR noschg $_0_P_MNT > /dev/null 2>&1"
     fi
 }
 
@@ -50,12 +50,12 @@ main() {
 
     # Entry validation/setup
     _CELL=$1
-    RT_CTX=$D_RUNTM/$_CELL/ctx.conf
+    _0_RT_CTX=$D_RUNTM/$_CELL/ctx.conf
     assert_cellname "$_CELL" || return $(THROW $?)
     append TRAP "rm -rf $D_RUNTM/$_CELL"
 
     # Business. Level 2 bootstrap to avoid validation conflicts with current runtime (level 3)
-    mute ctx_load_file $RT_CTX || ctx_bootstrap_cell -l 2 -r $_CELL || return $(THROW $?)
+    mute ctx_load_file $_0_RT_CTX _0_ || ctx_bootstrap_cell -l 2 -r $_CELL _0_ || return $(THROW $?)
     compose_commands           || return $(THROW $?)
     execute_commands "$_CMDS"  || return $(THROW $?)
     return 0

@@ -35,8 +35,8 @@ parse_args() {
     : ${_CELL:=$(query_xwin_cellname)}   # If no cell provided, grab from active window
     : "${_USER:=$_CELL}"      # If no user provided, assume same as cellname
 
-    assert_cellname "$_CELL"  || return $(THROW $?) # Necessary sanitization for getopts weirdness
-    ctx_bootstrap_cell $_CELL || return $(THROW $?)
+    assert_cellname "$_CELL"      || return $(THROW $?) # Necessary sanitization for getopts weirdness
+    ctx_bootstrap_cell $_CELL _0_ || return $(THROW $?)
 }
 
 # Tests if the proposed _cmd provided by the user is an x11 app (and thus needs a window)
@@ -92,10 +92,10 @@ _resolve_runtime_variables() {
     # Resolve remaining variables that may not be clear just yet
     [ "$_POPUP" ] && _UCMD=$(op_create_popup -im "Enter command for $_CELL\\\n$_USER@$_CELL: # ")
     [ -n "$_COMPAT" ] && _resolve_compat_vars
-    [ "$_SHELL" ] || _SHELL=$(query_cell_shell $_CELL $_USER) || return $(THROW $?)
+    [ "$_SHELL" ] || _SHELL=$(query_cell_shell $_CELL _0_ $_USER) || return $(THROW $?)
 
     # Make sure the user has a home directory
-    [ ! "$_USER" = "root" ] && [ ! -d "$R_MNT/home/$_USER" ] && [ ! -d "$P_MNT/home/$_USER" ] \
+    [ ! "$_USER" = "root" ] && [ ! -d "$_0_R_MNT/home/$_USER" ] && [ ! -d "$_0_P_MNT/home/$_USER" ] \
         && return $(THROW 1 no_home "$_USER")
 
     # If no XENV was explicitly passed, then see if _UCMD (if given), is an X11 app
@@ -114,8 +114,8 @@ _resolve_socket() {
         same) query_xwin_socket || return $(THROW $?) ;;
         host)
             # Make sure the proper nullfs mount is present
-            mount | grep -Eqs "/tmp/.X11-unix on $R_MNT/tmp/.X11-unix" \
-                || return $(THROW 1 no_host_x11_mount $_CELL $JCONF)
+            mount | grep -Eqs "/tmp/.X11-unix on $_0_R_MNT/tmp/.X11-unix" \
+                || return $(THROW 1 no_host_x11_mount $_CELL $_0_JCONF)
             query_x11_host_socket || return $(THROW $?)
         ;;
         new)
@@ -123,8 +123,8 @@ _resolve_socket() {
             is_dry_run && ! is_cell_running $_CELL && return 0
 
             # Make sure the proper nullfs mount is present
-            mount | grep -Eqs "$D_QX11/$_CELL/.X11-unix on $R_MNT/tmp/.X11-unix" \
-                || return $(THROW 1 no_jail_x11_mount $_CELL $JCONF)
+            mount | grep -Eqs "$D_QX11/$_CELL/.X11-unix on $_0_R_MNT/tmp/.X11-unix" \
+                || return $(THROW 1 no_jail_x11_mount $_CELL $_0_JCONF)
 
             _jid=$(query_jail_id $_CELL) || return $(THROW 1 _text "No jail ID found for < $_CELL >")
             while [ $_int -le 99 ] ; do
@@ -164,7 +164,7 @@ create_ephmjail() {
     _CELL="EPHM-$_CELL"
 
     _cycle=0
-    while ! validate_cellname "$_CELL" $R_ZFS/$_CELL $P_ZFS/$_CELL ; do  # Find an available jail name
+    while ! validate_cellname "$_CELL" $_0_R_ZFS/$_CELL $_0_P_ZFS/$_CELL ; do  # Find an available jail name
         _cycle=$(( _cycle + 1 ))
         _CELL="${_CELL}_${_cycle}"
         [ -n "$cycle_user" ] && _USER="${_USER}_${_cycle}"
@@ -246,7 +246,7 @@ compose_vm_commands() {
 
     # VNC viewer, detached. The fbuf port is on the launch line, which exec.bhyve keeps in runtime
     # for the life of the VM. DRY_RUN on a stopped VM has no launch line, so the port stays blank
-    if [ "$VNC" = "true" ] && is_xorg_running ; then
+    if [ "$_0_VNC" = "true" ] && is_xorg_running ; then
         _vncport=$(hush sed -En 's/.*fbuf,tcp=[^:]*:([0-9]+).*/\1/p' $D_RUNTM/$_CELL/bhyve.cmd)
         { [ "$_vncport" ] || is_dry_run ;} \
             && append _CMDS "vncviewer 127.0.0.1:$_vncport > /dev/null 2>&1 $FD_PROBE>&- &"
@@ -254,7 +254,7 @@ compose_vm_commands() {
 
     # tmux console, in the foreground, so it goes last. The PARAM named TMUX is still exported
     # if we were called from inside tmux (see exec.bhyve), and tmux would use it as a socket path
-    [ "$TMUX" = "true" ] && append _CMDS "env -u TMUX /usr/local/bin/tmux attach -t =$_CELL"
+    [ "$_0_TMUX" = "true" ] && append _CMDS "env -u TMUX /usr/local/bin/tmux attach -t =$_CELL"
 
     # Nothing was added: no console, and no framebuffer (or no Xorg to view it with)
     [ "$_CMDS" = "$_had" ] && return $(THROW 1 no_comm_device $_CELL)
@@ -271,11 +271,11 @@ main() {
     # Make sure the _CELL is running. Bootstrap covers an edge case: jail has never been started,
     # so no R_MNT exists. A secondary bootstrap after start, fixes the globals for later parsing
     if ! is_cell_running $_CELL ; then
-        life_start_cell "$_CELL"  || return $(THROW $?)
-        ctx_bootstrap_cell $_CELL || return $(THROW $?)
+        life_start_cell "$_CELL"      || return $(THROW $?)
+        ctx_bootstrap_cell $_CELL _0_ || return $(THROW $?)
     fi
 
-    case $TYPE in
+    case $_0_TYPE in
         HOST) clear_err && trap - $TRAP_SIGS && append _CMDS "exec xterm" ;;
         JAIL) compose_jail_commands || return $(THROW $?) ;;
         VM)   compose_vm_commands   || return $(THROW $?) ;;

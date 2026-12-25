@@ -225,18 +225,23 @@ query_template_children() {
 
 # Provide either the explicit cell shell from /overlay, or use the 0env default
 query_cell_shell() {
-    local _fn="query_cell_shell" _cell="$1" _user="$2" _val
+    local _fn="query_cell_shell" _cell="$1" _pfx="$2" _user="$3" _val _r_mnt _p_mnt
     assert_args_set 1 "$_cell" || return $(THROW $?)
+    assert_pfx "$_pfx" || return $(THROW $?)
+
+    # Dereference the required context variables
+    _r_mnt=$(ctx_get ${_pfx}R_MNT)
+    _p_mnt=$(ctx_get ${_pfx}P_MNT)
 
     # First check $_user at the source (use the cell name as the backup if no user was provided)
     case ${_user:=$_cell} in
-        root) _val=$(hush pw -V "$R_MNT/etc" usershow -n root | awk -F: 'NF >= 10 {print $10}') ;;
-        *)  _val=$(hush pw -V "$R_MNT/etc" usershow -n $_user | awk -F: 'NF >= 10 {print $10}')
-            : ${_val:=$(hush awk -F: -v u="$_user" '$1 == u {print $10}' "$P_MNT/$OV_PW_L")} ;;
+        root) _val=$(hush pw -V "$_r_mnt/etc" usershow -n root | awk -F: 'NF >= 10 {print $10}') ;;
+        *)  _val=$(hush pw -V "$_r_mnt/etc" usershow -n $_user | awk -F: 'NF >= 10 {print $10}')
+            : ${_val:=$(hush awk -F: -v u="$_user" '$1 == u {print $10}' "$_p_mnt/$OV_PW_L")} ;;
     esac
 
     # Fallback to the 0env default, or if not found, use hardcoded
-    [ -z "$_val" ] && _val=$(hush awk -F':' '{print $10}' ${P_MNT%/*}/0env/$OV_PW_L)
+    [ -z "$_val" ] && _val=$(hush awk -F':' '{print $10}' ${_p_mnt%/*}/0env/$OV_PW_L)
     [ -z "$_val" ] && _val="/bin/csh"
 
     assert_bareword "$_val" || return $(THROW $? $_fn)

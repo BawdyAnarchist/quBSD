@@ -15,9 +15,9 @@ compose_start_cell_cmds() {
 
     _cell="$1" _pfx="$2"
     assert_cellname "$_cell" || return $(THROW $?)
-    assert_pfx "$_pfx" || return $(THROW $?)
+    [ "$_pfx" ] && { assert_pfx "$_pfx" || return $(THROW $?) ;}  # Optional. Callers lack context
 
-    _type=$(ctx_get ${_pfx}TYPE)
+    _type=${_pfx:+$(ctx_get ${_pfx}TYPE)}
     [ "$_type" ] || _type=$(query_cell_type $_cell) || return $(THROW $?)
 
     if [ "$_rt" ] ; then
@@ -46,9 +46,9 @@ compose_stop_cell_cmds() {
 
     _cell="$1" _pfx="$2"
     assert_cellname "$_cell" || return $(THROW $?)
-    assert_pfx "$_pfx" || return $(THROW $?)
+    [ "$_pfx" ] && { assert_pfx "$_pfx" || return $(THROW $?) ;}  # Optional. Callers lack context
 
-    _type=$(ctx_get ${_pfx}TYPE)
+    _type=${_pfx:+$(ctx_get ${_pfx}TYPE)}
     [ "$_type" ] || _type=$(query_cell_type $_cell) || return $(THROW $?)
 
     if [ "$_rt" ] ; then
@@ -282,7 +282,7 @@ compose_network_construction_cmds() {
 # Return the least-stale snapshot possible. This could be an existing snapshot with no changes,
 # or it might be necessary to create a temporary snapshot. But dont snap a running rootenv.
 _resolve_snapname_rootenv() {
-    local _fn="_resolve_snapname_rootenv" _dset="$1"
+    local _fn="_resolve_snapname_rootenv" _dset="$1" _rootenv="${1##*/}"
     local _rootsnaps _psmod _lstart _line _snap _creation _crea_unix _written
 
     # Try existing ROOTSNAPS. If unavail, grab _dset snaps. Then rev order for while/read loop
@@ -295,7 +295,7 @@ _resolve_snapname_rootenv() {
     _rootsnaps=$(echo "$_rootsnaps" | awk '{a[NR]=$0} END{for(i=NR;i>=1;i--) print a[i]}')
 
     # For safety, running ROOTENV snapshot should be taken from before it was started
-    if _psmod="-p $(hush pgrep -f "bhyve: $ROOTENV")" || _psmod="-J $(hush jls -j $ROOTENV jid)" ; then
+    if _psmod="-p $(hush pgrep -f "bhyve: $_rootenv")" || _psmod="-J $(hush jls -j $_rootenv jid)" ; then
         _lstart=$(ps -o lstart $_psmod | tail -1 | xargs -I@ date -j -f "%a %b %d %T %Y" @ +"%s")
 
         while IFS= read -r _line ; do
@@ -347,6 +347,7 @@ compose_reclone_root_cmds() {
     local _fn="compose_reclone_root_cmds" _cell="$1" _pfx="$2" _pfxloc="rrc_"
     local  _rt_ctx _rootenv _snap _die _r_zfs _r_mnt _r_dset
     assert_args_set 1 "$1" || return $(THROW $?)
+    assert_pfx "$_pfx" || return $(THROW $?)
 
     # Dereference the required context variables
     _rt_ctx=$(ctx_get ${_pfx}RT_CTX)
@@ -383,6 +384,7 @@ compose_reclone_persist_cmds() {
     local _fn="compose_reclone_persist_cmds" _cell="$1" _pfx="$2" _pfxloc="prc_"
     local _rt_ctx _snap _p_mnt _p_dset
     assert_args_set 1 "$_cell" || return $(THROW $?)
+    assert_pfx "$_pfx" || return $(THROW $?)
 
     # Dereference the required context variables
     _rt_ctx=$(ctx_get ${_pfx}RT_CTX)
@@ -654,6 +656,7 @@ compose_bhyve_tap_cmds() {
 # (pptdevs) already are. Any others get pulled away from their host driver, right now
 compose_bhyve_ppt_attach_cmds() {
     local _fn="compose_bhyve_ppt_attach_cmds" _cell="$1" _pfx="$2" _ppt _pci _sel _drv
+    assert_pfx "$_pfx" || return $(THROW $?)
 
     _ppt=$(ctx_get ${_pfx}PPT)
     case $_ppt in ''|none) return 0 ;; esac
@@ -673,6 +676,7 @@ compose_bhyve_ppt_attach_cmds() {
 # boot (pptdevs), in which case ppt IS its resting state, and it stays there
 compose_bhyve_ppt_return_cmds() {
     local _fn="compose_bhyve_ppt_return_cmds" _cell="$1" _pfx="$2" _ppt _pci _sel _drv _boot
+    assert_pfx "$_pfx" || return $(THROW $?)
 
     _ppt=$(ctx_get ${_pfx}PPT)
     case $_ppt in ''|none) return 0 ;; esac
@@ -726,6 +730,7 @@ compose_reclone_persist_vm_cmds() {
     local _fn="compose_reclone_persist_vm_cmds" _cell="$1" _pfx="$2" _pfxloc="rpv_"
     local _template _p_zfs _p_dset _p_mnt _t_dset _dsets _dset _snap _written _stale=""
     assert_args_set 1 "$_cell" || return $(THROW $?)
+    assert_pfx "$_pfx" || return $(THROW $?)
 
     # Dereference the required context variables
     _template=$(ctx_get ${_pfx}TEMPLATE)

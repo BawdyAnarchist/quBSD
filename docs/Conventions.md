@@ -29,6 +29,14 @@ The eval-based context.sh system can bootstrap multiple cells in the same script
 5. Even so best practice is to unset that prefix at the end of the function (not always necessary)
 6. Be very careful of calling these functions to the background in parallel, unless strong prefix deconfliction is implemented.
 
+### The prefix is mandatory, and `_0_` is the standard
+Context is never loaded bare. A blank `_pfx` is a DEVEL error in `assert_pfx`, so every function that reads PARAMETERS needs one. A prefix ends with an underscore, so that the PARAM name stays whole.
+1. `_0_` is the primary cell of a script: `ctx_bootstrap_cell $_CELL _0_`, then read `$_0_CLASS`, `$_0_P_MNT`, etc. After a bootstrap, `$_0_` itself holds the cell name.
+2. If a script handles more cells, continue the count: `_1_`, `_2_`, ...
+3. Lib functions which load a context of their own, keep using a role prefix as above (`gw_`, `cl_`, `rrc_`).
+4. The only exceptions are `compose_start_cell_cmds` and `compose_stop_cell_cmds`. Their callers often have no context for that cell, so `_pfx` is optional there (it only saves a TYPE lookup).
+5. Only the names in memory get the prefix. Files on disk (QCONF, RT\_CTX) keep their bare `KEY="value"` lines.
+
 ## Script flow
 Generally speaking, scripts seek to ingest, bootstrap, and assert/validate as early as possible, often in parse\_args. Scripts are compositional in nature, deferring system mutation until the last moment. `append _CMDS` is the preferred way of composing state mutations, which is then executed via `execute_commands "$_CMDS"`. This enables dry\_run as a convenient tool for testing changes before running them.
 

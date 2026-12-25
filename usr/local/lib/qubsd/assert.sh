@@ -209,8 +209,8 @@ assert_pass() {
 
 assert_pfx() {
     local _fn="assert_pfx" _val="$1"
-    [ -z "$_val" ] && return 0  # _pfx can be null
-    u_is_match "$_val" "^[a-zA-Z0-9_]+\$" || return $(THROW 60 $_fn)
+    [ -z "$_val" ] && return $(THROW 7 _dev_arg_missing _pfx)  # _pfx is always required
+    u_is_match "$_val" "^[a-zA-Z_][a-zA-Z0-9_]*\$" || return $(THROW 60 $_fn)
 }
 
 assert_ppt() {

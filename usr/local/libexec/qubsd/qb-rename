@@ -13,15 +13,15 @@ parse_args() {
     _NEWNAME="$2"
     assert_cellname "$_CELL" || return $(THROW $?) # Necessary sanitization for getopts weirdness
 
-    ctx_bootstrap_cell -l 2 $_CELL || _return=$?
+    ctx_bootstrap_cell -l 2 $_CELL _0_ || _return=$?
     if [ "$_return" -ne 0 ] ; then
         [ "$_return" -lt 100 ] && return $(THROW $_return)  # Only a validate code (100+) is forceable
         [ -z "$_FORCE" ] && return $(THROW $_return invalid "$_CELL")
     fi
 
-    _R_DSET_NEW=$R_ZFS/$_NEWNAME
-    [ "$P_DSET" ] && _P_DSET_NEW=$P_ZFS/$_NEWNAME
-    [ "$P_MNT" ] && _P_MNT_NEW=${P_MNT%/$_CELL}/$_NEWNAME
+    _R_DSET_NEW=$_0_R_ZFS/$_NEWNAME
+    [ "$_0_P_DSET" ] && _P_DSET_NEW=$_0_P_ZFS/$_NEWNAME
+    [ "$_0_P_MNT" ] && _P_MNT_NEW=${_0_P_MNT%/$_CELL}/$_NEWNAME
     _JCONF_NEW=$D_JAILS/$_NEWNAME
 
     validate_cellname_new $_NEWNAME $_R_DSET_NEW $_P_DSET_NEW || return $(THROW $?)
@@ -61,15 +61,15 @@ compose_primary_commands() {
     append _CMDS "sleep 1"  # Wait a moment for life_bhyve_release reclone operations to complete
 
     # A VM at rest has its persist zvol mounted on host, right on top of P_MNT
-    [ "$TYPE" = "VM" ] && _ov=$OV_VM && is_zfs_exist $P_DSET/persist && _persist=true
+    [ "$_0_TYPE" = "VM" ] && _ov=$OV_VM && is_zfs_exist $_0_P_DSET/persist && _persist=true
 
     # Modify the datasets first, in case of zfs failure (only copy files after zfs success)
-    is_zfs_exist $R_DSET && append _CMDS "zfs rename -f $R_DSET $_R_DSET_NEW"
+    is_zfs_exist $_0_R_DSET && append _CMDS "zfs rename -f $_0_R_DSET $_R_DSET_NEW"
 
-    if is_zfs_exist $P_DSET ; then
-        [ "$_persist" ] && append _CMDS "op_umount_vm_persist $P_DSET/persist"
-        append _CMDS "zfs rename -f $P_DSET $_P_DSET_NEW"
-        [ "$TYPE" = "VM" ] && append _CMDS "zfs inherit mountpoint $_P_DSET_NEW"
+    if is_zfs_exist $_0_P_DSET ; then
+        [ "$_persist" ] && append _CMDS "op_umount_vm_persist $_0_P_DSET/persist"
+        append _CMDS "zfs rename -f $_0_P_DSET $_P_DSET_NEW"
+        [ "$_0_TYPE" = "VM" ] && append _CMDS "zfs inherit mountpoint $_P_DSET_NEW"
         [ "$_persist" ] && append _CMDS "op_mount_vm_persist $_P_DSET_NEW/persist $_P_MNT_NEW"
 
         # Fix username. Fails silently if the directory (mount) doesnt exist or is unavailable
@@ -77,13 +77,13 @@ compose_primary_commands() {
     fi
 
     # Modify qconf. Rootenvs use self for their own ROOTENV entry
-    [ -e "$QCONF" ] && append _CMDS "mv $QCONF $D_CELLS/$_NEWNAME"
-    [ "$ROOTENV" = "$_CELL" ] && append _CMDS "quiet $QLEXEC/qb-edit -F -c $_NEWNAME -p ROOTENV $_NEWNAME"
+    [ -e "$_0_QCONF" ] && append _CMDS "mv $_0_QCONF $D_CELLS/$_NEWNAME"
+    [ "$_0_ROOTENV" = "$_CELL" ] && append _CMDS "quiet $QLEXEC/qb-edit -F -c $_NEWNAME -p ROOTENV $_NEWNAME"
 
     # Modify jail.conf
-    if [ -e "$JCONF" ] ; then
+    if [ -e "$_0_JCONF" ] ; then
         # The jail block inside of the jail.conf is named too: `<cell> {`
-        append _CMDS "mv $JCONF $_JCONF_NEW"
+        append _CMDS "mv $_0_JCONF $_JCONF_NEW"
         append _CMDS "sed -i '' -E \"/^[[:blank:]]*$_CELL[[:blank:]]*[{]/s/$_CELL/$_NEWNAME/\" $_JCONF_NEW"
     fi
 }

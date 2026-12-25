@@ -84,8 +84,8 @@ parse_args() {
     fi
 
     # Basic syntax validation of user inputs. Save the higher level checks for later
-    eval "$_PARAM=\$_VALUE"  # Required for validations. Must assign PARAM value as context
-    [ "$_VALUE" ] && { ctx_validate_params -l 1 -P $_PARAM || return $(THROW $?) ;}
+    eval "_0_$_PARAM=\$_VALUE"  # Required for validations. Must assign PARAM value as context
+    [ "$_VALUE" ] && { ctx_validate_params -l 1 -P $_PARAM "" _0_ || return $(THROW $?) ;}
 
     return 0
 }
@@ -160,6 +160,7 @@ _validate_change() {
     fi
 
     for _cell in $_CELL $_cells ; do
+        ctx_unset _0_
         _type=$(query_cell_type $_cell) || { clear_err ; continue ;}  # Broken cell. Not our problem
         case $_TYPE in
             BASE|$_type) : ;;  # TYPE is congruent. Validation is sensible
@@ -168,18 +169,18 @@ _validate_change() {
 
         # Source the qubsd.conf files in the correct order. On reaching _FILE, apply the change:
         # the new value; or if the line is to be removed, whatever was inherited up to that point
-        unset $_PARAM
-        TYPE=$_type  # Validations read TYPE from context as well
+        _0_TYPE=$_type  # Validations read TYPE from context as well
         for _f in $DEF_BASE $(ctx_get DEF_$_type) $D_CELLS/$_cell ; do
             [ -f "$_f" ] || continue
-            _prev=$(ctx_get $_PARAM)
-            . $_f
-            [ "$_f" = "$_FILE" ] && eval "$_PARAM=\${_NEWVAL:-\$_prev}" && _set=$(ctx_get $_PARAM)
+            _prev=$(ctx_get _0_$_PARAM)
+            ctx_load_file $_f _0_
+            [ "$_f" = "$_FILE" ] && eval "_0_$_PARAM=\${_NEWVAL:-\$_prev}" \
+                && _set=$(ctx_get _0_$_PARAM)
         done
-        [ "$(ctx_get $_PARAM)" = "$_set" ] || continue  # Overridden further down. Unaffected
+        [ "$(ctx_get _0_$_PARAM)" = "$_set" ] || continue  # Overridden further down. Unaffected
 
         _checked="true"
-        ctx_validate_params -l 3 -P $_PARAM $_cell
+        ctx_validate_params -l 3 -P $_PARAM $_cell _0_
         [ -s "$ERR" ] && [ "$_DEFAULT" ] || continue  # A cell edit simply keeps its ERR as is
 
         # Store err once, assuming similar failures across cells. List the cells with new errors
@@ -193,8 +194,9 @@ _validate_change() {
     if [ "$_DEFAULT" ] && [ "$_NEWVAL" ] ; then
         # If no cell inherits it (yet), none could object. Then the value is checked by itself.
         # IPV4 cant be checked without a cell (116), but for a default, the MSG below covers it
-        eval "$_PARAM=\$_NEWVAL"
-        [ "$_checked" ] || hush ctx_validate_params -l 3 -p 116 -P $_PARAM
+        ctx_unset _0_  # Nothing left over from the last cell of the loop
+        eval "_0_$_PARAM=\$_NEWVAL"
+        [ "$_checked" ] || hush ctx_validate_params -l 3 -p 116 -P $_PARAM "" _0_
 
         case $_PARAM in
             IPV4) case $_NEWVAL in none|auto|DHCP) : ;; *) MSG -e ipv4 ;; esac ;;  # No CIDR default

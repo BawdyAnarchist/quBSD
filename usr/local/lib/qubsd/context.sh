@@ -8,7 +8,7 @@ ctx_get() {
     eval "printf '%s\n' \"\${$1}\""
 }
 
-# Unset PARAMS based on optional prefix [-p] and PARAM_LIST [-P], or defaults to global constants
+# Unset PARAMS based on prefix ($1) and PARAM_LIST [-P], or defaults to global constants
 ctx_unset() {
     local _fn="ctx_unset" _opt OPTARG OPTIND _pfx _params=  # _params should not inherit parent val
 
@@ -18,7 +18,6 @@ ctx_unset() {
     esac ; done ; shift $(( OPTIND - 1 ))
 
     # Guarnatee sanitary inputs
-    assert_args_set 1 "$1" || return $(THROW $?)   # _pfx must not be null in this function
     assert_pfx "$1" || return $(THROW $?)
     [ "$_params" ] && { assert_params "$_params" || return $(THROW $?) ;}
 
@@ -57,10 +56,8 @@ ctx_load_params() {
     unset $_params_type  # Unset the prefixed params to prevent accidents on stale variables
 
     # Don't clobber globals during sourcing. This MUST come first
-    if [ "$_pfx" ] ; then
-        local $(printf '%s\n' "$PARAMS_ALL" | sed "s/,/ /g")
-        eval $_pfx=$_cell    # Simple way to get the cellname of a loaded context prefix
-    fi
+    local $(printf '%s\n' "$PARAMS_ALL" | sed "s/,/ /g")
+    eval $_pfx=$_cell    # Simple way to get the cellname of a loaded context prefix
 
     # Source base defaults, type defaults, and finally cell QCONF. Order matters
     _type_defs=$(ctx_get DEF_${_type})
@@ -91,10 +88,8 @@ ctx_load_file() {
 
     # First read the file to get PARAMS, then local them to prevent clobber before pfx is assigned
     # Key ends at the FIRST `=`. Values can contain them too (BHYVE_CUSTM="...,sectorsize=512")
-    if [ "$_pfx" ] ; then
-        _params=$(sed -En "s|^([^=^#]*)=.*|\1|p" $_file)
-        local $_params
-    fi
+    _params=$(sed -En "s|^([^=^#]*)=.*|\1|p" $_file)
+    local $_params
 
     . $_file  # Source the file
 
@@ -186,8 +181,7 @@ ctx_write_runtime() {
     assert_pfx "$_pfx" || return $(THROW $?)
 
     # Double check the function usage by requiring $1 to be equivalent to the _pfx ctx
-    [ "$_pfx" ] && \
-        { [ "$(ctx_get $_pfx)" = "$_cell" ] || return $(THROW 7 dev_arg_mismatch "$_cell" "$_pfx") ;}
+    [ "$(ctx_get $_pfx)" = "$_cell" ] || return $(THROW 7 dev_arg_mismatch "$_cell" "$_pfx")
 
     # Remove runtime context if it exists, make sure the directory exists
     _rt_ctx=$(ctx_get ${_pfx}RT_CTX)
@@ -250,7 +244,7 @@ ctx_bootstrap_cell() {
     esac ; done ; shift $(( OPTIND - 1 ))
 
     _cell="$1" _pfx="$2"
-    [ "$_pfx" ] && ctx_unset $_pfx    # Start from blank slate
+    ctx_unset $_pfx || return $(THROW $?)   # Start from blank slate
 
     # Load the relevant data into the global namespace. Input sanitization takes place here.
     ctx_load_params "$_cell" $_pfx || return $(THROW $? $_fn "$_cell")

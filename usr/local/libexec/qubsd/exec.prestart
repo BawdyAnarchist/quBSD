@@ -79,15 +79,15 @@ main() {
 
     # Entry validation/setup
     _CELL=$1
-    RT_CTX=$D_RUNTM/$_CELL/ctx.conf
+    _0_RT_CTX=$D_RUNTM/$_CELL/ctx.conf
     assert_cellname $_CELL || return $(THROW $?)
     append TRAP "$QLEXEC/exec.release $_CELL $2"   # Cleanup mounts and runtime
 
     # Copy/prepare the scripts to be run later by exec.created or rc.d
-    ctx_load_file $RT_CTX || return $(THROW $?)
-    cp "$0" $R_MNT/tmp/qb_prestart.sh && chmod +x $R_MNT/tmp/qb_prestart.sh
-    install -m 555 $QLEXEC/qubsd-netconfd.sh $R_MNT/usr/local/bin
-    install -m 555 $QLEXEC/qubsd-netconfd    $R_MNT/usr/local/etc/rc.d
+    ctx_load_file $_0_RT_CTX _0_ || return $(THROW $?)
+    cp "$0" $_0_R_MNT/tmp/qb_prestart.sh && chmod +x $_0_R_MNT/tmp/qb_prestart.sh
+    install -m 555 $QLEXEC/qubsd-netconfd.sh $_0_R_MNT/usr/local/bin
+    install -m 555 $QLEXEC/qubsd-netconfd    $_0_R_MNT/usr/local/etc/rc.d
 
     # Success. Keep the lock (until exec.created success), and do not run exec.release
     pop TRAP ; pop TRAP
