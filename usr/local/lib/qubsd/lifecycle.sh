@@ -20,7 +20,9 @@ life_start_cell() {
         VM:*) /bin/sh $QLEXEC/exec.bhyve $_cell || return $(THROW $?) ;;  # already DRY_RUN aware
         HOST:*) return 0 ;;
     esac
-    unset C_JAILS C_VMS  # The running state just changed. Forget what was cached
+    # The running state just changed, and so did the datasets and snapshots that a start/stop
+    # reclones (a remembered "doesnt exist" would now be wrong). Forget what was cached
+    unset C_JAILS C_VMS C_DATASETS C_SNAPSHOTS
     return 0
 }
 
@@ -39,7 +41,9 @@ life_stop_cell() {
         VM:*) /bin/sh $QLEXEC/exec.bhyve $_cell stop || return $(THROW $?) ;;
         HOST:*) return 0 ;;
     esac
-    unset C_JAILS C_VMS  # The running state just changed. Forget what was cached
+    # The running state just changed, and so did the datasets and snapshots that a start/stop
+    # reclones (a remembered "doesnt exist" would now be wrong). Forget what was cached
+    unset C_JAILS C_VMS C_DATASETS C_SNAPSHOTS
     return 0
 }
 

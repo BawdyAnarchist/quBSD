@@ -9,6 +9,8 @@ CAPS: Globals defined via libraries (with a few exceptions). This includes not o
 \_lower: Always local to a function. They may be downward scoped to children, but never upward scoped to parent.
 \_\_lower: Always local to a function; however, these are upward scoped to the parent, which may then be used in other children (siblings) of the parent. Currently, there has been no need to upward scope by more than one level - parent, but never grandparents+.
 
+---
+
 ## Functions
 **Standard library functions** - `snake_case_lower()`. Generally they begin with the name (or abbreviated name) of the library, but certain exceptions are made (like the `is_*` predicates in query.sh).
 
@@ -20,8 +22,7 @@ CAPS: Globals defined via libraries (with a few exceptions). This includes not o
 
 Within scripts, if you need a supplemental query, assertion, or validation that isn't part of the libraries and probably doesnt belong there, use helper functions with a leading underscore, ie: \_query_state or \_validate_adhoc_param.
 
-With the exception of various functions in core.sh, ALL functions whether in main scripts or libraries, must begin with the following line:
-`local _fn="funct_name"`. This isnt always strictly important for functionality, as not all functions have THROW, but linting and consistency make it worth strict adherence.
+With the exception of various functions in core.sh, ALL functions whether in main scripts or libraries, must begin with the following line: `local _fn="funct_name"`. This isnt always strictly important for functionality, as not all functions have THROW, but linting and consistency make it worth strict adherence.
 
 
 ### Passing context PARAMETERS into library functions
@@ -49,6 +50,9 @@ Context is never loaded bare. A blank `_pfx` is a DEVEL error in `assert_pfx`, s
 4. Never call it inside `$(..)`. The cache would be lost with the subshell.
 5. A cache that was queried by items is only complete for what was asked. Read only the items you asked for. If you need the full set, query it yourself with `[-r]`, and read it right there.
 6. Finding a free tap/epair/IP is not the job of the cache: query the cache, search it with `u_free_*`, then `[-a]` what you took.
+7. Items that were queried are remembered in `C_NAME_QUERIED`, even the ones that don't exist, so they aren't queried again. After you create or destroy a dataset or snapshot in the same process, query it again with `[-r]`, or `unset` the cache.
+
+---
 
 ## Script flow
 Generally speaking, scripts seek to ingest, bootstrap, and assert/validate as early as possible, often in parse\_args. Scripts are compositional in nature, deferring system mutation until the last moment. `append _CMDS` is the preferred way of composing state mutations, which is then executed via `execute_commands "$_CMDS"`. This enables dry\_run as a convenient tool for testing changes before running them.
@@ -56,6 +60,8 @@ Generally speaking, scripts seek to ingest, bootstrap, and assert/validate as ea
 However, some future composition might depend on a state mutation (such as starting a cell). Or in other cases, a command might be too complex, multi-line, or too much "quote and escape hell" to append(). It's acceptable to wrap those calls in a separate function, and `append _CMDS <function>`. As a last resort, conduct a state mutation before `execute_commands()`. qb-cmd is an example where state is mutated early in the script, particularly to construct the {jid}{socket} for Xephyr, followed by a full compose-then-execute pipeline. Furthermore, the `quote()` function is available for handling free-form strings (user commands, param values) that go into append.
 
 These functions all live in core.sh
+
+---
 
 ## core.sh
 Implements the core part of the quBSD framework. It's context blind, portable, and except for `local` and `ELAPSED`, entirely POSIX. There are a number of MACRO-like functions here, which fundamentally alter code flow as opposed to modifying variables, inputs/outputs, or switches (as mentioned earlier). Message/exception system provides for:
@@ -113,6 +119,7 @@ Primary lock has the atomic form: `ln -s <PID>.<UPTIME> pidfile`. PID is the loc
 
 Thus, if the function fails to acquire the 2nd lock, it sleeps for 1 sec, and if it still exists, is deemed to also be stale. The 2nd lock is removed, and the function returns failure. Due to the tiny (but present) possibility of racing to clear the 2nd lock, the caller MUST THROW and exit on this failure. Neither should this function attempt to clear the primary lock. The next script to call `lock_init` will clear the primary if stale.
 
+---
 
 ## Library Notes
 **constants.sh** - Pure GLOBALS that reduce filepath verbosity, enforce parameter safety, and support/initialize toolchain dependencies.
@@ -126,6 +133,8 @@ Thus, if the function fails to acquire the 2nd lock, it sleeps for 1 sec, and if
 **compose.sh** - Larger more complex compositional pipelines. These are often shared between scripts, but not always. \_resolve() functions might also live here that serve the compose functions.
 **ops.sh** - Operational level helpers for system mutations. These serve the higher level functions/scripts, but don't fit cleanly into other libraries.
 **lifecycle.sh** - Coordinators and/or supervisors for high level functions of system operation. Also, the append and execution model.
+
+---
 
 ## Host/Cell boundary
 Assume a running cell might be compromised. Scripts run as host root, and `_CMDS` are eval'd.

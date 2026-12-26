@@ -252,10 +252,21 @@ query_jail_id() {
 ######################################  ZFS/DATASET QUERIES  #######################################
 ####################################################################################################
 
+# Print the mountpoint of $1 (dataset), as held by C_DATASETS. This is only a reader. It's always
+# called inside of $(..), where a query would be lost. So the caller must query the dataset first.
+# 254: the dataset was queried, and doesnt exist. DEVEL error: it was never queried at all
 query_zfs_mountpoint() {
-    local _fn="query_zfs_mountpoint"
+    local _fn="query_zfs_mountpoint" _val
     assert_args_set 1 "$1" || return $(THROW $?)
-    u_echo_grep "$C_DATASETS" "$1" | awk '{print $2}' && return 0 || return 254
+
+    _val=$(u_echo_grep "$C_DATASETS" "$1" | awk '{print $2}')
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0
+
+    # No line in the cache. Tell apart a dataset that doesnt exist, from a caller who never asked
+    case " ${C_DATASETS+$C_DATASETS_QUERIED} " in
+        *" $1 "*) return 254 ;;
+        *) return $(THROW 7 $_fn "$1") ;;
+    esac
 }
 
 
@@ -337,10 +348,12 @@ query_xwin_cellname() {
 # A cache is loaded when it's set, even if empty. `unset C_NAME` forgets it until the next query.
 # Never call this inside of $(..), because the cache would be lost with the subshell.
 #   query_cache C_NAME          Query the whole cache, unless it's already loaded
-#   query_cache C_NAME <items>  Query only the items with no line in the cache (space separated)
+#   query_cache C_NAME <items>  Query only the items that arent in the cache yet (space separated)
 #   [-r]   Requery: the whole cache, or with <items>, only those items
 #   [-a]   No query. Append the lines in $2 to a cache which is already loaded
 #   [-ra]  Requery the whole cache, and then append the lines in $2
+# Items which were queried are remembered in C_NAME_QUERIED, even the ones that dont exist. They
+# arent queried again, unless [-r]. After creating or destroying one, [-r] it (or unset the cache)
 query_cache() {
     local _fn="query_cache" _opt OPTIND OPTARG _name _fetcher _new _line _requery= _append=
 
@@ -370,6 +383,7 @@ query_cache() {
         _fetcher="_query_cache_$(u_to_lower "${_name#C_}")"
         _new=$($_fetcher) || return $(THROW $?)  # A failed query leaves the cache as it was
         eval $_name=\$_new
+        unset ${_name}_QUERIED  # Everything was replaced. Past item queries no longer apply
     fi
 
     # [-a] and [-ra]. The lines are appended only after the query (if there was one) succeeded
@@ -381,10 +395,13 @@ query_cache() {
 # whole name. That covers a dataset's own line and its snapshots (name@snap), but not its
 # children (name/child). _name and _requery are downward-scoped from query_cache
 _query_cache_items() {
-    local _fn="_query_cache_items" _items="$*" _item _cache _fetcher _new _pull= _nl='
+    local _fn="_query_cache_items" _items="$*" _item _cache _queried _fetcher _new _pull= _nl='
 '
     u_is_blank "$_items" && return 0  # Nothing was actually asked for
     eval _cache=\$$_name
+
+    # The items which were queried before. If the cache was forgotten (unset), then so are they
+    eval "[ \"\${$_name+x}\" ]" && eval _queried=\$${_name}_QUERIED || _queried=
 
     if [ "$_requery" ] ; then
         # All items are queried again. But first, drop the lines that the cache has for them
@@ -400,8 +417,9 @@ _query_cache_items() {
                 print
             }')
     else
-        # Only query the items which dont have a line in the cache yet
+        # Only query the items which werent queried before, and dont have a line in the cache
         for _item in $_items ; do
+            case " $_queried " in *" $_item "*) continue ;; esac
             case "$_nl$_cache" in
                 *"$_nl$_item"[!A-Za-z0-9_./:-]*|*"$_nl$_item") : ;;
                 *) _pull="$_pull $_item" ;;
@@ -413,6 +431,12 @@ _query_cache_items() {
     # Fetcher name comes from the cache name: C_DATASETS -> _query_cache_datasets
     _fetcher="_query_cache_$(u_to_lower "${_name#C_}")"
     _new=$($_fetcher $_pull) || return $(THROW $?)  # A failed query leaves the cache as it was
+
+    # Remember the items which were queried, so that the ones not found arent queried again
+    for _item in $_pull ; do
+        case " $_queried " in *" $_item "*) : ;; *) _queried="$_queried $_item" ;; esac
+    done
+    eval ${_name}_QUERIED=\$_queried
 
     # The cache is now loaded, even if nothing was found for the items
     append _cache "$_new"

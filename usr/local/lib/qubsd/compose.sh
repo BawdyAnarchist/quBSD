@@ -394,6 +394,7 @@ compose_reclone_root_cmds() {
         append _CMDS "zfs destroy -rRf $_r_dset"
     else
         # Dataset does not exist, thus doesnt need a destroy _cmd. But the RT_CTX does need updated
+        query_cache C_DATASETS "$_r_zfs"
         _r_mnt="$(query_zfs_mountpoint $_r_zfs)/$_cell"
         append _CMDS "ctx_runtime_upsert $_cell R_MNT $_r_mnt"
     fi
@@ -431,6 +432,7 @@ compose_reclone_persist_cmds() {
         append _CMDS "zfs destroy -rRf $_p_dset"
     else
         # Dataset does not exist, thus doesnt need a destroy _cmd. But the RT_CTX does need updated
+        query_cache C_DATASETS "$_p_zfs"
         _p_mnt="$(query_zfs_mountpoint $_p_zfs)/$_cell"
         append _CMDS "ctx_runtime_upsert $_cell P_MNT $_p_mnt"
         eval ${_pfx}P_MNT=$_p_mnt   # Update the globals with P_MNT since it will be created in _CMDS

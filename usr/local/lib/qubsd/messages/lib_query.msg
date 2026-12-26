@@ -36,3 +36,8 @@ The real query would then never run. Load the cache first, or use [-ra] to reque
 :query_cache,items:
 DEVEL: Items were passed for cache < %s >, but it's always queried whole. Only zfs caches take items
 /END/
+
+:query_zfs_mountpoint:
+DEVEL: Mountpoint was read for dataset < %s >, but that dataset was never queried.
+The reader cant query for itself. First call: query_cache C_DATASETS <dataset>
+/END/
