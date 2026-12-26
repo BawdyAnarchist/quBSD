@@ -6,17 +6,21 @@
 ## Variables
 CAPS: Globals defined via libraries (with a few exceptions). This includes not only those defined in constants.sh, but PARAMS from context.sh, and cached globals assigned in query.sh. RT\_CTX is an exception, because it can't be defined until the cell has been provided. Except for `$RC` from core.sh, and the env variables: QB\_DRY\_RUN, QB\_VERBOSE, QB\_TRACE, QB\_QUIET, ... anything that can be a CAPS global should be listed in constants.sh, under some other grouping. For example: PARAMS\_BASE, or QUERY (cached globals).
 \_CAPS: These globals fall only under the scope of individual scripts. We keep the capitalization so that it's very obvious we're dealing with a global, and the underscore to easily delineate that it's not a library-defined global. NOTE: \_CMDS and \_BHYVE are both lib and script assigned. They're the exceptions to the rule.
-\_lower: Always local to a function.
-\_\_lower: Dynamically scoped by the caller via a _helper_function, for sibling functions of the caller.
+\_lower: Always local to a function. They may be downward scoped to children, but never upward scoped to parent.
+\_\_lower: Always local to a function; however, these are upward scoped to the parent, which may then be used in other children (siblings) of the parent. Currently, there has been no need to upward scope by more than one level - parent, but never grandparents+.
 
 ## Functions
-Standard library functions are generally snake\_case. Functions which serve as helpers for only one function (for cleaner modularization) should be preceded with an underscore: `_lib_helper_func()`.
+**Standard library functions** - `snake_case_lower()`. Generally they begin with the name (or abbreviated name) of the library, but certain exceptions are made (like the `is_*` predicates in query.sh).
 
-Diagnostic functions; and exception/messaging functions in core.sh are in CAPS\_SNAKE\_CASE, due to their unique nature. Diagnostics become easier to see/lint before committing. The THROW, PASS, TRY, FATAL are all fault-related flow control. MSG is not directly flow control, but a sibling of THROW, and belongs in the same grouping,for consistency
+**Helper functions** - `_underscore_snake_case_lower()`. For the meantime, any further helper-function standard has not been implemented, but generally speaking, `_resolve`, `_get`, and/or `_subsystem_helper` are expected. Main scripts have slightly more leeway in naming helper functions but should attempt to adhere to the general ideas already present.
 
-Within scripts, if you need a supplemental query, assertion, or validation that isn't part of the libraries, use helper functions with a leading underscore, ie: \_query_state or \_validate_adhoc_param
+**Fault and Diagnostics** - `CAPS`. TRY, THROW, PASS, MSG, and FATAL are core switches/interrupts which encapsulate critical fault logic and user-facing message/returns. They act much like a macro. Additionally, so do the diagnostics tools. In both cases, the visual enhancement is congruent with their unique nature.
 
-With the exception of the above CAPS functions, all others must begin with the following line:
+**Miscellaneous** - `_query_PARAM()`. This is a helper function for `query_cache()` which populates a global cache. The individual cache functions are constructed from the `C_CACHE_NAME` itself.
+
+Within scripts, if you need a supplemental query, assertion, or validation that isn't part of the libraries and probably doesnt belong there, use helper functions with a leading underscore, ie: \_query_state or \_validate_adhoc_param.
+
+With the exception of various functions in core.sh, ALL functions whether in main scripts or libraries, must begin with the following line:
 `local _fn="funct_name"`. This isnt always strictly important for functionality, as not all functions have THROW, but linting and consistency make it worth strict adherence.
 
 
