@@ -37,6 +37,76 @@ u_echo_grep() {
     fi
 }
 
+# Print $2 (count) taps that are not found in $3 (taken list), searching upward from $1 (tap0).
+# Text in, text out. If the full count cant be found, nothing is printed, and the return is 254
+u_free_taps() {
+    local _fn="u_free_taps" _start="$1" _count="$2" _taken="$3"
+    u_is_match "$_start" '^tap[0-9]+$'   || return $(THROW 7 _dev_arg_bad "$_start")
+    u_is_match "$_count" '^[1-9][0-9]*$' || return $(THROW 7 _dev_arg_bad "$_count")
+
+    # A bit of awk magic guarantees this runs fast instead of nested while-loops + echo|grep (slow)
+    printf '%s\n' $_taken | awk -v _int="${_start#tap}" -v _count="$_count" '
+        /^tap[0-9]/ { sub(/^tap/, ""); used[$0+0] = 1 }        # Parse the input
+        END {
+            for (i = _int + 0; i <= 999 && n < _count; i++) {  # Search the space
+                if (!(i in used)) free[++n] = "tap" i
+            }
+            if (n < _count) exit 1                             # Exhausted the search space
+            for (i = 1; i <= n; i++) print free[i]
+        }
+    ' && return 0 || return 254
+}
+
+# Print $2 (count) epairs that are not found in $3 (taken list), searching upward from $1
+# (epair0). There's no a/b designation, in or out: taken epair5a|epair5b|epair5 are all epair5.
+# Text in, text out. If the full count cant be found, nothing is printed, and the return is 254
+u_free_epairs() {
+    local _fn="u_free_epairs" _start="$1" _count="$2" _taken="$3"
+    u_is_match "$_start" '^epair[0-9]+$' || return $(THROW 7 _dev_arg_bad "$_start")
+    u_is_match "$_count" '^[1-9][0-9]*$' || return $(THROW 7 _dev_arg_bad "$_count")
+
+    # A bit of awk magic guarantees this runs fast instead of nested while-loops + echo|grep (slow)
+    printf '%s\n' $_taken | awk -v _int="${_start#epair}" -v _count="$_count" '
+        /^epair[0-9]/ { sub(/^epair/, ""); used[$0+0] = 1 }    # Parse the input
+        END {
+            for (i = _int + 0; i <= 999 && n < _count; i++) {  # Search the space
+                if (!(i in used)) free[++n] = "epair" i
+            }
+            if (n < _count) exit 1                             # Exhausted the search space
+            for (i = 1; i <= n; i++) print free[i]
+        }
+    ' && return 0 || return 254
+}
+
+# Print $2 (count) addresses that are not found in $3 (taken list). $1 is the first address to
+# try, and the form of the results: 10.99.1.1/30 searches upward from 10.99.1, and every result
+# ends in .1/30. The rightmost octet is not part of the search space, so a taken 10.99.1.123
+# means that 10.99.1 is taken. Taken addresses can be with or without the /subnet.
+# Text in, text out. If the full count cant be found, nothing is printed, and the return is 254
+u_free_ips() {
+    local _fn="u_free_ips" _start="$1" _count="$2" _taken="$3"
+    u_is_match "$_start" '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+$' \
+        || return $(THROW 7 _dev_arg_bad "$_start")
+    u_is_match "$_count" '^[1-9][0-9]*$' || return $(THROW 7 _dev_arg_bad "$_count")
+
+    # A bit of awk magic guarantees this runs fast instead of nested while-loops + echo|grep (slow)
+    printf '%s\n' $_taken | awk -F '[./]' -v _start="$_start" -v _count="$_count" '
+        BEGIN { split(_start, ip, "[./]") }                    # ip[1].ip[2].ip[3].ip[4]/ip[5]
+        $1 == ip[1] { used[$2+0, $3+0] = 1 }                   # Parse the input
+        END {
+            for (i = ip[2] + 0; i <= 255 && n < _count; i++) { # Search the space
+                for (j = (i == ip[2] ? ip[3] + 0 : 1); j <= 255 && n < _count; j++) {
+                    if (!((i, j) in used)) free[++n] = ip[1] "." i "." j "." ip[4] "/" ip[5]
+                }
+            }
+            if (n < _count) exit 1                             # Exhausted the search space
+            for (i = 1; i <= n; i++) print free[i]
+        }
+    ' && return 0 || return 254
+}
+
+
+
 ####################################################################################################
 ##########################################  CONVERSIONS  ###########################################
 ####################################################################################################

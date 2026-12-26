@@ -4,7 +4,7 @@
 ---
 
 ## Variables
-CAPS: Globals defined via libraries (with a few exceptions). This includes not only those defined in constants.sh, but PARAMS from context.sh, and cached globals assigned in query.sh. RT\_CTX is an exception, because it can't be defined until the cell has been provided. Except for `$RC` from core.sh, and the env variables: QB\_DRY\_RUN, QB\_VERBOSE, QB\_TRACE, QB\_QUIET, ... anything that can be a CAPS global should be listed in constants.sh, under some other grouping. For example: PARAMS\_BASE, or QUERY (cached globals).
+CAPS: Globals defined via libraries (with a few exceptions). This includes not only those defined in constants.sh, but PARAMS from context.sh, and cached globals assigned in query.sh. RT\_CTX is an exception, because it can't be defined until the cell has been provided. Except for `$RC` from core.sh, and the env variables: QB\_DRY\_RUN, QB\_VERBOSE, QB\_TRACE, QB\_QUIET, ... anything that can be a CAPS global should be listed in constants.sh, under some other grouping. For example: PARAMS\_BASE, or CACHE (cached globals).
 \_CAPS: These globals fall only under the scope of individual scripts. We keep the capitalization so that it's very obvious we're dealing with a global, and the underscore to easily delineate that it's not a library-defined global. NOTE: \_CMDS and \_BHYVE are both lib and script assigned. They're the exceptions to the rule.
 \_lower: Always local to a function. They may be downward scoped to children, but never upward scoped to parent.
 \_\_lower: Always local to a function; however, these are upward scoped to the parent, which may then be used in other children (siblings) of the parent. Currently, there has been no need to upward scope by more than one level - parent, but never grandparents+.
@@ -16,7 +16,7 @@ CAPS: Globals defined via libraries (with a few exceptions). This includes not o
 
 **Fault and Diagnostics** - `CAPS`. TRY, THROW, PASS, MSG, and FATAL are core switches/interrupts which encapsulate critical fault logic and user-facing message/returns. They act much like a macro. Additionally, so do the diagnostics tools. In both cases, the visual enhancement is congruent with their unique nature.
 
-**Miscellaneous** - `_query_PARAM()`. This is a helper function for `query_cache()` which populates a global cache. The individual cache functions are constructed from the `C_CACHE_NAME` itself.
+**Miscellaneous** - `_query_cache_name()`. This is a helper function for `query_cache()` which populates a global cache. The individual cache functions are constructed from the `C_CACHE_NAME` itself.
 
 Within scripts, if you need a supplemental query, assertion, or validation that isn't part of the libraries and probably doesnt belong there, use helper functions with a leading underscore, ie: \_query_state or \_validate_adhoc_param.
 
@@ -40,6 +40,15 @@ Context is never loaded bare. A blank `_pfx` is a DEVEL error in `assert_pfx`, s
 3. Lib functions which load a context of their own, keep using a role prefix as above (`gw_`, `cl_`, `rrc_`).
 4. The only exceptions are `compose_start_cell_cmds` and `compose_stop_cell_cmds`. Their callers often have no context for that cell, so `_pfx` is optional there (it only saves a TYPE lookup).
 5. Only the names in memory get the prefix. Files on disk (QCONF, RT\_CTX) keep their bare `KEY="value"` lines.
+
+### The global cache
+`query_cache` is the only function that assigns a `C_*` global. The names are listed in `$CACHE`.
+1. `query_cache C_NAME` queries the whole cache once. Loaded means set, even if empty. `unset C_NAME` forgets it.
+2. `query_cache C_NAME item1 item2` queries only the items that have no line yet. Only the zfs caches (`C_DATASETS`, `C_SNAPSHOTS`) take items.
+3. `[-r]` queries again (the whole cache, or just the items). `[-a]` appends lines without a query. `[-ra]` does both.
+4. Never call it inside `$(..)`. The cache would be lost with the subshell.
+5. A cache that was queried by items is only complete for what was asked. Read only the items you asked for. If you need the full set, query it yourself with `[-r]`, and read it right there.
+6. Finding a free tap/epair/IP is not the job of the cache: query the cache, search it with `u_free_*`, then `[-a]` what you took.
 
 ## Script flow
 Generally speaking, scripts seek to ingest, bootstrap, and assert/validate as early as possible, often in parse\_args. Scripts are compositional in nature, deferring system mutation until the last moment. `append _CMDS` is the preferred way of composing state mutations, which is then executed via `execute_commands "$_CMDS"`. This enables dry\_run as a convenient tool for testing changes before running them.

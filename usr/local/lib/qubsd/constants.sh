@@ -79,7 +79,7 @@ readonly CONTEXT="AUX_IF,EXT_IF,INT_IF,JCONF,QCONF,OWNER,PARAMS_TYPE,P_DSET,P_MN
 readonly CTX_VALIDATE="JCONF,P_DSET,R_DSET"     # Necessary validations in addition to PARAMS_
 
 # Cached query globals for rapid stacked/looped information retreival
-readonly QUERY="ALL_TAPS,CELLS,CELLS_QPATHS,DATASETS,MOUNTS,NCPU,ONJAILS,ONVMS,PCICONF,PERSISTSNAPS,ROOTSNAPS,RT_EPAIRS,RT_IPS,RT_TAPS,SNAPSHOTS,SYSMEM"
+readonly CACHE="C_CELLS,C_DATASETS,C_EPAIRS,C_IPS,C_JAILS,C_NCPU,C_QCONFS,C_SNAPSHOTS,C_SYSMEM,C_TAPS,C_VMS"
 
 # zfs props relevant to qubsd operations. Used in `zfs list` queries
 # DO NOT REORDER. Append only for new zfsprops, because awk uses this column ordering for parsing

@@ -27,3 +27,12 @@ No available epair was found (searched epair0 to epair999)
 No available tap was found (searched tap0 to tap999)
 /END/
 
+:query_cache,append:
+DEVEL: [-a] was used on cache < %s >, but that cache was never loaded.
+Appending now would make it look loaded, while it only holds the appended lines.
+The real query would then never run. Load the cache first, or use [-ra] to requery then append.
+/END/
+
+:query_cache,items:
+DEVEL: Items were passed for cache < %s >, but it's always queried whole. Only zfs caches take items
+/END/

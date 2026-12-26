@@ -68,14 +68,6 @@ is_needpop() {
 #####################################  CELL AND PARAM CONFIG  ######################################
 ####################################################################################################
 
-# All cells in the qconf. Newline delimited
-query_qconf_cells_and_paths() {
-    local _fn="query_qconf_cells_and_paths"
-    [ "$CELLS" ] && [ "$CELLS_QPATHS" ] && return 0  # No need to re-query
-    CELLS="$(ls -1 $D_CELLS | grep -v "^host\$")"
-    CELLS_QPATHS="$(ls -1 $D_CELLS | sed "s|^|$D_CELLS/|; s| | $D_CELLS/|g")"
-}
-
 # Returns the value associated with a particular input key ($1 passed to the function)
 query_file_keyval() {
     local _fn="query_file_keyval" _param _file _val
@@ -260,6 +252,364 @@ query_jail_id() {
 ######################################  ZFS/DATASET QUERIES  #######################################
 ####################################################################################################
 
+query_zfs_mountpoint() {
+    local _fn="query_zfs_mountpoint"
+    assert_args_set 1 "$1" || return $(THROW $?)
+    u_echo_grep "$DATASETS" "$1" | awk '{print $2}' && return 0 || return 254
+}
+
+
+####################################################################################################
+#####################################  SYSTEM STATE QUERIES  #######################################
+####################################################################################################
+
+query_ppid() {
+    local _fn="query_ppid" _val
+    _val=$(ps -o ppid= -p $$) || return $(THROW 1)
+    printf "%s\n" "$_val" || return $(THROW 1)
+}
+
+query_mtu_extif() {
+    local _fn="query_mtu_extif"
+    hush ifconfig -j "$1" -ag EXT_IF | sed -En "s/.*[[:space:]]mtu ([0-9]+).*/\1/p"
+}
+
+
+##########################################  X11 QUERIES  ###########################################
+
+query_net_active_xid() {
+    local _fn="query_net_active_xid" _val
+    _val=$(xprop -root _NET_ACTIVE_WINDOW | sed "s/.*window id # //") \
+        || return $(THROW 1 _text "Active window XID not found")
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return $(THROW 1 _text "Active window XID not found")
+}
+
+query_xwin_name() {
+    local _fn="query_xwin_name" _xid _val
+    _xid=$(query_net_active_xid) || return $(THROW $?)
+    _val=$(xprop -id "$_xid" WM_NAME _NET_WM_NAME WM_CLASS) || return $(THROW 1)
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return $(THROW 1)
+}
+
+query_xwin_socket() {
+    local _fn="query_xwin_socket" _xid _val
+    _xid=$(query_net_active_xid) || return $(THROW $?)
+    _val=$(xprop -id $_xid | sed -En "s/^WM_NAME.*:([0-9]+)\..*/\1/p") || return $(THROW 1)
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return $(THROW 1)
+}
+
+query_xwin_pid() {
+    local _fn="query_xwin_pid" _xid _val
+    _xid=$(query_net_active_xid) || return $(THROW $?)
+    _val=$(xprop -id $_xid _NET_WM_PID | grep -Eo "[[:alnum:]]+$") || return $(THROW 1)
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return $(THROW 1)
+}
+
+query_x11_host_socket() {
+    local _fn="query_x11_host_socket" _val
+    _val=$(pgrep -fl Xorg | grep -Eo ":[0-9]+" | grep -Eo "[0-9]+")
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return $(THROW 1)
+}
+
+query_xwin_cellname() {
+    local _fn="query_xwin_cellname" _xid _xsock _val
+
+    is_xorg_running || return $(THROW 1)
+
+    _xid=$(query_net_active_xid) || return $(THROW $?)
+    if [ "$_xid" = "0x0" ] || echo "$_xid" | grep -Eq "not found" \
+                           || xprop -id $_xid WM_CLIENT_MACHINE | grep -Eq $(hostname) ; then
+        _val=host
+    else
+        _xsock=$(xprop -id $_xid | sed -En "s/^WM_NAME.*:([0-9]+)\..*/\1/p")
+        _val=$(pgrep -fl "X11-unix/X${_xsock}" | head -1 | sed -En \
+              "s@.*var/run/qubsd/X11/(.*)/.X11-unix/X${_xsock},.*@\1@p")
+    fi
+    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return $(THROW 1)
+}
+
+
+####################################################################################################
+########################################  CACHE SUBSYSTEM  #########################################
+####################################################################################################
+
+# Single entry point for the global caches. Only query_cache assigns a C_* global (see $CACHE).
+# A cache is loaded when it's set, even if empty. `unset C_NAME` forgets it until the next query.
+# Never call this inside of $(..), because the cache would be lost with the subshell.
+#   query_cache C_NAME          Query the whole cache, unless it's already loaded
+#   query_cache C_NAME <items>  Query only the items with no line in the cache (space separated)
+#   [-r]   Requery: the whole cache, or with <items>, only those items
+#   [-a]   No query. Append the lines in $2 to a cache which is already loaded
+#   [-ra]  Requery the whole cache, and then append the lines in $2
+query_cache() {
+    local _fn="query_cache" _opt OPTIND OPTARG _name _fetcher _new _line _requery= _append=
+
+    while getopts :ar _opt ; do case $_opt in
+        a)  _append="true" ;;
+        r)  _requery="true" ;;
+        *)  return $(THROW 7 _dev_opt_bad $OPTARG) ;;
+    esac ; done ; shift $(( OPTIND - 1 ))
+
+    # Guarantee sanitary inputs. _name gets eval'd, so it must be one of the names in $CACHE
+    _name="$1"
+    case $_name in ''|*[!A-Z_]*) return $(THROW 7 _dev_arg_bad "$_name") ;; esac
+    case ",$CACHE," in *",$_name,"*) : ;; *) return $(THROW 7 _dev_arg_bad "$_name") ;; esac
+    shift
+
+    if [ "$_append" ] && [ -z "$_requery" ] ; then
+        # [-a] by itself. If the cache was never loaded, it would now look loaded while holding
+        # only these lines, and the real query would never run. Thats a caller mistake
+        eval "[ \"\${$_name+x}\" ]" || return $(THROW 7 $_fn,append "$_name")
+
+    elif [ -z "$_append" ] && [ $# -gt 0 ] ; then
+        # Items were passed. Any cache can take them, so long as its fetcher accepts names
+        _query_cache_items "$@" || return $(THROW $?)
+
+    elif [ "$_requery" ] || ! eval "[ \"\${$_name+x}\" ]" ; then
+        # The whole cache. Fetcher name comes from the cache name: C_TAPS -> _query_cache_taps
+        _fetcher="_query_cache_$(u_to_lower "${_name#C_}")"
+        _new=$($_fetcher) || return $(THROW $?)  # A failed query leaves the cache as it was
+        eval $_name=\$_new
+    fi
+
+    # [-a] and [-ra]. The lines are appended only after the query (if there was one) succeeded
+    [ "$_append" ] && for _line in "$@" ; do append $_name "$_line" ; done
+    return 0
+}
+
+# The item side of query_cache. A line belongs to an item when it starts with that name, as a
+# whole name. That covers a dataset's own line and its snapshots (name@snap), but not its
+# children (name/child). _name and _requery are downward-scoped from query_cache
+_query_cache_items() {
+    local _fn="_query_cache_items" _items="$*" _item _cache _fetcher _new _pull= _nl='
+'
+    u_is_blank "$_items" && return 0  # Nothing was actually asked for
+    eval _cache=\$$_name
+
+    if [ "$_requery" ] ; then
+        # All items are queried again. But first, drop the lines that the cache has for them
+        _pull="$_items"
+        _cache=$(printf '%s\n' "$_cache" | awk -v _items="$_items" '
+            BEGIN { n = split(_items, item, " ") }
+            {
+                for (i = 1; i <= n; i++) {
+                    len = length(item[i])
+                    if (substr($0, 1, len) == item[i] &&
+                        substr($0, len + 1, 1) !~ "[A-Za-z0-9_./:-]") next
+                }
+                print
+            }')
+    else
+        # Only query the items which dont have a line in the cache yet
+        for _item in $_items ; do
+            case "$_nl$_cache" in
+                *"$_nl$_item"[!A-Za-z0-9_./:-]*|*"$_nl$_item") : ;;
+                *) _pull="$_pull $_item" ;;
+            esac
+        done
+    fi
+    [ "$_pull" ] || return 0
+
+    # Fetcher name comes from the cache name: C_DATASETS -> _query_cache_datasets
+    _fetcher="_query_cache_$(u_to_lower "${_name#C_}")"
+    _new=$($_fetcher $_pull) || return $(THROW $?)  # A failed query leaves the cache as it was
+
+    # The cache is now loaded, even if nothing was found for the items
+    append _cache "$_new"
+    eval $_name=\$_cache
+    return 0
+}
+
+# THE FETCHERS. One per cache, named for it, and only ever called by query_cache (or each other).
+# They print the raw result and never touch a global. A fetcher must not call query_cache: it runs
+# in a subshell. If it needs what another cache holds, it calls that fetcher for a fresh result.
+# Only the zfs fetchers accept items. The rest are always the full state, so items are a DEVEL err
+
+# All cells in the qconf, except for host. One name per line
+_query_cache_cells() {
+    local _fn="_query_cache_cells"
+    [ $# -eq 0 ] || return $(THROW 7 query_cache,items C_CELLS)
+    ls -1 $D_CELLS | grep -v "^host\$"
+    return 0
+}
+
+# The qconf path of all cells, including host. One path per line
+_query_cache_qconfs() {
+    local _fn="_query_cache_qconfs"
+    [ $# -eq 0 ] || return $(THROW 7 query_cache,items C_QCONFS)
+    ls -1 $D_CELLS | sed "s|^|$D_CELLS/|; s| | $D_CELLS/|g"
+    return 0
+}
+
+# zfs list of the datasets passed. Without any: one zfs call, recursive from the defaults parents
+_query_cache_datasets() {
+    local _fn="_query_cache_datasets" _dsets
+
+    # Cant THROW on zfs failure, because the datasets it successfully found would be lost
+    [ $# -gt 0 ] && { hush zfs list -Ho $DSET_PROPS "$@" ; return 0 ;}
+
+    _dsets=$(query_file_keyval R_ZFS $DEF_BASE \
+            ;query_file_keyval P_ZFS $DEF_BASE \
+            ;query_file_keyval R_ZFS $DEF_JAIL \
+            ;query_file_keyval P_ZFS $DEF_JAIL \
+            ;query_file_keyval R_ZFS $DEF_VM   \
+            ;query_file_keyval P_ZFS $DEF_VM)
+    _dsets=$(echo "$_dsets" | sort -u)
+    hush zfs list -Hro $DSET_PROPS $_dsets || return $(THROW 1)
+    return 0
+}
+
+# The snapshots of the datasets passed, in zfs list chronology. Without any: one zfs call,
+# recursive from the defaults parents. Lines are never sorted, as that would break the chronology
+_query_cache_snapshots() {
+    local _fn="_query_cache_snapshots" _dsets
+
+    # Cant THROW on zfs failure, because the snapshots it successfully found would be lost
+    [ $# -gt 0 ] && { zfs list -Ht snapshot -o $SNAP_PROPS "$@" ; return 0 ;}
+
+    _dsets=$(query_file_keyval R_ZFS $DEF_BASE \
+            ;query_file_keyval P_ZFS $DEF_BASE \
+            ;query_file_keyval R_ZFS $DEF_JAIL \
+            ;query_file_keyval P_ZFS $DEF_JAIL \
+            ;query_file_keyval R_ZFS $DEF_VM   \
+            ;query_file_keyval P_ZFS $DEF_VM)
+    _dsets=$(echo "$_dsets" | sort -u)
+    hush zfs list -t snapshot -Hro $SNAP_PROPS $_dsets || return $(THROW 1)
+    return 0
+}
+
+# All running jails. One name per line
+_query_cache_jails() {
+    local _fn="_query_cache_jails"
+    [ $# -eq 0 ] || return $(THROW 7 query_cache,items C_JAILS)
+    jls | sed "1 d" | awk '{print $2}'
+    return 0
+}
+
+# All VMs with a running daemon: `daemon: bhyve: <vm>[pid]`. One name per line
+_query_cache_vms() {
+    local _fn="_query_cache_vms"
+    [ $# -eq 0 ] || return $(THROW 7 query_cache,items C_VMS)
+    pgrep -fl "daemon: bhyve:" | sed "s/\[.*]\$//; s/.*daemon: bhyve: //"
+    return 0
+}
+
+_query_cache_sysmem() {
+    local _fn="_query_cache_sysmem" _val
+    [ $# -eq 0 ] || return $(THROW 7 query_cache,items C_SYSMEM)
+    _val=$(grep -s "avail memory" /var/run/dmesg.boot \
+            | sed "s/.* = //" | sed "s/ (.*//" | tail -1)
+    [ "$_val" ] || return $(THROW 1)
+    printf '%s\n' "$_val"
+}
+
+_query_cache_ncpu() {
+    local _fn="_query_cache_ncpu" _val
+    [ $# -eq 0 ] || return $(THROW 7 query_cache,items C_NCPU)
+    _val=$(sysctl -n hw.ncpu)
+    [ "$_val" ] || return $(THROW 1)
+    printf '%s\n' "$_val"
+}
+
+# Every tap that's taken: exists on host or inside of any jail, is held by a running process
+# (fstat), or is recorded in the RT_CTX of a cell: EXT_IF, INT_IF (<client>_<tap>,..), AUX_IF
+_query_cache_taps() {
+    local _fn="_query_cache_taps" _jail _key
+    [ $# -eq 0 ] || return $(THROW 7 query_cache,items C_TAPS)
+
+    for _jail in $(_query_cache_jails) ; do
+        hush ifconfig -j $_jail -g tap
+    done
+    hush ifconfig -g tap
+    query_fstat_taps
+
+    for _key in EXT_IF INT_IF AUX_IF ; do
+        query_rtctx_values $_key
+    done | awk '{
+        n = split($3, entry, ",")
+        for (i = 1; i <= n; i++) {
+            sub(/^.*_/, "", entry[i])    # INT_IF entries are <client>_<tap>. Keep the tap
+            if (entry[i] ~ /^tap[0-9]+$/) print entry[i]
+        }
+    }'
+    return 0
+}
+
+# Every epair that's taken (without the a/b designation): exists on host or inside of any jail,
+# or is recorded in the RT_CTX of a cell: EXT_IF, INT_IF (<client>_<epair>,..), AUX_IF
+_query_cache_epairs() {
+    local _fn="_query_cache_epairs" _jail _key
+    [ $# -eq 0 ] || return $(THROW 7 query_cache,items C_EPAIRS)
+
+    for _jail in $(_query_cache_jails) ; do
+        hush ifconfig -j $_jail -g epair | sed -E "s|.\$||"
+    done
+    hush ifconfig -g epair | sed -E "s|.\$||"
+
+    for _key in EXT_IF INT_IF AUX_IF ; do
+        query_rtctx_values $_key
+    done | awk '{
+        n = split($3, entry, ",")
+        for (i = 1; i <= n; i++) {
+            sub(/^.*_/, "", entry[i])    # INT_IF entries are <client>_<epair>. Keep the epair
+            if (entry[i] ~ /^epair[0-9]+[ab]?$/) { sub(/[ab]$/, "", entry[i]) ; print entry[i] }
+        }
+    }'
+    return 0
+}
+
+# Every IPv4 address that's used, or plausibly used: live inside of any jail, live on host, and
+# the IPV4 of every cell from both RT_CTX and qconf. `auto|DHCP|none` are not addresses
+_query_cache_ips() {
+    local _fn="_query_cache_ips" _jail
+    [ $# -eq 0 ] || return $(THROW 7 query_cache,items C_IPS)
+
+    for _jail in $(_query_cache_jails) ; do
+        ifconfig -j $_jail -a inet | awk '/inet / {print $2}'
+    done
+    ifconfig -a inet | awk '/inet / {print $2}'
+
+    { query_rtctx_values IPV4 ; query_param_values IPV4 ;} \
+        | awk '$3 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?$/ {print $3}'
+    return 0
+}
+
+# List the $1 (PARAM) value for all cells which have a RT_CTX. Lines are: <cell> <PARAM> <value>
+query_rtctx_values() {
+    local _fn="query_rtctx_values" _param
+    assert_varname "$1" && _param="$1" || return $(THROW $?)
+    case ",$PARAMS_ALL,$CONTEXT," in
+        *",$_param,"*) : ;;
+        *) return $(THROW 1 _text "Param < $_param > is not in PARAMS_ALL or CONTEXT") ;;
+    esac
+
+    # /dev/null guarantees grep prints the filename (lone file). [-s] as there might be no files
+    grep -Es "^$_param=" $D_RUNTM/*/ctx.conf /dev/null \
+        | sed -E "s|^$D_RUNTM/||; s|/ctx.conf:$_param=| $_param |" | tr -d '"'
+    return 0
+}
+
+# The taps that fstat shows as held by a running process (bhyve). One name per line
+query_fstat_taps() {
+    local _fn="query_fstat_taps"
+    # Needs hush because fstat is noisy with stderr even on normal exit 0 queries
+    hush fstat | sed -En "s|/dev.*(tap[0-9]+) .*|\1|p" | awk '{print $5}'
+    return 0
+}
+
+
+####################################################################################################
+#################  OLD CACHE FUNCTIONS. REMOVE AFTER THE CALL SITES ARE CONVERTED  #################
+####################################################################################################
+
+# All cells in the qconf. Newline delimited
+query_qconf_cells_and_paths() {
+    local _fn="query_qconf_cells_and_paths"
+    [ "$CELLS" ] && [ "$CELLS_QPATHS" ] && return 0  # No need to re-query
+    CELLS="$(ls -1 $D_CELLS | grep -v "^host\$")"
+    CELLS_QPATHS="$(ls -1 $D_CELLS | sed "s|^|$D_CELLS/|; s| | $D_CELLS/|g")"
+}
+
 query_datasets() {
     local _fn="query_datasets" _dsets="$1" _pull _newdsets
 
@@ -339,23 +689,6 @@ query_persistsnaps() {
     PERSISTSNAPS=$(echo "$PERSISTSNAPS" ; echo "$_newsnaps")
     PERSISTSNAPS=$(echo "$PERSISTSNAPS" | sed -E '/^$/d')  # Remove blank lines
     return 0
-}
-
-query_zfs_mountpoint() {
-    local _fn="query_zfs_mountpoint"
-    assert_args_set 1 "$1" || return $(THROW $?)
-    u_echo_grep "$DATASETS" "$1" | awk '{print $2}' && return 0 || return 254
-}
-
-
-####################################################################################################
-#####################################  SYSTEM STATE QUERIES  #######################################
-####################################################################################################
-
-query_ppid() {
-    local _fn="query_ppid" _val
-    _val=$(ps -o ppid= -p $$) || return $(THROW 1)
-    printf "%s\n" "$_val" || return $(THROW 1)
 }
 
 query_onjails() {
@@ -454,70 +787,6 @@ query_all_taps() {
     [ "$_val" ] && ALL_TAPS="$(echo "$_val" | sed '/^$/d' | sort -u)"
     return 0
 }
-
-query_mtu_extif() {
-    local _fn="query_mtu_extif"
-    hush ifconfig -j "$1" -ag EXT_IF | sed -En "s/.*[[:space:]]mtu ([0-9]+).*/\1/p"
-}
-
-
-##########################################  X11 QUERIES  ###########################################
-
-query_net_active_xid() {
-    local _fn="query_net_active_xid" _val
-    _val=$(xprop -root _NET_ACTIVE_WINDOW | sed "s/.*window id # //") \
-        || return $(THROW 1 _text "Active window XID not found")
-    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return $(THROW 1 _text "Active window XID not found")
-}
-
-query_xwin_name() {
-    local _fn="query_xwin_name" _xid _val
-    _xid=$(query_net_active_xid) || return $(THROW $?)
-    _val=$(xprop -id "$_xid" WM_NAME _NET_WM_NAME WM_CLASS) || return $(THROW 1)
-    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return $(THROW 1)
-}
-
-query_xwin_socket() {
-    local _fn="query_xwin_socket" _xid _val
-    _xid=$(query_net_active_xid) || return $(THROW $?)
-    _val=$(xprop -id $_xid | sed -En "s/^WM_NAME.*:([0-9]+)\..*/\1/p") || return $(THROW 1)
-    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return $(THROW 1)
-}
-
-query_xwin_pid() {
-    local _fn="query_xwin_pid" _xid _val
-    _xid=$(query_net_active_xid) || return $(THROW $?)
-    _val=$(xprop -id $_xid _NET_WM_PID | grep -Eo "[[:alnum:]]+$") || return $(THROW 1)
-    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return $(THROW 1)
-}
-
-query_x11_host_socket() {
-    local _fn="query_x11_host_socket" _val
-    _val=$(pgrep -fl Xorg | grep -Eo ":[0-9]+" | grep -Eo "[0-9]+")
-    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return $(THROW 1)
-}
-
-query_xwin_cellname() {
-    local _fn="query_xwin_cellname" _xid _xsock _val
-
-    is_xorg_running || return $(THROW 1)
-
-    _xid=$(query_net_active_xid) || return $(THROW $?)
-    if [ "$_xid" = "0x0" ] || echo "$_xid" | grep -Eq "not found" \
-                           || xprop -id $_xid WM_CLIENT_MACHINE | grep -Eq $(hostname) ; then
-        _val=host
-    else
-        _xsock=$(xprop -id $_xid | sed -En "s/^WM_NAME.*:([0-9]+)\..*/\1/p")
-        _val=$(pgrep -fl "X11-unix/X${_xsock}" | head -1 | sed -En \
-              "s@.*var/run/qubsd/X11/(.*)/.X11-unix/X${_xsock},.*@\1@p")
-    fi
-    [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return $(THROW 1)
-}
-
-
-####################################################################################################
-##########################################  NETWORKING  ############################################
-####################################################################################################
 
 # These go beyond basic system state queries (like querying taps), and also do resolution.
 
