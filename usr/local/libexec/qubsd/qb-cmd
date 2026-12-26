@@ -252,8 +252,8 @@ compose_vm_commands() {
             && append _CMDS "vncviewer 127.0.0.1:$_vncport > /dev/null 2>&1 $FD_PROBE>&- &"
     fi
 
-    # tmux console, in the foreground, so it goes last. The PARAM named TMUX is still exported
-    # if we were called from inside tmux (see exec.bhyve), and tmux would use it as a socket path
+    # tmux console, in the foreground, so it goes last. If we were called from inside tmux, $TMUX
+    # makes attach refuse to nest, and points at that server, not the default (see exec.bhyve)
     [ "$_0_TMUX" = "true" ] && append _CMDS "env -u TMUX /usr/local/bin/tmux attach -t =$_CELL"
 
     # Nothing was added: no console, and no framebuffer (or no Xorg to view it with)

@@ -11,8 +11,8 @@
 
 . /usr/local/lib/qubsd/common.sh
 
-# Inside of a tmux session, $TMUX is exported (its socket). Loading the PARAM of the same name
-# keeps that export, and tmux would then use `true` as its socket path. Drop it from the env
+# Inside of a tmux session, $TMUX is exported (its socket), and tmux would talk to that server
+# instead of the default one. VM sessions always go to the default server. Drop it from the env
 unset TMUX
 
 _CELL=$1
