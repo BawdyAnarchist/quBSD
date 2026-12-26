@@ -14,9 +14,9 @@ is_path_exist() {
 is_zfs_exist() {
     local _fn="is_zfs_exist"
     assert_args_set 1 "$1" || return $(THROW $?)
-    u_echo_grep -q "$DATASETS" "$1" && return 0  # First check DATASETS
-    query_datasets "$1"  || return $(THROW 1)       # Query if missing
-    u_echo_grep -q "$DATASETS" "$1" && return 0 || return 254
+    u_echo_grep -q "$C_DATASETS" "$1" && return 0    # First check C_DATASETS
+    query_cache C_DATASETS "$1" || return $(THROW $?)  # Query if missing
+    u_echo_grep -q "$C_DATASETS" "$1" && return 0 || return 254
 }
 
 is_cell_running() {
@@ -24,10 +24,10 @@ is_cell_running() {
     assert_args_set 1 "$1" && _cell="$1" || return $(THROW $?)
 
     [ "$_cell" = "host" ] && return 0
-    [ -z "$ONJAILS" ] && query_onjails
-    [ -z "$ONVMS" ] && query_onvms
-    u_echo_grep -q "$ONJAILS" "$_cell" && return 0
-    u_echo_grep -q "$ONVMS" "bhyve: $_cell" && return 0
+    query_cache C_JAILS
+    query_cache C_VMS
+    u_echo_grep -q "$C_JAILS" "$_cell" && return 0
+    u_echo_grep -q "$C_VMS" "$_cell" && return 0
     return 254
 }
 
@@ -130,7 +130,7 @@ query_param_values() {
     local _param _param_type _defval_base _defval_jail _defval_vm _nomatch _jails _vms _sub
     assert_args_set 1 "$1" && _param="$1" || return $(THROW $?)
 
-    query_qconf_cells_and_paths  # Get list of all cells and their qconf paths
+    query_cache C_QCONFS  # Get the qconf paths of all cells
     _param_type=$(query_param_type $_param) \
         || return $(THROW 1 _text "Param < $_param > is not in PARAMS_BASE, PARAMS_JAIL, or PARAMS_VM")
 
@@ -141,7 +141,7 @@ query_param_values() {
 
     # Cells without _param in qconf, need to be assigned to the default
     # /dev/null guarantees grep prints the filename (lone file), and never reads stdin (no files)
-    _nomatch=$(grep -EL "^$_param=" $CELLS_QPATHS)
+    _nomatch=$(grep -EL "^$_param=" $C_QCONFS)
     _jails=$(grep -E "^CLASS=\".*jail" $_nomatch /dev/null)
     _vms=$(grep -E "^CLASS=\".*VM" $_nomatch /dev/null)
 
@@ -157,7 +157,7 @@ query_param_values() {
     _vms=$(echo "$_vms" | tr -d '"' | sed -E "s|^$D_CELLS/||; s|:CLASS=.*| $_param $_sub|")
 
     # Echo the results back to caller
-    grep -E "^$_param=" $CELLS_QPATHS /dev/null \
+    grep -E "^$_param=" $C_QCONFS /dev/null \
         | sed -E "s|^$D_CELLS/||; s|:$_param=| $_param |" | tr -d '"'
     [ "$_jails" ] && printf '%s\n' "$_jails"
     [ "$_vms" ]   && printf '%s\n' "$_vms"
@@ -207,8 +207,8 @@ query_template_children() {
     assert_args_set 1 "$1" && _template="$1" || return $(THROW $?)
 
     # Only disp cells reclone persist from TEMPLATE. For every other CLASS, the param is inert
-    query_qconf_cells_and_paths
-    _disps=$(grep -El "^CLASS=\"disp" $CELLS_QPATHS | sed -E "s|^$D_CELLS/||")
+    query_cache C_QCONFS
+    _disps=$(grep -El "^CLASS=\"disp" $C_QCONFS | sed -E "s|^$D_CELLS/||")
     [ "$_disps" ] || return 254
 
     _val=$(query_cells_by_param TEMPLATE "$_template" | grep -Fx "$_disps")
@@ -255,7 +255,7 @@ query_jail_id() {
 query_zfs_mountpoint() {
     local _fn="query_zfs_mountpoint"
     assert_args_set 1 "$1" || return $(THROW $?)
-    u_echo_grep "$DATASETS" "$1" | awk '{print $2}' && return 0 || return 254
+    u_echo_grep "$C_DATASETS" "$1" | awk '{print $2}' && return 0 || return 254
 }
 
 
@@ -598,295 +598,3 @@ query_fstat_taps() {
 }
 
 
-####################################################################################################
-#################  OLD CACHE FUNCTIONS. REMOVE AFTER THE CALL SITES ARE CONVERTED  #################
-####################################################################################################
-
-# All cells in the qconf. Newline delimited
-query_qconf_cells_and_paths() {
-    local _fn="query_qconf_cells_and_paths"
-    [ "$CELLS" ] && [ "$CELLS_QPATHS" ] && return 0  # No need to re-query
-    CELLS="$(ls -1 $D_CELLS | grep -v "^host\$")"
-    CELLS_QPATHS="$(ls -1 $D_CELLS | sed "s|^|$D_CELLS/|; s| | $D_CELLS/|g")"
-}
-
-query_datasets() {
-    local _fn="query_datasets" _dsets="$1" _pull _newdsets
-
-    # For each dataset passed, see if it's present. Assemble list of non-present datasets
-    for _dset in $_dsets ; do
-        u_echo_grep -q "$DATASETS" $_dset || _pull="$_pull $_dset"
-    done
-
-    # Either datasets are already present, or the caller incorrectly did not pass $1
-    [ -z "$_pull" ] && return 0
-
-    # Cant THROW on zfs failure, because the datasets it successfully found will be lost
-    _newdsets=$(hush zfs list -Ho $DSET_PROPS $_pull)
-    DATASETS=$(echo "$DATASETS" ; echo "$_newdsets")
-    DATASETS=$(echo "$DATASETS" | sed -E '/^$/d' | sort -u)  # Remove blank lines
-
-    return 0
-}
-
-# Optimizes zfs queries when operating on multiple cells, by invoking just *one* zfs call.
-# List recursive datasets of defaults parents. Will clobber old GLOBAL.
-# OPTIONAL $1 [-s]: Pull and populate recursive SNAPSHOTS instead of DATASETS
-query_zfs_recursive_defaults() {
-    local _fn="query_zfs_recursive_defaults" _dsets _snaps _snaps_only
-    [ "$1" = "-s" ] && _snaps_only='true'
-
-    _dsets=$(query_file_keyval R_ZFS $DEF_BASE \
-            ;query_file_keyval P_ZFS $DEF_BASE \
-            ;query_file_keyval R_ZFS $DEF_JAIL \
-            ;query_file_keyval P_ZFS $DEF_JAIL \
-            ;query_file_keyval R_ZFS $DEF_VM   \
-            ;query_file_keyval P_ZFS $DEF_VM)
-    _dsets=$(echo "$_dsets" | sort -u)
-
-    if [ -z "$_snaps_only" ] ; then
-        DATASETS=$(hush zfs list -Hro $DSET_PROPS $_dsets) || return $(THROW 1)
-    else
-        SNAPSHOTS=$(hush zfs list -t snapshot -Hro $SNAP_PROPS $_dsets) || return $(THROW 1)
-    fi
-    return 0
-}
-
-# Pull the snapshots for one or more root datasets. Crucially, this function does not remove
-# duplicate appearances of a snapshot, as this requires sorting, invalidating zfs list chronology.
-query_rootsnaps() {
-    local _fn="query_rootsnaps" _dsets="$1" _pull _newsnaps
-
-    # For each snapshot passed, see if it's present. Assemble list of non-present snapshot
-    for _dset in $_dsets ; do
-        printf '%s\n' "$ROOTSNAPS" | grep -q "^$_dset@" || _pull="$_pull $_dset"
-    done
-
-    # Either datasets are already present, or the caller incorrectly did not pass $1
-    [ -z "$_pull" ] && return 0
-
-    # Cant THROW on zfs failure, because the datasets it successfully found will be lost
-    _newsnaps=$(zfs list -Ht snapshot -o $SNAP_PROPS $_pull)
-    ROOTSNAPS=$(echo "$ROOTSNAPS" ; echo "$_newsnaps")
-    ROOTSNAPS=$(echo "$ROOTSNAPS" | sed -E '/^$/d')  # Remove blank lines
-    return 0
-}
-
-# Pull the snapshots for one or more persist datasets. Crucially, this function does not remove
-# duplicate appearances of a snapshot, as this requires sorting, invalidating zfs list chronology.
-query_persistsnaps() {
-    local _fn="query_persistsnaps" _dsets="$1" _pull _newsnaps
-
-    # For each snapshot passed, see if it's present. Assemble list of non-present snapshot
-    for _dset in $_dsets ; do
-        printf '%s\n' "$PERSISTSNAPS" | grep -q "^$_dset@" || _pull="$_pull $_dset"
-    done
-    # Either datasets are already present, or the caller incorrectly did not pass $1
-    [ -z "$_pull" ] && return 0
-
-    # Cant THROW on zfs failure, because the datasets it successfully found will be lost
-    _newsnaps=$(zfs list -Ht snapshot -o $SNAP_PROPS $_pull)
-    PERSISTSNAPS=$(echo "$PERSISTSNAPS" ; echo "$_newsnaps")
-    PERSISTSNAPS=$(echo "$PERSISTSNAPS" | sed -E '/^$/d')  # Remove blank lines
-    return 0
-}
-
-query_onjails() {
-    local _fn="query_onjails" _onjails
-    ONJAILS=$(jls | sed "1 d" | awk '{print $2}')
-    return 0
-}
-
-query_onvms() {
-    local _fn="query_onvms"
-    ONVMS=$(pgrep -fl "daemon: bhyve:" | sed "s/\[.*]\$//") || return $(THROW 1)
-    return 0
-}
-
-query_sysmem() {
-    local _fn="query_sysmem"
-    [ -z "$SYSMEM" ] && SYSMEM=$(grep -s "avail memory" /var/run/dmesg.boot \
-                                | sed "s/.* = //" | sed "s/ (.*//" | tail -1)
-    [ -z "$SYSMEM" ] && return $(THROW 1)
-    return 0
-}
-
-query_num_cpus() {
-    local _fn="query_num_cpus"
-    [ -z "$NCPU" ] && NCPU=$(sysctl -n hw.ncpu)
-    [ -z "$NCPU" ] && return $(THROW 1)
-}
-
-# With $1 < cell>, all active IPaddr of a running jail. Without $1, active IPs of all running jails
-query_runtime_ips() {
-    local _fn="query_runtime_ips" _jail_ips _val
-
-    [ "$RT_IPS" ] && return 0  # Already have a list of used IPs.
-
-    query_onjails
-    for _jail in $ONJAILS ; do
-        _jail_ips=$(ifconfig -j $_jail -a inet | awk '/inet / {print $2}')
-        append _val "$_jail_ips"
-        unset _jail_ips
-    done
-
-    [ "$_val" ] && RT_IPS="$(echo "$_val" | sed '/^$/d')" && return 0
-    return 254
-}
-
-# Returns a list of all epairs currently in use by the system (but without a/b designation)
-query_runtime_epairs() {
-    local _fn="query_runtime_epairs" _jail_eps _host_eps _val
-
-    [ "$RT_EPAIRS" ] && return 0  # Already have a list of used epairs
-
-    query_onjails  # Get the epairs inside of jails
-    for _jail in $ONJAILS ; do
-        _jail_eps=$(hush ifconfig -j $_jail -g epair | sed -E "s|.\$||")
-        append _val "$_jail_eps"
-        unset _jail_eps
-    done
-
-    # Get the epairs on host (whether used or not)
-    _host_eps=$(hush ifconfig -g epair | sed -E "s|.\$||")
-    append _val "$_host_eps"
-
-    [ "$_val" ] && RT_EPAIRS="$(echo "$_val" | sed '/^$/d' | sort -u)"
-    return 0
-}
-
-# Returns a list of all epairs currently in use by the system (but without a/b designation)
-query_runtime_taps() {
-    local _fn="query_runtime_taps" _fstat _taps _val
-
-    [ "$RT_TAPS" ] && return 0  # Already have a list of used taps
-
-    # Needs hush because fstat is noisy with stderr even on normal exit 0 queries
-    RT_TAPS=$(hush fstat | sed -En "s|/dev.*(tap[0-9]+) .*|\1|p" | awk '{print $5}')
-    return 0
-}
-
-# Returns a list of every tap that exists: on host or inside any jail, opened or not. RT_TAPS
-# only sees taps that some process holds open, so it cant answer: "is this tap name taken?"
-query_all_taps() {
-    local _fn="query_all_taps" _jail _jail_taps _host_taps _val=""
-
-    [ "$ALL_TAPS" ] && return 0  # Already have a list of existing taps
-
-    query_onjails  # Get the taps inside of jails
-    for _jail in $ONJAILS ; do
-        _jail_taps=$(hush ifconfig -j $_jail -g tap)
-        append _val "$_jail_taps"
-        unset _jail_taps
-    done
-
-    # Get the taps on host (whether used or not)
-    _host_taps=$(hush ifconfig -g tap)
-    append _val "$_host_taps"
-
-    [ "$_val" ] && ALL_TAPS="$(echo "$_val" | sed '/^$/d' | sort -u)"
-    return 0
-}
-
-# These go beyond basic system state queries (like querying taps), and also do resolution.
-
-# Finds an unused ipv4 address and assigns it to "$1" with eval. We use eval here because the
-# global cache: RT_IPS needs to be updated, which would be lost with a `new_ip=$(..)` subshell
-# Require $1,$2,$3,$4. Search for available IPaddr using the form: _ip0._ip1._ip2._ip3/_sub
-  # _ip0 is always '10', while _ip1._ip2 comprise the search space
-  # _ip3/_sub convention is '.2/30' for client-side of epair, and '.1/30' for gw side of epair
-  # _reserve ($4) is optional, creating the side-effect up reserving the new IP in global USED_IPS
-query_available_ipv4() {
-    local _fn="query_available_ipv4" _varname="$1" _ip1="$2" _ip3="$3" _sub="$4" _reserve="$5"
-    local _config_ips _used _new_ip
-    assert_int_comparison -g 0 -L 255 -v "$_ip1" || return $(THROW $? _text "Invalid _ip1")
-    assert_int_comparison -g 0 -L 255 -v "$_ip3" || return $(THROW $? _text "Invalid _ip3")
-    assert_int_comparison -g 0 -L 31  -v "$_sub" || return $(THROW $? _text "Invalid _sub")
-
-    # Assemble the full list of used IPs for the comparison
-    query_runtime_ips   # Sets global $RT_IPS
-    _config_ips="$(query_param_values IPV4 | awk '{ print $3 }' | sort -u)"
-    _used="$_config_ips" ; append _used "$RT_IPS"
-
-    # A bit of awk magic guarantees this runs fast instead of nested while-loops + echo|grep (slow)
-    _new_ip=$(printf '%s\n' $_used | awk -F '[./]' -v _ip1="$_ip1" -v ip3="$_ip3" -v _sub="$_sub" '
-        $1 == "10" { used[$2, $3] = 1 }            # Parse the input
-        END {                                      # Search the space
-            for (i = _ip1; i <= 255; i++) {
-                for (j = 1; j <= 255; j++) {
-                    if (!((i, j) in used)) {       # Success. Address not found in hash map
-                        printf "10.%d.%d.%d/%d\n", i, j, ip3, _sub
-                        exit 0
-                    }
-                }
-            }
-            exit 1                                 # Failure. Exhausted the search space
-        }
-    ') || return $(THROW 1 $_fn $_ip1 $_ip3)
-
-    # Again, we need to both A) return a useful result ; and B) update the global cache. Thus `eval`
-    eval $_varname="$_new_ip"
-
-    # If _reserve was passed, then update the RT_IPS, excluding _new_ip from future use
-    [ "$_reserve" ] && append RT_IPS "$_new_ip"
-    return 0
-}
-
-# Finds an unused epair and assigns it to "$1" with eval. We use eval here because the global
-# cache: RT_EPAIRS needs to be updated, which would be lost with a `new_ep=$(..)` subshell
-query_available_epair() {
-    local _fn="query_available_epair" _varname="$1" _reserve="$2" _int=0 _new_ep
-
-    query_runtime_epairs   # Sets global $RT_EPAIRS
-
-    # A bit of awk magic guarantees this runs fast instead of nested while-loops + echo|grep (slow)
-    _new_ep=$(printf '%s\n' $RT_EPAIRS | awk -v _int="$_int" '
-        /^epair[0-9]/ { sub(/^epair/, ""); used[$0+0] = 1 }  # Parse the input
-        END {
-            for (i = _int; i <= 999; i++) {       # Search the space
-                if (!(i in used)) {
-                    printf "epair%d\n", i         # Success. Address not found in hash map
-                    exit 0
-                }
-            }
-            exit 1                                # Failure. Exhausted the search space
-        }
-    ') || return $(THROW 1 $_fn)
-
-    # Again, we need to both A) return a useful result ; and B) update the global cache. Thus `eval`
-    eval "$_varname"="$_new_ep"
-
-    # If _reserve was passed, then update the RT_EPAIRS, excluding _new_ep from future use
-    [ "$_reserve" ] && append RT_EPAIRS "$_new_ep"
-    return 0
-}
-
-# Finds an unused tap and assigns it to "$1" with eval. We use eval here because the global
-# cache: RT_TAPS needs to be updated, which would be lost with a `new_tap=$(..)` subshell
-query_available_tap() {
-    local _fn="query_available_tap" _varname="$1" _reserve="$2" _int=0 _new_tap
-
-    query_runtime_taps     # Sets global $RT_TAPS. `quiet` because fstat can be noisy
-    query_all_taps         # Sets global $ALL_TAPS. A tap that exists but isnt open, is still taken
-
-    # A bit of awk magic guarantees this runs fast instead of nested while-loops + echo|grep (slow)
-    _new_tap=$(printf '%s\n' $RT_TAPS $ALL_TAPS | awk -v _int="$_int" '
-        /^tap[0-9]/ { sub(/^tap/, ""); used[$0+0] = 1 }  # Parse the input
-        END {
-            for (i = _int; i <= 999; i++) {     # Search the space
-                if (!(i in used)) {
-                    printf "tap%d\n", i         # Success. tap not found in hash map
-                    exit 0
-                }
-            }
-            exit 1                              # Failure. Exhausted the search space
-        }
-    ') || return $(THROW 1 $_fn)
-
-    # Again, we need to both A) return a useful result ; and B) update the global cache. Thus `eval`
-    eval "$_varname"="$_new_tap"
-
-    # If _reserve was passed, then update the RT_EPAIRS, excluding _new_ep from future use
-    [ "$_reserve" ] && append RT_TAPS "$_new_tap"
-    return 0
-}

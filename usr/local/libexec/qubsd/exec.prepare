@@ -24,7 +24,8 @@ compose_prepare_cmds() {
 
     # If the persist dataset was found (has P_MNT), then make sure its mounted
     if [ "$_0_P_MNT" ] ; then
-        _mounted=$(u_echo_grep "$DATASETS" "$_0_P_DSET" | awk '{print $3}')
+        query_cache C_DATASETS "$_0_P_DSET"  # Returns fast if bootstrap already cached it
+        _mounted=$(u_echo_grep "$C_DATASETS" "$_0_P_DSET" | awk '{print $3}')
 
         # Handles both mount and encryption password
         if [ ! "$_mounted" = "yes" ] ; then

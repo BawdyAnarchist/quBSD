@@ -180,10 +180,10 @@ validate_param_maxmem() {
     assert_bytesize $_value || return $(THROW $? _invalid "$_param" "$_value")
     [ "$_level" -le 2 ] && return 0
 
-    query_sysmem
+    query_cache C_SYSMEM
     _bytes=$(u_to_bytes $_value)
-    assert_int_comparison -l "$SYSMEM" -v $_bytes \
-        || MSG -e $_fn $_bytes "$_param" "$_value" $SYSMEM
+    assert_int_comparison -l "$C_SYSMEM" -v $_bytes \
+        || MSG -e $_fn $_bytes "$_param" "$_value" $C_SYSMEM
 }
 
 validate_param_memsize() {
@@ -192,10 +192,10 @@ validate_param_memsize() {
     assert_bytesize $_value || return $(THROW $? "$_fn" "$_param" "$_value")
     [ "$_level" -le 2 ] && return 0
 
-    query_sysmem
+    query_cache C_SYSMEM
     _bytes=$(u_to_bytes $_value)
-    assert_int_comparison -l "$SYSMEM" -v $_bytes \
-        || return $(THROW 173 $_fn "$_bytes" "$_param" "$_value" "$SYSMEM")
+    assert_int_comparison -l "$C_SYSMEM" -v $_bytes \
+        || return $(THROW 173 $_fn "$_bytes" "$_param" "$_value" "$C_SYSMEM")
 }
 
 validate_param_mtu() {
@@ -329,9 +329,9 @@ validate_param_vcpus() {
     assert_vcpus $_value || return $(THROW $? _invalid "$_param" "$_value")
     [ "$_level" -le 2 ] && return 0
 
-    query_num_cpus
+    query_cache C_NCPU
     # Ensure that vpcus doesnt exceed the number of system cpus or bhyve limits
-    { [ "$_value" -gt "$NCPU" ] || [ "$_value" -gt 16 ] ;} && return $(THROW 189 $_fn "$_param" "$_value" "$NCPU")
+    { [ "$_value" -gt "$C_NCPU" ] || [ "$_value" -gt 16 ] ;} && return $(THROW 189 $_fn "$_param" "$_value" "$C_NCPU")
     return 0
 }
 

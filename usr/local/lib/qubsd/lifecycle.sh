@@ -20,6 +20,7 @@ life_start_cell() {
         VM:*) /bin/sh $QLEXEC/exec.bhyve $_cell || return $(THROW $?) ;;  # already DRY_RUN aware
         HOST:*) return 0 ;;
     esac
+    unset C_JAILS C_VMS  # The running state just changed. Forget what was cached
     return 0
 }
 
@@ -38,6 +39,7 @@ life_stop_cell() {
         VM:*) /bin/sh $QLEXEC/exec.bhyve $_cell stop || return $(THROW $?) ;;
         HOST:*) return 0 ;;
     esac
+    unset C_JAILS C_VMS  # The running state just changed. Forget what was cached
     return 0
 }
 
@@ -112,12 +114,12 @@ life_bhyve_created() {
     assert_pfx "$_pfx" || return $(THROW $?)
     unset _CMDS
 
-    # ONJAILS/ONVMS were likely cached before this VM existed. It'd be skipped as a gateway
-    query_onjails
-    query_onvms
+    # C_JAILS/C_VMS were likely cached before this VM existed. It'd be skipped as a gateway
+    query_cache -r C_JAILS
+    query_cache -r C_VMS
 
     # DRY_RUN never launched it. Pretend, so that the commands for its clients get printed too
-    is_dry_run && append ONVMS "0 daemon: bhyve: $_cell"
+    is_dry_run && query_cache -a C_VMS "$_cell"
 
     # Single unified network construction for cell, based on its config. (254: VM-to-VM, skipped)
     compose_network_construction_cmds $_cell $_pfx || PASS 254 || return $(THROW $?)

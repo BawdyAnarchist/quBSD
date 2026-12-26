@@ -21,7 +21,7 @@ compose_start_cell_cmds() {
     [ "$_type" ] || _type=$(query_cell_type $_cell) || return $(THROW $?)
 
     if [ "$_rt" ] ; then
-        _rt="unset ONJAILS ONVMS ; is_cell_running $_cell || "
+        _rt="unset C_JAILS C_VMS ; is_cell_running $_cell || "
     else
         is_cell_running $_cell && return 0
     fi
@@ -52,7 +52,7 @@ compose_stop_cell_cmds() {
     [ "$_type" ] || _type=$(query_cell_type $_cell) || return $(THROW $?)
 
     if [ "$_rt" ] ; then
-        _rt="unset ONJAILS ONVMS ; is_cell_running $_cell && "
+        _rt="unset C_JAILS C_VMS ; is_cell_running $_cell && "
     else
         is_cell_running $_cell || return 0
     fi
@@ -73,17 +73,17 @@ compose_stop_cell_cmds() {
 ####################################################################################################
 
 compose_remove_interface_cmds() {
-    local _fn="compose_remove_interface_cmds" _intfs="$1" _cell="$2" _action
+    local _fn="compose_remove_interface_cmds" _intfs="$1" _cell="$2" _action _fstat
 
-    query_runtime_taps  # Side effects: cached global RT_TAPS
-    query_onjails       # Side effects: cached global ONJAILS
+    _fstat=$(query_fstat_taps)  # Taps that a running bhyve VM is holding
+    query_cache C_JAILS         # Side effects: cached global C_JAILS
 
     for _intf in $_intfs ; do
         # _intf may have been supplied by the jail itself. Sanitize it before append
         case "$_intf" in [!A-Za-z]*|*[!A-Za-z0-9_.]*) continue ;; esac
 
         # A tap part of fstat (connected to running bhyve VM) would hang on `ifconfig destroy`
-        [ -z "${_intf##tap*}" ] && u_echo_grep -q "$RT_TAPS" "$_intf" \
+        [ -z "${_intf##tap*}" ] && u_echo_grep -q "$_fstat" "$_intf" \
             && _action=down || _action=destroy
 
         # If a jail type cell was passed, check that as the first possibility to find/remove tap
@@ -97,7 +97,7 @@ compose_remove_interface_cmds() {
 
         # If the above fails, then check each jail one by one
         else
-            for _j in $ONJAILS ; do
+            for _j in $C_JAILS ; do
                 quiet ifconfig -j "$_j" "$_intf" \
                     && append _CMDS "ifconfig $_intf -vnet $_j" \
                     && append _CMDS "ifconfig $_intf $_action"
@@ -106,12 +106,64 @@ compose_remove_interface_cmds() {
     done
 }
 
+# These helpers are needed so that the primary cmd functions can used downward-scoped variables
+# and for clean designation of when the cell is a gateway, vs when it is a client.
+_resolve_cl_context() {
+    local _fn="_resolve_cl_context" _pfx="$2"
+    unset __cl __cl_cut __cl_type __cl_ipv4 __cl_mtu __cl_gw __cl_extif __cl_isgw
+    __cl="$1"
+    # ifconfig group spec is < 15 chars, *and cannot end in a digit*. Thus the trailing underscore
+    __cl_cut="$(echo $__cl | cut -c1-14)_"
+    __cl_type=$(ctx_get ${_pfx}TYPE)
+    __cl_ipv4=$(ctx_get ${_pfx}IPV4)
+    __cl_mtu=$(ctx_get ${_pfx}MTU)
+    __cl_gw=$(ctx_get ${_pfx}GATEWAY)
+    __cl_extif=$(ctx_get ${_pfx}EXT_IF)
+    quiet query_gw_clients "$__cl" && __cl_isgw=true  # Needed for vif IP resolution conventions
+}
+_resolve_gw_context() {
+    local _fn="_resolve_gw_context" _pfx="$2"
+    unset __gw __gw_cut __gw_type __gw_mtu __gw_intif
+    __gw="$1"
+    # ifconfig group spec is < 15 chars, *and cannot end in a digit*. Thus the trailing underscore
+    __gw_cut="$(echo $__gw | cut -c1-14)_"
+    __gw_type=$(ctx_get ${_pfx}TYPE)
+    __gw_mtu=$(ctx_get ${_pfx}MTU)
+    # A gw-VM should have RT_CTX with INTIF="cell1_tapX,cell2_tapY,..."
+    __gw_intif=$(ctx_get ${_pfx}INT_IF | sed -nE "s/(^|.*,)${__cl}_(tap[0-9]+)(,.*|\$)/\2/p")
+}
+
+# Assigns upward scoped $__net -> a single tap, epair, or IPv4. Required $1: C_TAPS|C_EPAIRS|C_IPS
+# Required $2: Place to start the search [tap0|epai0|IPv4addr]. Optional $3: The RT_CTX context
+# assignment. If no/blank $3, a free tap|epair|IPv4 is assigned to __net, and added to the cache
+_resolve_net_assignment() {
+    local _fn="_resolve_net_assignment" _cache="$1" _start="$2" _assigned="$3"
+    unset __net  # A single variable serves every call. The previous result must never linger
+
+    # Already populated. Nothing to search for
+    case $_cache:$_assigned in
+        C_TAPS:tap[0-9]*|C_EPAIRS:epair[0-9]*) __net="$_assigned" ; return 0 ;;
+    esac
+
+    # Query (returns fast if already cached), search, and then append the result
+    query_cache $_cache || return $(THROW $?)
+    case $_cache in
+        C_TAPS)   __net=$(u_free_taps   $_start 1 "$C_TAPS")   ;;
+        C_EPAIRS) __net=$(u_free_epairs $_start 1 "$C_EPAIRS") ;;
+        C_IPS)    __net=$(u_free_ips    $_start 1 "$C_IPS")    ;;
+        *) return $(THROW 7 _dev_arg_bad "$_cache") ;;
+    esac
+    [ "$__net" ] || return $(THROW 1 _text "Nothing free in $_cache (searched upward from $_start)")
+    query_cache -a $_cache "$__net" || return $(THROW $?)
+    return 0
+}
+
 # Disposition all taps and epairs: vnet to jail, apply ifconfig groups, bring up ip/mtu.
 # The design of this function is to resolve the appropriate variables for all the combinations of
 # cl/gw TYPE ; cl ipv4 ; and account for host handling. The presence of certain varibles is the
 # indication that an associated _cmd should be constructed, which finalizes in loop at the end.
 compose_vif_cmds() {
-    local _fn="compose_vif_cmds" _cmds_network_vif _ip1 _mtu _mtu_mod
+    local _fn="compose_vif_cmds" _cmds_network_vif _ip1 _mtu _mtu_mod __net
     local _vif _cl_vif _cl_grp _cl_j_mod _cl_ip _cl_rt _vif_mk _gw_vif _gw_grp _gw_j_mod _gw_ip _vif
 
     # With no gw, there are no vifs to configure
@@ -155,13 +207,16 @@ compose_vif_cmds() {
             case $__cl_ipv4 in
                 ''|none) : ;;  # Nothing to do
                 auto|DHCP)
-                    query_available_ipv4 _gw_ip $_ip1 1 30 true  # Assign $_gw_ip, update RT_IPS
+                    _resolve_net_assignment C_IPS 10.$_ip1.1.1/30 || return $(THROW $?)
+                    _gw_ip=$__net
                 ;;
                 * ) _gw_ip=${__cl_ipv4%.*/*}.1/${__cl_ipv4#*/}  ;;
             esac
         ;;
         JAIL:JAIL|HOST:JAIL)
-            query_available_epair _vif true             # Assign _vif, update RT_EPAIRS
+            # The cl might already have its epair in RT_CTX: EXT_IF (without the a/b designation)
+            _resolve_net_assignment C_EPAIRS epair0 "${__cl_extif%[ab]}" || return $(THROW $?)
+            _vif=$__net
             _cl_vif=${_vif}b
             _gw_vif=${_vif}a
             _cl_grp="group EXT_IF group $__gw_cut"         # Standard ifconfig group assignments
@@ -175,13 +230,15 @@ compose_vif_cmds() {
                 none|'') : # Nothing to do
                 ;;
                 auto)  # resolve available IPs and assign
-                    query_available_ipv4 _gw_ip $_ip1 1 30 true  # Assign $_gw_ip, update RT_IPS
+                    _resolve_net_assignment C_IPS 10.$_ip1.1.1/30 || return $(THROW $?)
+                    _gw_ip=$__net
                     _cl_ip=${_gw_ip%.*/*}.2/${_gw_ip#*/}
                     _cl_grp="group STATIC_IP $_cl_grp"
                     _cl_rt=${_gw_ip%/*}  # Default gateway
                 ;;
                 DHCP)  # Resolve gw IP, tag cl with ifconfig group. (This isnt really recommended)
-                    query_available_ipv4 _gw_ip $_ip1 1 30 true  # Assign $_gw_ip, update RT_IPS
+                    _resolve_net_assignment C_IPS 10.$_ip1.1.1/30 || return $(THROW $?)
+                    _gw_ip=$__net
                     _cl_grp="group DHCLIENT $_cl_grp"
                 ;;
                 * ) # Enforce the gw .1 IP ending at the most basic level
@@ -209,33 +266,6 @@ compose_vif_cmds() {
     fi
 }
 
-# These helpers are needed so that the primary cmd functions can used downward-scoped variables
-# and for clean designation of when the cell is a gateway, vs when it is a client.
-_resolve_cl_context() {
-    local _fn="_resolve_cl_context" _pfx="$2"
-    unset __cl __cl_cut __cl_type __cl_ipv4 __cl_mtu __cl_gw __cl_extif __cl_isgw
-    __cl="$1"
-    # ifconfig group spec is < 15 chars, *and cannot end in a digit*. Thus the trailing underscore
-    __cl_cut="$(echo $__cl | cut -c1-14)_"
-    __cl_type=$(ctx_get ${_pfx}TYPE)
-    __cl_ipv4=$(ctx_get ${_pfx}IPV4)
-    __cl_mtu=$(ctx_get ${_pfx}MTU)
-    __cl_gw=$(ctx_get ${_pfx}GATEWAY)
-    __cl_extif=$(ctx_get ${_pfx}EXT_IF)
-    quiet query_gw_clients "$__cl" && __cl_isgw=true  # Needed for vif IP resolution conventions
-}
-_resolve_gw_context() {
-    local _fn="_resolve_gw_context" _pfx="$2"
-    unset __gw __gw_cut __gw_type __gw_mtu __gw_intif
-    __gw="$1"
-    # ifconfig group spec is < 15 chars, *and cannot end in a digit*. Thus the trailing underscore
-    __gw_cut="$(echo $__gw | cut -c1-14)_"
-    __gw_type=$(ctx_get ${_pfx}TYPE)
-    __gw_mtu=$(ctx_get ${_pfx}MTU)
-    # A gw-VM should have RT_CTX with INTIF="cell1_tapX,cell2_tapY,..."
-    __gw_intif=$(ctx_get ${_pfx}INT_IF | sed -nE "s/(^|.*,)${__cl}_(tap[0-9]+)(,.*|\$)/\2/p")
-}
-
 # Full composition of the network stack commands for a single cell, and between its gw and clients.
 # Dynamically scoped variables are used with _resolve_cl/gw_context() to avoid drilling.
 compose_network_construction_cmds() {
@@ -256,7 +286,7 @@ compose_network_construction_cmds() {
     # Commands that connect cell to its gateway. GW must be running && ctx.conf must be available
     if is_cell_running $__cl_gw && ctx_load_runtime $__cl_gw "gw_" ; then
         _resolve_gw_context $__cl_gw "gw_"  # Downward scoped gateway variables
-        compose_vif_cmds
+        compose_vif_cmds || PASS 254 || return $(THROW $?)   # 254: VM-to-VM, skipped
     fi
 
     # Commands that connect cell to its clients
@@ -269,7 +299,7 @@ compose_network_construction_cmds() {
         _resolve_cl_context "$_client" "cl_"
         # gw_context must come after cl_, because a gw-VM resolves which INT_IF taps belongs to cl
         _resolve_gw_context $_cell $_pfx
-        compose_vif_cmds
+        compose_vif_cmds || PASS 254 || return $(THROW $?)   # 254: VM-to-VM, skipped
     done
 }
 
@@ -285,13 +315,9 @@ _resolve_snapname_rootenv() {
     local _fn="_resolve_snapname_rootenv" _dset="$1" _rootenv="${1##*/}"
     local _rootsnaps _psmod _lstart _line _snap _creation _crea_unix _written
 
-    # Try existing ROOTSNAPS. If unavail, grab _dset snaps. Then rev order for while/read loop
-    [ "$ROOTSNAPS" ] && _rootsnaps=$(echo "$ROOTSNAPS" | grep -E "^$_dset@")
-    if [ -z "$_rootsnaps" ] ; then
-        unset ROOTSNAPS
-        query_rootsnaps $_dset || return $(THROW $?)
-        _rootsnaps=$ROOTSNAPS
-    fi
+    # Try existing C_SNAPSHOTS. If unavail, grab _dset snaps. Then rev order for while/read loop
+    query_cache C_SNAPSHOTS "$_dset" || return $(THROW $?)
+    _rootsnaps=$(echo "$C_SNAPSHOTS" | grep -E "^$_dset@")
     _rootsnaps=$(echo "$_rootsnaps" | awk '{a[NR]=$0} END{for(i=NR;i>=1;i--) print a[i]}')
 
     # For safety, running ROOTENV snapshot should be taken from before it was started
@@ -325,13 +351,9 @@ EOF
 _resolve_snapname_persist() {
     local _fn="_resolve_snapname_persist" _dset="$1" _persistsnaps _snap _written
 
-    # Try existing PERSISTSNAPS. If unavail, grab _dset snaps. Then rev order for while/read loop
-    [ "$PERSISTSNAPS" ] && _persistsnaps=$(echo "$PERSISTSNAPS" | grep -E "^$_dset@")
-    if [ -z "$_persistsnaps" ] ; then
-        unset PERSISTSNAPS
-        query_persistsnaps $_dset || return $(THROW $?)
-        _persistsnaps="$PERSISTSNAPS"
-    fi
+    # Try existing C_SNAPSHOTS. If unavail, grab _dset snaps
+    query_cache C_SNAPSHOTS "$_dset" || return $(THROW $?)
+    _persistsnaps=$(echo "$C_SNAPSHOTS" | grep -E "^$_dset@")
 
     # Persist dataset can tolerate running ROOTENV. But ensure it's not stale, via 'written@'
     _snap=$(echo "$_persistsnaps" | tail -1 | awk '{print $1}')
@@ -614,6 +636,7 @@ compose_bhyve_launch_cmds() {
 compose_bhyve_tap_cmds() {
     local _fn="compose_bhyve_tap_cmds" _cell="$1" _pfx="$2"
     local _gw _clients _client _count _tap _ext_if="" _int_if="" _aux_if=""
+    local __net  # Upward scoped from _resolve_net_assignment
     assert_args_set 1 "$_cell" || return $(THROW $?)
     assert_pfx "$_pfx" || return $(THROW $?)
 
@@ -621,20 +644,23 @@ compose_bhyve_tap_cmds() {
     _count=$(ctx_get ${_pfx}TAPS)
     _clients=$(query_gw_clients $_cell)   # Even clients that are off. They might start later
 
-    # Resolve an unused tap for each purpose. `true` reserves it, so the next one cant collide
+    # Resolve an unused tap for each purpose. It's appended to C_TAPS, so the next one cant
+    # collide. A key which is already populated (as when qb-start wrote the RT_CTX) is left alone
     case $_gw in
         ''|none) : ;;  # No gateway, no EXT_IF
-        *)  query_available_tap _tap true || return $(THROW $?)
-            _ext_if=$_tap
+        *)  _resolve_net_assignment C_TAPS tap0 "$(ctx_get ${_pfx}EXT_IF)" || return $(THROW $?)
+            _ext_if=$__net
         ;;
     esac
-    for _client in $_clients ; do
-        query_available_tap _tap true || return $(THROW $?)
-        _int_if="${_int_if:+$_int_if,}${_client}_$_tap"
+    _int_if=$(ctx_get ${_pfx}INT_IF)
+    [ "$_int_if" ] || for _client in $_clients ; do
+        _resolve_net_assignment C_TAPS tap0 || return $(THROW $?)
+        _int_if="${_int_if:+$_int_if,}${_client}_$__net"
     done
-    while [ "${_count:-0}" -gt 0 ] ; do
-        query_available_tap _tap true || return $(THROW $?)
-        _aux_if="${_aux_if:+$_aux_if,}$_tap"
+    _aux_if=$(ctx_get ${_pfx}AUX_IF)
+    [ "$_aux_if" ] || while [ "${_count:-0}" -gt 0 ] ; do
+        _resolve_net_assignment C_TAPS tap0 || return $(THROW $?)
+        _aux_if="${_aux_if:+$_aux_if,}$__net"
         _count=$(( _count - 1 ))
     done
 
@@ -762,7 +788,7 @@ compose_reclone_persist_vm_cmds() {
         append _CMDS "zfs destroy -rRf $_p_dset"
     else
         # Dataset does not exist, thus doesnt need a destroy _cmd. But the RT_CTX does need updated
-        query_datasets $_p_zfs
+        query_cache C_DATASETS "$_p_zfs"
         _p_mnt="$(query_zfs_mountpoint $_p_zfs)/$_cell"
         append _CMDS "ctx_runtime_upsert $_cell P_MNT $_p_mnt"
         eval ${_pfx}P_MNT=$_p_mnt   # Update the globals too, since P_MNT is created in _CMDS

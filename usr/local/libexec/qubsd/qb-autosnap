@@ -55,17 +55,17 @@ compose_thin_old_snaps_cmds() {
     local _fn="compose_thin_old_snaps_cmds" _line
     local _rsnaps _psnaps _snapshots _snap _clones _ttl _integer _creation _crea_unix _destroy
 
-    # Most snaps should already be in the cache, but query_*snaps greps and hydrates if necessary
+    # Most snaps should already be in the cache, but query_cache hydrates if necessary
     _class=$(ctx_get ${_pfx}CLASS)
     # Only rootenvs will have root-dataset snapshots
     if [ "$_r_dset" ] && [ "$_class" ] && [ -z ${_class##root*} ] ; then
-        query_rootsnaps $_r_dset
-        _rsnaps=$(echo "$ROOTSNAPS" | grep -E "^$_r_dset@" | sort -u) # Duplicates cause zfs errors
+        query_cache C_SNAPSHOTS "$_r_dset"
+        _rsnaps=$(echo "$C_SNAPSHOTS" | grep -E "^$_r_dset@" | sort -u) # Duplicates cause zfs error
     fi
     # Even rootenvs typically have a persistent dataset. However, skip disp cells.
     if [ "$_p_dset" ] && [ "$_class" ] && [ -n "${_class#disp*}" ] ; then
-        query_persistsnaps $_p_dset
-        _psnaps=$(echo "$PERSISTSNAPS" | grep -E "^$_p_dset@" | sort -u) # Duplicates cause zfs error
+        query_cache C_SNAPSHOTS "$_p_dset"
+        _psnaps=$(echo "$C_SNAPSHOTS" | grep -E "^$_p_dset@" | sort -u) # Duplicates cause zfs error
     fi
     _snapshots="$_rsnaps" ; append _snapshots "$_psnaps"
 
@@ -93,26 +93,25 @@ EOF
 compose_zfs_commands() {
     local _fn="compose_zfs_commands" _suffix _autosnaps _r_dset _p_dset _class _r_snaps _p_snaps _cell _pfx="t_"
 
-    query_qconf_cells_and_paths     # Populate globals: $CELLS and $CELLS_QPATHS
-    query_zfs_recursive_defaults    # Sets global DATASETS. Prevents repeat/excess zfs calls
+    query_cache C_CELLS ; query_cache C_QCONFS   # Populate globals: $C_CELLS and $C_QCONFS
+    query_cache -r C_DATASETS       # Recursive from defaults. Prevents repeat zfs calls
 
     # Common/aggragated data necessary for efficient resolution of snapshot names/commands
     if [ "$_TTL" ] ; then
-        query_onjails                     # Sets global ONJAILS
-        query_onvms                       # Sets global ONVMS
+        query_cache C_JAILS               # Sets global C_JAILS
+        query_cache C_VMS                 # Sets global C_VMS
         _suffix=$(calculate_snap_suffix)  # "@<name>" to append to the snapshot
         _autosnaps=$(query_param_values AUTOSNAP | grep 'true' | awk '{print $1}')
     fi
     if [ "$_DESTROY" ] ; then
-        query_zfs_recursive_defaults -s   # Set global SNAPSHOTS. Prevents repeat/excess zfs calls
-        query_qconf_cells_and_paths       # Make sure globals are set: $CELLS and $CELLS_QPATHS
-        SNAPSHOTS=$(echo "$SNAPSHOTS" | awk '$8 ~ /^[0-9]+[smHDWY]$/')
+        query_cache -r C_SNAPSHOTS        # Recursive from defaults. Prevents repeat zfs calls
+        query_cache C_CELLS ; query_cache C_QCONFS   # Make sure globals are set
     fi
 
     # More efficient to run a single loop, than two separate loops for _TTL vs _DESTROY.
-    # We can't trust that all dsets/snaps were queried with `query_zfs_recursive_defaults`.
+    # We can't trust that all dsets/snaps were queried with the recursive `query_cache`.
     # Must loop over all cells. Will grep cached globals, and fallback to zfs when necessary.
-    for _cell in $CELLS host ; do
+    for _cell in $C_CELLS host ; do
 
         # Acquire the dataset data for each cell.
         ctx_bootstrap_cell $_cell $_pfx || continue

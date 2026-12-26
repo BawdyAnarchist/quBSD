@@ -154,8 +154,8 @@ _validate_change() {
 
     # A default reaches the cells of its type. Base reaches host too, for the PARAMS that host has
     if [ "$_DEFAULT" ] ; then
-        query_qconf_cells_and_paths  # Load cached global CELLS for loop
-        _cells="$CELLS"
+        query_cache C_CELLS  # Load cached global C_CELLS for loop
+        _cells="$C_CELLS"
         [ "$_TYPE" = "BASE" ] && u_echo_grep -qd , "$PARAMS_HOST" "$_PARAM" && _cells="$_cells host"
     fi
 

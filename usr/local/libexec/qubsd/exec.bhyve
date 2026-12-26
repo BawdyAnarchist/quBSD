@@ -23,7 +23,7 @@ _EXEC="/bin/sh $QLEXEC/exec.bhyve $_CELL"  # Self invocation: trapdoor, cleanup 
 trap_init
 
 # The trapdoor is found by its own argv, which exists from the very instant that it's spawned.
-# Its daemon is found by title: `daemon: bhyve: <vm>[pid]`, the one that query_onvms relies on
+# Its daemon is found by title: `daemon: bhyve: <vm>[pid]`, the one that C_VMS relies on
 query_trapdoor() {
     hush pgrep -f "(exec.bhyve $_CELL --trapdoor|daemon: bhyve: $_CELL\[[0-9]+\])\$"
 }
@@ -34,7 +34,7 @@ spawn_trapdoor() {
     local _fn="spawn_trapdoor"
     unset _CMDS
 
-    # `daemon: bhyve: <vm>` is the proc title that query_onvms relies on. [-f] and
+    # `daemon: bhyve: <vm>` is the proc title that C_VMS relies on. [-f] and
     # `$FD_PROBE>&-` let go of the callers fds, or $(exec.bhyve <vm>) hangs for the VMs life
     append _CMDS "daemon -f -t 'bhyve: $_CELL' -o /dev/null $_EXEC --trapdoor $FD_PROBE>&-"
 

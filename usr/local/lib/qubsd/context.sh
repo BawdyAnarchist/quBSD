@@ -109,7 +109,7 @@ ctx_load_mountpoints() {
 
     _r_dset=$(ctx_get ${_pfx}R_DSET)
     _p_dset=$(ctx_get ${_pfx}P_DSET)
-    query_datasets "$_r_dset $_p_dset"
+    query_cache C_DATASETS "$_r_dset $_p_dset"
     eval ${_pfx}R_MNT=$(query_zfs_mountpoint $_r_dset)
     eval ${_pfx}P_MNT=$(query_zfs_mountpoint $_p_dset)
     return 0
@@ -223,10 +223,10 @@ ctx_runtime_upsert() {
 
 # qb/exec scripts should use these entry points. The lib framework is designed for lazy-loading.
 # Return codes combined with PASS() allow for versatile load/validation turning by main callers.
-# If running multiple cells use: query_datasets_recursive_defaults to preload recursive $DATASETS.
+# If running multiple cells use: `query_cache C_DATASETS` (no items) to preload it recursively.
 # Execution times:
-    # Pure read (no validation/write):  ~19ms.     ~17ms with $DATASETS
-    # Full validation + write_runtime:  ~60-100ms. ~50-75ms with $DATASETS (validation is long)
+    # Pure read (no validation/write):  ~19ms.     ~17ms with $C_DATASETS
+    # Full validation + write_runtime:  ~60-100ms. ~50-75ms with $C_DATASETS (validation is long)
 
 # [-l] validation level (default 0: none) ; [-p] error codes to PASS ;
 # [-P] PARAMS to validate (and write) ; [-r] write RT_CTX after validation

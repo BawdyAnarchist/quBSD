@@ -82,7 +82,7 @@ query_procs() {
 }
 
 # Usage of every dataset under a parent (R_ZFS/P_ZFS), with one zfs call for each parent,
-# instead of two for each cell. Same idea as query_zfs_recursive_defaults()
+# instead of two for each cell. Same idea as `query_cache C_DATASETS` with no items
 query_zfs_usage() {
     local _fn="query_zfs_usage" _parent="$1"
     case " $_ZPARENTS " in *" $_parent "*) return 0 ;; esac  # No need to re-query
@@ -186,11 +186,11 @@ retrieve_data() {
 
     # Each refresh starts over. Nothing stale on screen, and $ERR cant grow for as long as we run
     clear_err
-    unset CELLS CELLS_QPATHS _PROCS _ZUSAGE _ZPARENTS _HOST_STATS _ROWS
-    query_qconf_cells_and_paths   # Sets global CELLS. Host isnt a part of it
+    unset C_CELLS C_QCONFS _PROCS _ZUSAGE _ZPARENTS _HOST_STATS _ROWS
+    query_cache C_CELLS   # Sets global C_CELLS. Host isnt a part of it
 
     # Assemble the full stats of all cells
-    for _cell in $CELLS host ; do
+    for _cell in $C_CELLS host ; do
 
         # Config is reloaded every time, so that edits and new cells show up right away. Same
         # as ctx_bootstrap_cell, minus the mountpoints: unneeded here, and they cost a zfs call.

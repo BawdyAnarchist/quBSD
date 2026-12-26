@@ -101,12 +101,13 @@ list_zfs() {
     local _fn="_list_zfs"
 
     # Bootstrap already cached the root and persist datasets (those which exist)
-    [ "$_ZFS" ] && [ "$DATASETS" ] && printf '%s\n' "$DATASETS"
+    [ "$_ZFS" ] && [ "$C_DATASETS" ] && printf '%s\n' "$C_DATASETS"
 
     if [ "$_SNAPS" ] ; then
-        hush query_rootsnaps $_0_R_DSET     # hush, because a missing dataset is not an error here
-        hush query_persistsnaps $_0_P_DSET
-        printf '%s\n' "$ROOTSNAPS" "$PERSISTSNAPS" | awk 'NF {print $1}'
+        # hush, because a missing dataset is not an error here
+        hush query_cache C_SNAPSHOTS "$_0_R_DSET"
+        hush query_cache C_SNAPSHOTS "$_0_P_DSET"
+        printf '%s\n' "$C_SNAPSHOTS" | awk 'NF {print $1}'
     fi
     return 0
 }
