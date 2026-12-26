@@ -35,7 +35,7 @@ parse_args() {
     : ${_CELL:=$(query_xwin_cellname)}   # If no cell provided, grab from active window
     : "${_USER:=$_CELL}"      # If no user provided, assume same as cellname
 
-    assert_cellname "$_CELL"      || return $(THROW $?) # Necessary sanitization for getopts weirdness
+    assert_cellname "$_CELL"      || return $(THROW $?)
     ctx_bootstrap_cell $_CELL _0_ || return $(THROW $?)
 }
 
@@ -95,8 +95,8 @@ _resolve_runtime_variables() {
     [ "$_SHELL" ] || _SHELL=$(query_cell_shell $_CELL _0_ $_USER) || return $(THROW $?)
 
     # Make sure the user has a home directory
-    [ ! "$_USER" = "root" ] && [ ! -d "$_0_R_MNT/home/$_USER" ] && [ ! -d "$_0_P_MNT/home/$_USER" ] \
-        && return $(THROW 1 no_home "$_USER")
+    [ ! "$_USER" = "root" ] && [ ! -d "$_0_R_MNT/home/$_USER" ] \
+        && [ ! -d "$_0_P_MNT/home/$_USER" ] && return $(THROW 1 no_home "$_USER")
 
     # If no XENV was explicitly passed, then see if _UCMD (if given), is an X11 app
     [ -z $_XENV ] && { _is_x11_app && _XENV=new || _XENV=none ;}
