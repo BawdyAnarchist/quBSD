@@ -83,7 +83,7 @@ parse_args() {
         case $_PARAM in CLASS|ROOTENV) return $(THROW 1 no_delete $_PARAM) ;; esac
     fi
 
-    # Basic syntax validation of user inputs. Save the higher level checks for later
+    # Pure syntax check, do higher level checks later. Validate function needs "" for $1 (cell)
     eval "_0_$_PARAM=\$_VALUE"  # Required for validations. Must assign PARAM value as context
     [ "$_VALUE" ] && { ctx_validate_params -l 1 -P $_PARAM "" _0_ || return $(THROW $?) ;}
 
@@ -196,7 +196,7 @@ _validate_change() {
         # IPV4 cant be checked without a cell (116), but for a default, the MSG below covers it
         ctx_unset _0_  # Nothing left over from the last cell of the loop
         eval "_0_$_PARAM=\$_NEWVAL"
-        [ "$_checked" ] || hush ctx_validate_params -l 3 -p 116 -P $_PARAM "" _0_
+        [ "$_checked" ] || hush ctx_validate_params -l 3 -p 116 -P $_PARAM "" _0_  # $1 is "" (cell)
 
         case $_PARAM in
             IPV4) case $_NEWVAL in none|auto|DHCP) : ;; *) MSG -e ipv4 ;; esac ;;  # No CIDR default
