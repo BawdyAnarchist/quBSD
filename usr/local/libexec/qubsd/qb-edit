@@ -107,7 +107,7 @@ _sort_qconf() {
 
 # Resolve what the _PARAM line of _FILE is going to become (_NEWVAL). Blank means no line at all.
 _resolve_change() {
-    local _fn="_resolve_change" _oldval _inherit _def_type _ppt _list
+    local _fn="_resolve_change" _oldval= _inherit= _def_type= _ppt= _list=
 
     _oldval=$(query_file_keyval $_PARAM $_FILE)
     _NEWVAL="$_VALUE"
@@ -150,7 +150,8 @@ _resolve_change() {
 # That's the one cell for a cell edit; or for a default, every cell which inherits the _PARAM.
 # Objections land in ERR. Thats true of hard THROWs, but also MSGs, so ERR is what gets checked.
 _validate_change() {
-    local _fn="_validate_change" _cells _cell _type _f _prev _set _checked _err_msg _badcells
+    local _fn="_validate_change"
+    local _cells= _cell= _type= _f= _prev= _set= _checked= _err_msg= _badcells=
 
     # A default reaches the cells of its type. Base reaches host too, for the PARAMS that host has
     if [ "$_DEFAULT" ] ; then
@@ -212,7 +213,7 @@ _validate_change() {
 # The _FILE is rewritten by a single command: without its old line, and with the new (if any).
 # This avoids the potential syntax pollution inherent to sed search-and-replace.
 _compose_commands() {
-    local _fn="_compose_commands" _tmpfile _newline
+    local _fn="_compose_commands" _tmpfile= _newline=
 
     make_tmp _tmpfile || return $(THROW $?)
     [ "$_NEWVAL" ] && _newline="echo $(quote "$_PARAM=\"$_NEWVAL\"") ;"

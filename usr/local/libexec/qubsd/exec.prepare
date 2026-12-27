@@ -16,7 +16,7 @@ resolve_runtime_context() {
 }
 
 compose_prepare_cmds() {
-    local _fn="compose_prepare_cmds" _mounts _mounted
+    local _fn="compose_prepare_cmds" _mounts= _mounted=
 
     # Extra safety mechanism to prevent lingering mounts or cleanup rare kill -9
     [ "$_0_R_MNT" ] && _mounts=$(mount | grep -Eo "$_0_R_MNT/[^[:blank:]]+" | tr '\n' ' ')

@@ -217,7 +217,7 @@ _resolve_popup_dimensions() {
 
 # Intelligently calculate fontsize for popups based on monitor vs system DPI
 _resolve_popup_fontsize() {
-    local _fn="_resolve_popup_fontsize" _val _dpi_mon _dpi_sys
+    local _fn="_resolve_popup_fontsize" _val _dpi_mon _dpi_sys _fs
 
     # If there's a system font size set, use that at .75 size factor.
     _fs=$(appres XTerm xterm | sed -En "s/XTerm.*faceSize:[ \t]+([0-9]+).*/\1/p")
@@ -240,10 +240,11 @@ _resolve_popup_fontsize() {
 # _h should be as a percentage of the primary screen height (between 0 and 1)
 # _w is a multiplication factor for _h
 op_create_popup() {
-	local _fn="op_create_popup" _cmd _wh _input _popfile _h _w _fs _popmsg _i3mod
+	local _fn="op_create_popup" _opt OPTARG OPTIND
+    local _user_cmd= _wh= _input= _popfile= _h= _w= _fs= _popmsg= _i3mod=
 
-	while getopts c:f:h:im:qVw: opts ; do case $opts in
-			c) _cmd="$OPTARG" ;;
+	while getopts c:f:h:im:qVw: _opt ; do case $_opt in
+			c) _user_cmd="$OPTARG" ;;
 			i) _input="true" ;;
 			f) _popfile="$OPTARG" ;;
 			h) _h="$OPTARG" ;;
@@ -267,8 +268,8 @@ op_create_popup() {
    _i3mod="$_i3mod, resize set $_wh"
 
 	# Execute popup depending on if input is needed or not
-	if [ "$_cmd" ] ; then
-		xterm -fa Monospace -fs $_fs -e /bin/sh -c "eval \"$_i3mod\" ; eval \"$_cmd\" ; "
+	if [ "$_user_cmd" ] ; then
+		xterm -fa Monospace -fs $_fs -e /bin/sh -c "eval \"$_i3mod\" ; eval \"$_user_cmd\" ; "
 	elif [ -z "$_input" ] ; then
 		# Simply print a message, and return 0
 		xterm -fa Monospace -fs $_fs -e /bin/sh -c \

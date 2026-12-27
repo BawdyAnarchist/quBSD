@@ -6,7 +6,7 @@
 assert_args_set() {
     local _fn="assert_args_set"
     local _require="$1" ; shift
-    local _count="$#" _i=1
+    local _count="$#" _i=1 _arg
 
     [ "$_count" -lt "$_require" ] && return $(THROW 40 $_fn)
 
@@ -128,7 +128,7 @@ assert_integer() {
 # Prefer this implementation because error reporting is vastly better than [ x -gt y ] inbuilt
 # NOTE: _G and _L are local -> an exception to conventions.sh; for _opt congruency and readability
 assert_int_comparison() {
-    local _fn="assert_int_comparison" _opt OPTARG OPTIND _val _g _G _l _L _v
+    local _fn="assert_int_comparison" _opt OPTARG OPTIND _val _g= _G= _l= _L= _v=
 
     while getopts :g:G:l:L:v: _opt ; do case $_opt in
         g) assert_integer "$OPTARG" && _g="$OPTARG" || return $(THROW $?) ;;
@@ -194,7 +194,7 @@ assert_param() {
 }
 
 assert_params() {
-    local _fn="assert_params"
+    local _fn="assert_params" _param=
 
     for _param in $(u_tr_comma_to_space "$1") ; do
         assert_param $_param || return $(THROW $?)

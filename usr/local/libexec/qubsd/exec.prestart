@@ -64,7 +64,7 @@ merge_passwd() {
 }
 
 main_trapdoor() {
-    local _fn="main2"
+    local _fn="main_trapdoor"
     perform_overlay
     merge_passwd
     rm -rf "/tmp/qb_prestart.sh"  # Clean up the tmp file
@@ -72,7 +72,7 @@ main_trapdoor() {
 }
 
 main() {
-    local _fn="main1"
+    local _fn="main"
 
     trap_init  # Must come before possibility of writing to $ERR, to guarantee cleanup
     append TRAP "lock_release $(query_ppid)"  # Release lock only if `jail` controlled

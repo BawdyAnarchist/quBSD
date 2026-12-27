@@ -5,6 +5,7 @@
 
 # Dereferences a variable name (resolves the indirection to its final value)
 ctx_get() {
+    local _fn="ctx_get"
     eval "printf '%s\n' \"\${$1}\""
 }
 
@@ -120,7 +121,7 @@ ctx_load_mountpoints() {
 # Even _cell ($1) is optional, as most validations do not require _cell
 ctx_validate_params() {
     local _fn="ctx_validate_params" _opt OPTIND OPTARG
-    local _cell _pfx _level _pass _params _value _param _validation_function
+    local _cell _pfx _level= _pass= _params= _value _param _validation_function
 
     while getopts :l:p:P: _opt ; do case $_opt in
         l) _level="$OPTARG"  ;;
@@ -168,7 +169,7 @@ ctx_load_runtime() {
 # Initializes a new cell runtime in /var/run. This will clobber any existing runtime file
 ctx_write_runtime() {
     local _fn="ctx_write_runtime" _opt OPTIND OPTARG
-    local _cell="$1" _pfx="$2" _rt_ctx _params _val _line _ctx
+    local _cell="$1" _pfx="$2" _rt_ctx= _param= _params= _val= _line= _ctx=
 
     while getopts :P: _opt ; do case $_opt in
         P) assert_params "$OPTARG" && _params="$OPTARG,$CONTEXT" || return $(THROW $?) ;;

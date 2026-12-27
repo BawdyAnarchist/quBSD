@@ -172,7 +172,7 @@ validate_param_jconf() {
 }
 
 validate_param_maxmem() {
-    local _fn="validate_param_maxmem"
+    local _fn="validate_param_maxmem" _bytes=
 
     [ -z "$_value" ] && return 0  # Not critical
     [ "$_value" = "none" ] && return 0  # Must come first or will THROW bytesize
@@ -217,7 +217,7 @@ validate_param_no_destroy() {
 }
 
 validate_param_ppt() {
-    local _fn="validate_param_ppt" _ppt _result
+    local _fn="validate_param_ppt" _ppts _ppt _result
 
     [ -z "$_value" ] && return 0  # Not critical
     [ "$_value" = "none" ] && return 0
@@ -228,8 +228,8 @@ validate_param_ppt() {
 
     [ "$_level" -le 2 ] && return 0
 
-    _value=$(echo $_value | sed "s#/#:#g")
-    for _ppt in $_value ; do
+    _ppts=$(echo $_value | sed "s#/#:#g")
+    for _ppt in $_ppts ; do
         _result=$(hush pciconf -l "pci$_ppt")
         [ "$_result" ] || return $(THROW 179 _invalid "$_param" "$_ppt")
     done
@@ -351,7 +351,7 @@ validate_param_wiremem() {
 
 validate_cellname() {
     local _fn="validate_cellname" _value="$1"
-    : ${_level:=2}  # Not a PARAM. Direct callers neednt set a level. Default is the config check
+    local _level=${_level:=2}  # Not a PARAM. Give direct callers a default for full validation
     assert_cellname "$_value" || return $(THROW $?)
     [ "$_level" -le 1 ] && return 0
 
@@ -362,7 +362,7 @@ validate_cellname() {
 validate_cellname_new() {
     local _fn="validate_cellname_new" _value="$1" _r_dset="$2" _u_dset="$3"
     local _cellpath=$D_CELLS/$_value _jailpath=$D_JAILS/$_value
-    : ${_level:=2}  # Not a PARAM. Direct callers neednt set a level. Default is the config check
+    local _level=${_level:=2}  # Not a PARAM. Give direct callers a default for full validation
     assert_cellname_new $_value || return $(THROW $?)
     [ "$_level" -le 1 ] && return 0
 

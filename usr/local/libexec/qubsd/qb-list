@@ -1,7 +1,7 @@
 #!/bin/sh
 
 parse_args() {
-    local _fn="parse_args" _opt OPTIND OPTARG _arg _prev _level=2
+    local _fn="parse_args" _opt OPTIND OPTARG _arg= _prev= _level=2
 
     # [-d] alone means all defaults. Rotate thru the args, and supply `all' wherever [-d] lacks
     # a type of its own. This way getopts always finds an OPTARG, and has nothing to warn about
@@ -67,7 +67,7 @@ parse_args() {
 
 # Prints the rows for whichever listing was asked for:  <cell|#default|#type> <PARAM> <value>
 list_params() {
-    local _fn="_list_params" _type _param _who
+    local _fn="list_params" _type _param _who
 
     if [ "$_DEFAULT" ] ; then
         # The defaults files, just as they are written. A _PARAM narrows it to only that line
@@ -98,7 +98,7 @@ list_params() {
 
 # Prints the datasets of the cell [-z], and/or the names of its snapshots [-s]
 list_zfs() {
-    local _fn="_list_zfs"
+    local _fn="list_zfs"
 
     # Bootstrap already cached the root and persist datasets (those which exist)
     [ "$_ZFS" ] && [ "$C_DATASETS" ] && printf '%s\n' "$C_DATASETS"

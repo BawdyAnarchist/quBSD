@@ -1,7 +1,7 @@
 #!/bin/sh
 
 compose_commands() {
-    local _fn="compose_commands" _mounts _encroot _proc
+    local _fn="compose_commands" _mounts= _encroot= _proc=
 
     # If dhcp is never found, exec.poststart runs forever, and stays even after jail -r
     # Neither pkill -15; nor pkill -9; nor kill -15 work here. Only kill -9

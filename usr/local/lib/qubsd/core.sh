@@ -89,25 +89,24 @@ TRY() { "$@" ; return 0 ;}
 # _CMDS are constructed to separate commands by lines, not semicolons. Thus, each line can be
 # read with some combo of: printed/executed; while preserving and printing any failure lines.
 execute_commands() {
-    local _fn="execute_commands" _commands="$1" _cmd _line _lines
-    [ -z "$_commands" ] && return 0  # No commands is not necessarily an error state
+    local _fn="execute_commands" _xc_commands="$1" _xc_cmd= _xc_line=1 _xc_lines=
+    [ -z "$_xc_commands" ] && return 0  # No commands is not necessarily an error state
 
     # Use index to execute lines. `while read` creates a subshell, which borks tty on user input
-    _lines=$(printf '%s\n' "$_commands" | wc -l)
-    _line=1
-    while [ "$_line" -le "$_lines" ] ; do
-        _cmd=$(printf '%s\n' "$_commands" | sed -n "${_line}p")
-        exec_cmd || return $(THROW 10 _text "Failed command (exit $?): $_cmd")
-        _line=$(( _line + 1 ))
+    _xc_lines=$(printf '%s\n' "$_xc_commands" | wc -l)
+    while [ "$_xc_line" -le "$_xc_lines" ] ; do
+        _xc_cmd=$(printf '%s\n' "$_xc_commands" | sed -n "${_xc_line}p")
+        exec_cmd || return $(THROW 10 _text "Failed command (exit $?): $_xc_cmd")
+        _xc_line=$(( _xc_line + 1 ))
     done
 }
 
 # Keeps main script execution syntax clean while allowing for global debug tools
 exec_cmd() {
     case $QB_DRY_RUN:$QB_VERBOSE in
-        true:*) printf "  # %s\n" "$_cmd" ;;
-        *:true) printf "  # %s\n" "$_cmd" ; eval "$_cmd" ;;
-        *) eval "$_cmd" ;;
+        true:*) printf "  # %s\n" "$_xc_cmd" ;;
+        *:true) printf "  # %s\n" "$_xc_cmd" ; eval "$_xc_cmd" ;;
+        *) eval "$_xc_cmd" ;;
     esac
 }
 
@@ -115,13 +114,13 @@ exec_cmd() {
 
 # Run the TRAP stack: newest entry first, every entry runs, QB_DRY_RUN does not apply.
 execute_trap() {
-    local _cmd
+    local _trap_cmd
 
     rm -f $ERR    # $ERR file must always be cleaned up. This is trap management standard
     while [ "$TRAP" ] ; do
-        _cmd="${TRAP##*"$NL"}"
+        _trap_cmd="${TRAP##*"$NL"}"
         pop TRAP
-        eval "$_cmd"
+        eval "$_trap_cmd"
     done
     return 0
 }
@@ -249,12 +248,14 @@ MSG() {
 # Example: my_funct || PASS -c "11,116" || return $(THROW $?)
 PASS() {
     RC=$?  # Exit code of function in question must be immediate
+    local _c=
+
     [ -z "$1" ] && return $RC  # In some cases, $1 could be blank. Passthru error code in that case
     [ "$1" = "-c" ] && { _c=true ; shift ;}
 
     case ",$1," in
-        *",$RC,"*) [ "$_c" ] && clear_err ; unset _c ; return 0  ;;
-        *) unset _c ; return $RC ;;
+        *",$RC,"*) [ "$_c" ] && clear_err ; return 0  ;;
+        *) return $RC ;;
     esac # RC intentionally left as a global so that callers retain flexibility.
 }
 

@@ -5,6 +5,7 @@
 . /usr/local/lib/qubsd/common.sh
 
 main() {
+    local _fn="main"
     [ -z "$_SUBCMD" ] && return $(THROW 1 _text "qb: ERROR: No command provided")
     case $_SUBCMD in
         help|-h|-H|--h|--help) return $(THROW 1 usage) ;;

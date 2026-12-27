@@ -25,6 +25,7 @@ trap_init
 # The trapdoor is found by its own argv, which exists from the very instant that it's spawned.
 # Its daemon is found by title: `daemon: bhyve: <vm>[pid]`, the one that C_VMS relies on
 query_trapdoor() {
+    _fn="query_trapdoor"
     hush pgrep -f "(exec.bhyve $_CELL --trapdoor|daemon: bhyve: $_CELL\[[0-9]+\])\$"
 }
 

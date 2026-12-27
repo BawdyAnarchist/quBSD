@@ -33,6 +33,7 @@ is_cell_running() {
 
 # For the few places where logic (not just execution) must change when nothing is really run
 is_dry_run() {
+    local _fn="is_dry_run"
     case $QB_DRY_RUN in true) return 0 ;; esac
     return 254
 }
@@ -59,6 +60,7 @@ is_xorg_running() {
 
 # Determine if process is detached, but Xorg is running (needs a popup)
 is_needpop() {
+    local _fn="is_needpop"
     ! ps -p $$ -o state | grep -qs -- '+' && is_xorg_running && return 0 || return 254
 }
 
@@ -127,7 +129,7 @@ query_param_type() {
 # List the $1 (PARAM) value for all cells in $D_CELLS, with individual default-value resolution
 query_param_values() {
     local _fn="query_param_values"
-    local _param _param_type _defval_base _defval_jail _defval_vm _nomatch _jails _vms _sub
+    local _param _param_type _defval_base _defval_jail _defval_vm _nomatch _jails _vms _sub=
     assert_args_set 1 "$1" && _param="$1" || return $(THROW $?)
 
     query_cache C_QCONFS  # Get the qconf paths of all cells
