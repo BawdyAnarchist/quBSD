@@ -1,32 +1,15 @@
 #!/bin/sh
 
-# Extra safety mechanism to prevent lingering mounts or cleanup rare kill -9
-compose_cleanup_cmds() {
-    local _fn="compose_cleanup_cmds" _mounts _encroot _proc
+compose_commands() {
+    local _fn="compose_commands" _mounts _encroot _proc
 
-    # Extra safety mechanism to prevent lingering mounts or cleanup rare kill -9
-    [ "$_0_R_MNT" ] && _mounts=$(mount | grep -Eo "$_0_R_MNT/[^[:blank:]]+" | tr '\n' ' ')
-    [ "$_mounts" ] && append _CMDS "TRY umount -f $_mounts"  # Dont pollute stdout with umount fail
+    # If dhcp is never found, exec.poststart runs forever, and stays even after jail -r
+    # Neither pkill -15; nor pkill -9; nor kill -15 work here. Only kill -9
+    _proc=$(hush pgrep -f "exec.poststart $_CELL")
+    [ "$_proc" ] && append _CMDS "TRY kill -9 $_proc"
 
     # Clean up the jail's /var/run directory
     append _CMDS "hush rm -rf $D_RUNTM/$_CELL"
-
-    # Determine the mount status of the persistence
-    if [ "$_0_P_MNT" ] ; then
-        _encroot=$(zfs list -Ho encryptionroot $_0_P_DSET)
-        [ "$_encroot" = "$_0_P_DSET" ] && append _CMDS "zfs umount -u $_0_P_DSET"
-    fi
-
-    # If dhcp is never found for, exec.poststart runs forever, and stays even after jail -r
-    # Neither pkill -15; nor pkill -9; nor kill -15 work here. Only kill -9
-    _proc=$(hush pgrep -f "exec.poststart $_CELL")
-    [ "$_proc" ] && append _CMDS "kill -9 $_proc"
-}
-
-compose_commands() {
-    local _fn="compose_commands"
-
-    compose_cleanup_cmds
 
     # Only clone/reclone for non-rootjails. Otherwise we'll destroy the rootjail
     if [ ! "$_0_CLASS" = "rootjail" ] ; then
@@ -40,6 +23,19 @@ compose_commands() {
         # Fork and silence to reduce user lag. No libs avail after fork
         [ -d "$_0_P_MNT" ] && append _CMDS "exec chflags -fR noschg $_0_P_MNT > /dev/null 2>&1"
     fi
+
+    # COMMANDS BELOW SHOULD COME LAST SO THAT chflags CAN RUN BEFORE UNMOUNTING POTENTIAL TARGETS
+
+    # Extra safety mechanism to prevent lingering mounts or cleanup rare kill -9
+    [ "$_0_R_MNT" ] && _mounts=$(mount | grep -Eo "$_0_R_MNT/[^[:blank:]]+" | tr '\n' ' ')
+    [ "$_mounts" ] && append _CMDS "TRY umount -f $_mounts"  # Dont pollute stdout with umount fail
+
+    # Determine the mount status of the persistence
+    if [ "$_0_P_MNT" ] ; then
+        _encroot=$(zfs list -Ho encryptionroot $_0_P_DSET)
+        [ "$_encroot" = "$_0_P_DSET" ] && append _CMDS "zfs umount -u $_0_P_DSET"
+    fi
+    return 0
 }
 
 main() {
