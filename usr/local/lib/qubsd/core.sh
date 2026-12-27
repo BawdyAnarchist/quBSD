@@ -422,8 +422,11 @@ lock_init() {
         *locked*) return $(THROW 11 _text "PID: $_lpid holds a temporary lock. Try again.") ;;
         free:) return 0 ;;
         pass:*) : ;;
-        free:*) mute ln -s $_newpid.$_up $D_LOCK/pidfile || { _lpid=${_ltok%%.*} \
-                    || return $(THROW 11 _text "PID: $_lpid holds a temporary lock. Try again.") ;}
+        free:*) if ! mute ln -s $_newpid.$_up $D_LOCK/pidfile ; then
+                    _ltok=$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')
+                    _lpid=${_ltok%%.*}
+                    return $(THROW 11 _text "PID: ${_lpid:-unknown} holds a temporary lock. Try again.")
+                fi
         ;;
         stale:*) _lock_recover_stale_primary \
                     || return $(THROW 11 _text "Clearing stale lock with PID: $_lpid. Try again.")
