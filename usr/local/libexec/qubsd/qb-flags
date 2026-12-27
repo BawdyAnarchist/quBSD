@@ -26,9 +26,8 @@ compose_commands() {
         ;;
         up) # Bring flags up for all available directories, not just what's indicated in QCONF
             [ -e "$_0_P_MNT" ] && append _CMDS "op_chflags_cell $_0_P_MNT . schg"
-            append _CMDS "op_chflags_cell $_0_R_MNT $_dir schg"
+            [ -e "$_0_R_MNT" ] || return 0  # Root mountpoint might not exist if jail is off
             for _dir in /bin /sbin /boot /etc /home /lib /libexec /root /rw /usr ; do
-                [ -e "$_0_P_MNT" ] && append _CMDS "op_chflags_cell $_0_P_MNT . schg"
                 append _CMDS "op_chflags_cell $_0_R_MNT $_dir schg"
             done
         ;;

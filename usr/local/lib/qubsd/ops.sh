@@ -91,10 +91,10 @@ op_rename_user() {
     local _fn="op_rename_user" _cell _templ _p_mnt _etc
     assert_args_set 4 "$1" "$2" "$3" "$4" && _cell="$1" _templ="$2" _p_mnt="$3" || return $(THROW $?)
     _etc=$_p_mnt/$4/etc
-
     # Drop the flags, then rename the home directory from template to disp name
     op_chflags_cell $_p_mnt home noschg   || return $(THROW $?)
     op_chflags_cell $_p_mnt $4/etc noschg || return $(THROW $?)
+    hush mv $_p_mnt/home/$_templ $_p_mnt/home/$_cell
 
     # Change the local pwd and group from template name to disp name
     hush sed -i '' -E "s|^$_templ:|$_cell:|g; s|/home/$_templ:|/home/$_cell:|g" $_etc/master.passwd.local
