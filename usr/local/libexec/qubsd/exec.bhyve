@@ -85,7 +85,7 @@ run_bhyve() {
 main_start() {
     local _fn="main_start"
 
-    # Same as jail: a running VM cant be created twice. DRY_RUN only prints, so it's let through.
+    # Same as jail: a running VM cant be created twice. QB_DRY_RUN only prints, so it's let through.
     # The 2nd check catches a bhyve that outlived its trapdoor (it still needs a `stop` first)
     if is_cell_running $_CELL || is_bhyve_ready $_CELL ; then
         is_dry_run || return $(THROW 1 $_fn $_CELL)
@@ -124,7 +124,7 @@ main_stop() {
         fi
     fi
 
-    # DRY_RUN with a runtime skips this. The release (below) prints the very same destroy
+    # QB_DRY_RUN with a runtime skips this. The release (below) prints the very same destroy
     if ! is_dry_run || [ ! -d "$D_RUNTM/$_CELL" ] ; then
         life_bhyve_prestop $_CELL _0_ || return $(THROW $?)
     fi
