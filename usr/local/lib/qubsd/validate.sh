@@ -145,11 +145,11 @@ validate_param_ipv4() {
 
     # Jails only. Pull relevant gateway information required for config/runtime guarantees
     _gw=$(query_cell_param "$_cell" GATEWAY) || return $(THROW 116 _invalid "$_param" "$_value")
+    [ "$_gw" = "none" ] && return 0   # Nothing further to check
     _gw_type=$(query_cell_type $_gw) || return $(THROW 116 _invalid "$_param" "$_value")
     _cli_confs=$(query_gw_client_configs $_gw | grep -Fxv "$D_CELLS/$_cell")
 
     # Static config checks
-    [ "$_gw" = "none" ] && return 0   # Nothing further to check
     [ "$_gw_type" = "VM" ] \
         && MSG -e $_fn,vm_gateway $_gw && return 0 # VM-gw normally has DHCP (but not always)
     [ "$_cli_confs" ] && grep -Eqs "$_value" $_cli_confs \
