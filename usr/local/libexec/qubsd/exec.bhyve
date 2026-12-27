@@ -35,8 +35,8 @@ spawn_trapdoor() {
     unset _CMDS
 
     # `daemon: bhyve: <vm>` is the proc title that C_VMS relies on. [-f] and
-    # `$FD_PROBE>&-` let go of the callers fds, or $(exec.bhyve <vm>) hangs for the VMs life
-    append _CMDS "daemon -f -t 'bhyve: $_CELL' -o /dev/null $_EXEC --trapdoor $FD_PROBE>&-"
+    # `$FD_CLOSE` let go of the callers fds, or $(exec.bhyve <vm>) hangs for the VMs life
+    append _CMDS "daemon -f -t 'bhyve: $_CELL' -o /dev/null $_EXEC --trapdoor $FD_CLOSE"
 
     if is_dry_run ; then
         append _CMDS "$_BHYVE"   # Not run from here. Printed, because the trapdoor would run it
@@ -151,8 +151,8 @@ main_stop() {
 main_trapdoor() {
     local _fn="main_trapdoor" _rc
 
-    # daemon lingers (VM reads as running) until all holders of its output pipe are gone. fd 9
-    # (debug fd from common.sh) is a copy, which a long lived child would inherit (tmux server)
+    # daemon lingers (VM reads as running) until all holders of its output pipe are gone. $FD_DEBUG
+    # is a copy, which a long lived child would inherit (tmux server). Close only $FD_PROBE here.
     eval "exec $FD_PROBE>&-"  # eval required to correctly parse $FD_PROBE
 
     mute ctx_load_file $_0_RT_CTX _0_ || return $(THROW $?)

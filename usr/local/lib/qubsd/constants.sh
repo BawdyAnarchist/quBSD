@@ -39,6 +39,7 @@ readonly DEBUG_FILE="/root/debug"
 readonly LOG_FILE="/root/loglog"
 readonly FD_PROBE="9"
 readonly FD_DEBUG="8"
+readonly FD_CLOSE="$FD_PROBE>&- $FD_DEBUG>&-"  # Easy way to close all FDs
 
 # Primary qubsd files
 readonly QCOMMON="$QLIB/common.sh"

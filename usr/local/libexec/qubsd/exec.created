@@ -3,9 +3,9 @@
 # resolvconf defaults to resolv.conf, but this file often has schg flags. Use a symlink instead
 compose_resolvconf_cmds() {
     local _fn="compose_resolvconf_cmds" _resolv="/var/run/resolvconf/resolv.conf"
-    append _CMDS "jexec -l -U root $_CELL /bin/ln -sf $_resolv /etc/resolv.conf $FD_PROBE>&-"
+    append _CMDS "jexec -l -U root $_CELL /bin/ln -sf $_resolv /etc/resolv.conf $FD_CLOSE"
     append _CMDS "jexec -l -U root $_CELL /bin/sh -c \
-        $(quote "echo resolv_conf=$_resolv > /etc/resolvconf.conf") $FD_PROBE>&-"
+        $(quote "echo resolv_conf=$_resolv > /etc/resolvconf.conf") $FD_CLOSE"
 }
 
 main() {
@@ -22,7 +22,7 @@ main() {
 
     # Business. Run the overlay trapdoor. Jail/bhyve share a merged network construction composition
     mute ctx_load_file $_0_RT_CTX _0_ || return $(THROW $?)
-    append _CMDS "TRY jexec -l -U root $_CELL /bin/sh -c '/tmp/qb_prestart.sh --trapdoor' $FD_PROBE>&-"
+    append _CMDS "TRY jexec -l -U root $_CELL /bin/sh -c '/tmp/qb_prestart.sh --trapdoor' $FD_CLOSE"
     compose_network_construction_cmds $_CELL _0_ || return $(THROW $?)
     compose_resolvconf_cmds  # resolvconf needs one more update now that jail and network are running
     execute_commands "$_CMDS" || return $(THROW $?)
