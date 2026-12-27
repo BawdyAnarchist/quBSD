@@ -1,4 +1,4 @@
 tor_enable="YES"
-tor_pf_perms_enable="YES"  # Weird permissions issue has to be resovled for tor to start
+tor_setuid="YES"           # Tor must configure /dev/pf transproxy as root, then drop privileges
 local_unbound_enable="NO"  # 0net default is yes, but Tor handles DNS for us
 gateway_enable="NO"        # tor is the proxy gateway, so FreeBSD forwarding is not required
