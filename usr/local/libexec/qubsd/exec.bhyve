@@ -69,7 +69,7 @@ run_bhyve() {
 
     _launch=$(hush cat $_RT_CMD) || return 4  # bhyve's own return code
 
-    if [ "$_0_TMUX" = "true" ] ; then
+    if u_is_true "$_0_TMUX" ; then
         # tmux is the parent of bhyve, not us. It prints the pid, and pwait blocks on its exit
         _pid=$(eval "$_launch") || return 4  # bhyve's own return code
         _rc=$(hush pwait -v $_pid | sed -En "s/.*exited with status ([0-9]+).*/\1/p")

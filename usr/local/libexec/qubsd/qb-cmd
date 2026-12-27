@@ -246,7 +246,7 @@ compose_vm_commands() {
 
     # VNC viewer, detached. The fbuf port is on the launch line, which exec.bhyve keeps in runtime
     # for the life of the VM. DRY_RUN on a stopped VM has no launch line, so the port stays blank
-    if [ "$_0_VNC" = "true" ] && is_xorg_running ; then
+    if u_is_true "$_0_VNC" && is_xorg_running ; then
         _vncport=$(hush sed -En 's/.*fbuf,tcp=[^:]*:([0-9]+).*/\1/p' $D_RUNTM/$_CELL/bhyve.cmd)
         { [ "$_vncport" ] || is_dry_run ;} \
             && append _CMDS "vncviewer 127.0.0.1:$_vncport > /dev/null 2>&1 $FD_CLOSE &"
@@ -254,7 +254,7 @@ compose_vm_commands() {
 
     # tmux console, in the foreground, so it goes last. If we were called from inside tmux, $TMUX
     # makes attach refuse to nest, and points at that server, not the default (see exec.bhyve)
-    [ "$_0_TMUX" = "true" ] && append _CMDS "env -u TMUX /usr/local/bin/tmux attach -t =$_CELL"
+    u_is_true "$_0_TMUX" && append _CMDS "env -u TMUX /usr/local/bin/tmux attach -t =$_CELL"
 
     # Nothing was added: no console, and no framebuffer (or no Xorg to view it with)
     [ "$_CMDS" = "$_had" ] && return $(THROW 1 no_comm_device $_CELL)

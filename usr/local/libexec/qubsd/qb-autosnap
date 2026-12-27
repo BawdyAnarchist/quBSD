@@ -101,7 +101,7 @@ compose_zfs_commands() {
         query_cache C_JAILS               # Sets global C_JAILS
         query_cache C_VMS                 # Sets global C_VMS
         _suffix=$(calculate_snap_suffix)  # "@<name>" to append to the snapshot
-        _autosnaps=$(query_param_values AUTOSNAP | grep ' true$' | awk '{print $1}')
+        _autosnaps=$(query_param_values AUTOSNAP | awk 'tolower($3) == "true" {print $1}')
     fi
     if [ "$_DESTROY" ] ; then
         query_cache -r C_SNAPSHOTS        # Recursive from defaults. Prevents repeat zfs calls

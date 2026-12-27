@@ -477,7 +477,7 @@ _resolve_bhyve_memory() {
     __bhy_mem="-m $(ctx_get ${_pfx}MEMSIZE)"
 
     # Wired memory is optional, except for passthru devices, which dont work without it
-    [ "$(ctx_get ${_pfx}WIREMEM)" = "true" ] && __bhy_wire="-S"
+    u_is_true "$(ctx_get ${_pfx}WIREMEM)" && __bhy_wire="-S"
     case $(ctx_get ${_pfx}PPT) in
         ''|none) : ;;
         *) __bhy_wire="-S" ;;
@@ -566,7 +566,7 @@ _resolve_bhyve_vtnet() {
 _resolve_bhyve_fbuf() {
     local _fn="_resolve_bhyve_fbuf" _pfx="$2" _used _port=5900
 
-    [ "$(ctx_get ${_pfx}VNC)" = "true" ] || return 0
+    u_is_true "$(ctx_get ${_pfx}VNC)" || return 0
 
     # Ports must be matched as whole words, or else 5900 hides inside of 59000
     _used=$(hush sockstat -P tcp | awk '{print $6}' | sed -En "s/.*:([0-9]+)\$/\1/p")
@@ -583,7 +583,7 @@ _resolve_bhyve_fbuf() {
 _resolve_bhyve_console() {
     local _fn="_resolve_bhyve_console" _cell="$1" _pfx="$2"
 
-    [ "$(ctx_get ${_pfx}TMUX)" = "true" ] || return 0
+    u_is_true "$(ctx_get ${_pfx}TMUX)" || return 0
 
     # tmux refuses duplicate session names. Without this, the launch fails with no explanation
     if ! is_bhyve_ready $_cell && quiet /usr/local/bin/tmux has-session -t "=$_cell" ; then
@@ -735,7 +735,7 @@ compose_bhyve_teardown_cmds() {
     [ -e "/dev/vmm/$_cell" ] && append _CMDS "hush bhyvectl --vm=$_cell --destroy || PASS 1"
 
     # A dead pane can outlive bhyve (remain-on-exit), and would block the session name next time
-    if [ "$(ctx_get ${_pfx}TMUX)" = "true" ] \
+    if u_is_true "$(ctx_get ${_pfx}TMUX)" \
         && quiet /usr/local/bin/tmux has-session -t "=$_cell" ; then
         append _CMDS "quiet /usr/local/bin/tmux kill-session -t =$_cell || PASS 1"
     fi
