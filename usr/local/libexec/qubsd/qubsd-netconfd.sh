@@ -55,11 +55,11 @@ EOF
 }
 
 get_services() {
-    [ "$(sysrc -n pf_enable             2>/dev/null)" = YES ] && pf=true
-    [ "$(sysrc -n wireguard_enable      2>/dev/null)" = YES ] && wg=true
-    [ "$(sysrc -n dhcpd_enable          2>/dev/null)" = YES ] && dhcpd=true
-    [ "$(sysrc -n local_unbound_enable  2>/dev/null)" = YES ] && unbound=true
-    [ "$(sysrc -n dnscrypt_proxy_enable 2>/dev/null)" = YES ] && dns=true
+    service pf             enabled 2>/dev/null && pf=true
+    service wireguard      enabled 2>/dev/null && wg=true
+    service dhcpd          enabled 2>/dev/null && dhcpd=true
+    service local_unbound  enabled 2>/dev/null && unbound=true
+    service dnscrypt_proxy enabled 2>/dev/null && dns=true
 }
 
 set_pf_wg_endpoint() {

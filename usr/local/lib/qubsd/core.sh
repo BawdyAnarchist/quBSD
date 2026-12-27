@@ -253,7 +253,10 @@ PASS() {
 # Final exit and $ERR output decision at the highest level of the call stack. ie: `main || FATAL`
 FATAL() {
     local _exit=$?
-    [ -z "$QB_QUIET" ] && [ -f "$ERR" ] && cat $ERR
+    case "$QB_QUIET" in
+        [Tt][Rr][Uu][Ee]) : ;;
+        *) [ -f "$ERR" ] && cat $ERR ;;
+    esac
     exit $_exit
 }
 

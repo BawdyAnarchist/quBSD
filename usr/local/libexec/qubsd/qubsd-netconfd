@@ -13,7 +13,6 @@ rcvar="${name}_enable"
 command="/usr/local/bin/qubsd-netconfd.sh"
 pidfile="/var/run/qubsd-netconfd.pid"
 procname="/bin/sh"
-
 start_cmd="${name}_start"
 
 qubsd_netconfd_start() {
@@ -25,4 +24,5 @@ qubsd_netconfd_start() {
 }
 
 load_rc_config $name
+: ${qubsd_netconfd_enable:="YES"}  # Default enable netconfd
 run_rc_command "$1"
