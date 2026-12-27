@@ -19,7 +19,8 @@ VM < %s > is up, but its host networking failed (see above). The VM was left run
 
 :await_bhyve:
 VM < %s > failed to launch. bhyve exited before its devices were initialized.
-  To see the reason, run the bhyve command printed by:  env QB_DRY_RUN=true exec.bhyve %s
+  To see the reason, run the bhyve command printed by:
+    env QB_DRY_RUN=true sh /usr/local/libexec/qubsd/exec.bhyve %s
 /END/
 
 :await_bhyve,hung:
