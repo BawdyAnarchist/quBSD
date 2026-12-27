@@ -104,7 +104,7 @@ main_start() {
 
     # Unlike a jail, the VM doesnt depend on `created`. Report a network failure, but return 0
     if ! life_bhyve_created $_CELL _0_ ; then
-        [ -z "$QB_QUIET" ] && MSG -p ${_fn}_net $_CELL
+        ! u_is_true "$QB_QUIET" && MSG -p ${_fn}_net $_CELL
     fi
     return 0
 }
@@ -151,7 +151,7 @@ main_stop() {
 main_trapdoor() {
     local _fn="main_trapdoor" _rc
 
-    # daemon lingers (VM reads as running) until all holders of its output pipe are gone. $FD_DEBUG
+    # daemon lingers (VM reads as running) until all holders of its output pipe are gone. $FD_PROBE
     # is a copy, which a long lived child would inherit (tmux server). Close only $FD_PROBE here.
     eval "exec $FD_PROBE>&-"  # eval required to correctly parse $FD_PROBE
 
