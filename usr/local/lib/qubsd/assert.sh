@@ -46,7 +46,8 @@ assert_bhyve_custm() {
 
 assert_bool_tf() {
     local _fn="assert_bool_tf"
-    u_is_match "$1" "^(true|TRUE|FALSE|false)\$" || return $(THROW 44 $_fn)
+    case $1 in [Tt][Rr][Uu][Ee]|[Ff][Aa][Ll][Ss][Ee]) return 0 ;; esac
+    return $(THROW 44 $_fn)
 }
 
 assert_bytesize() {

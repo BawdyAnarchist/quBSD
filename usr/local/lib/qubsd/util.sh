@@ -5,6 +5,13 @@
 ############################################  SEARCHES  ############################################
 ####################################################################################################
 
+# True for any capitalization of `true`. Everything else (false, blank, garbage) is 254
+u_is_true() {
+    local _fn="u_is_true"
+    case $1 in [Tt][Rr][Uu][Ee]) return 0 ;; esac
+    return 254
+}
+
 u_is_blank() {
     local _fn="u_is_blank"
     [ "$1" = "${1#*[![:space:]]}" ] && return 0 || return 1
