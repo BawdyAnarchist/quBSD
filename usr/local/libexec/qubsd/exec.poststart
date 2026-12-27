@@ -47,7 +47,7 @@ compose_flags_commands() {
     append _CMDS "$(echo "$_cmds_chflags" | sed -E 's|//|/|g')"  # Removes double // directory paths
 
     # exec.poststart is always sent to background. Don't report seclvl change
-    append _CMDS "quiet jexec -l -U root $_CELL sysctl kern.securelevel=$_0_SECLVL"
+    append _CMDS "quiet jexec -l -U root $_CELL sysctl kern.securelevel=$_0_SECLVL $FD_CLOSE"
 }
 
 main() {

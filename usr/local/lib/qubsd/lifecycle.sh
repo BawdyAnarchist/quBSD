@@ -207,7 +207,7 @@ life_supervise_xephyr() {
 
     # bspwm must be the FIRST connection. -terminate ends Xephyr when its last connection closes,
     # so any earlier client or probe (xrdb, xdpyinfo, a bare connect) would take the display down
-    jexec -l -U $_user $_cell env DISPLAY=:$_socket bspwm -c /usr/local/etc/X11/bspwmrc &
+    eval 'jexec -l -U "$_user" "$_cell" env DISPLAY=:"$_socket" bspwm -c /usr/local/etc/X11/bspwmrc '"$FD_CLOSE"' &'
     _bspwm_pid=$!
     append TRAP "kill -15 $_bspwm_pid"
 
@@ -225,7 +225,7 @@ life_await_xephyr_launch() {
     # The one gate. bspwm opens its control socket only after its X connection is up (jail ->
     # nullfs -> socat -> Xephyr) and it owns the root window. So bspc reaching it proves the
     # whole chain, without touching the X socket
-    until quiet jexec -l -U $_user $_cell env DISPLAY=:$_socket bspc wm -g ; do
+    until eval 'quiet jexec -l -U "$_user" "$_cell" env DISPLAY=:"$_socket" bspc wm -g '"$FD_CLOSE" ; do
         if [ $_count -ge 100 ] ; then
             quiet pkill -f "Xephyr .* :$_socket\$"   # Supervisor sees Xephyr go, and cleans up
             return $(THROW 1 xephyr_fail $_socket $_cell)
@@ -235,6 +235,8 @@ life_await_xephyr_launch() {
 
 }
 
+# THIS FUNCTION IS A PLACEHOLDER AND NEEDS TO BE REWORKED AFTER QB-CREATE IS COMPLETE
+# IGNORE THIS FUNCTION FOR UPDATES, REWORKS, AND FRAMEWORK UPGRADES
 life_supervise_ephmjail() {
     local _fn="life_supervise_ephmjail" _cell="$1"
     assert_args_set 1 "$_cell" || return $(THROW $?)
