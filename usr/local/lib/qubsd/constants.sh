@@ -28,6 +28,8 @@ readonly D_QTMP="$QRUN/tmp"
 readonly D_LOCK="$D_QTMP/LOCK"
 
 # Core system and diagnostics
+readonly NL='
+' # NL is a POSIX way to print a newline without printf. Often simplifies variables/stanzas
 readonly BASENAME="$(basename $0)"
 readonly ERR="$D_QERR/$BASENAME.$$.err"
 readonly MSGS="$D_QMSG/lib*.msg $D_QMSG/$BASENAME.msg"
