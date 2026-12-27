@@ -147,13 +147,11 @@ assert_int_comparison() {
     return 0
 }
 
-# Optional $2: (_extra), to ensure that the last bit in the IP is not '1'.  It's required for the
-# automated gateway/client management. But some assert_ipv4() calls might not care about this.
+# Not as technically correct as a regex, but it's readable and functional
+# IP represented by the form: a0.a1.a2.a3/a4
 assert_ipv4() {
     local _fn="assert_ipv4" _val="$1" _a0 _a1 _a2 _a3 _a4 _b1 _b2 _b3
 
-    # Not as technically correct as a regex, but it's readable and functional
-    # IP represented by the form: a0.a1.a2.a3/a4 ; b-variables are local/ephemeral
     _a0=${_val%%.*.*.*/*}
     _a4=${_val##*.*.*.*/}
         _b1=${_val#*.*}
@@ -174,7 +172,7 @@ assert_ipv4() {
         && [ "$_a4" -ge 0 ] && [ "$_a4" -le 32 ] ;} \
         || return $(THROW 55 $_fn,range "$_val")
 
-    # With the $_extra flag, reserve a.b.c.1 (ending in .1) for the gateway
+    # 1 is reserved for gateways. Clients should not use this.
     [ "$_a3" = "1" ] && return $(THROW 55 $_fn,reserved "$_val")
     return 0
 }
