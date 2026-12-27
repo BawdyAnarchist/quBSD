@@ -11,18 +11,17 @@ compose_commands() {
     # Clean up the jail's /var/run directory
     append _CMDS "hush rm -rf $D_RUNTM/$_CELL"
 
-    # Only clone/reclone for non-rootjails. Otherwise we'll destroy the rootjail
+    # Reclone datasets
     if [ ! "$_0_CLASS" = "rootjail" ] ; then
+        # Only clone/reclone for non-rootjails. Otherwise we'll destroy the rootjail
         compose_reclone_root_cmds $_CELL _0_ || return $(THROW $?)
+    elif [ "$_0_CLASS" = "dispjail" ] ; then
+        # Only destroy persistent for dispjails. Disps have no P_MNT after reclone.
+        compose_reclone_persist_cmds $_CELL _0_ || return $(THROW $?)
     fi
 
-    # Only destroy persistent for dispjails. Disps have no P_MNT after reclone.
-    if [ "$_0_CLASS" = "dispjail" ] ; then
-        compose_reclone_persist_cmds $_CELL _0_ || return $(THROW $?)
-    else
-        # Fork and silence to reduce user lag. No libs avail after fork
-        [ -d "$_0_P_MNT" ] && append _CMDS "exec chflags -fR noschg $_0_P_MNT > /dev/null 2>&1"
-    fi
+    # Fork and silence to reduce user lag.
+    [ -d "$_0_P_MNT" ] && append _CMDS "TRY quiet chflags -fR noschg $_0_P_MNT"
 
     # COMMANDS BELOW SHOULD COME LAST SO THAT chflags CAN RUN BEFORE UNMOUNTING POTENTIAL TARGETS
 
