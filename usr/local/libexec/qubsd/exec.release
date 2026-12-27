@@ -13,7 +13,7 @@ compose_cleanup_cmds() {
 
     # Determine the mount status of the persistence
     if [ "$_0_P_MNT" ] ; then
-        _encroot=$(zfs list -o encryptionroot $_0_P_DSET)
+        _encroot=$(zfs list -Ho encryptionroot $_0_P_DSET)
         [ "$_encroot" = "$_0_P_DSET" ] && append _CMDS "zfs umount -u $_0_P_DSET"
     fi
 
