@@ -68,7 +68,7 @@ main_init() {
 main() {
     local _fn="main"
 
-    main_init  # Trap and lock
+    main_init || return $(THROW $?)  # Trap and lock
 
     # Entry validation/setup
     _CELL=$1
