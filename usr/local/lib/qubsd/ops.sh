@@ -93,8 +93,8 @@ op_rename_user() {
     _etc=$_p_mnt/$4/etc
 
     # Drop the flags, then rename the home directory from template to disp name
-    hush chflags -R noschg $_p_mnt/home $_etc
-    hush mv $_p_mnt/home/$_templ $_p_mnt/home/$_cell
+    op_chflags_cell $_p_mnt home noschg   || return $(THROW $?)
+    op_chflags_cell $_p_mnt $4/etc noschg || return $(THROW $?)
 
     # Change the local pwd and group from template name to disp name
     hush sed -i '' -E "s|^$_templ:|$_cell:|g; s|/home/$_templ:|/home/$_cell:|g" $_etc/master.passwd.local
@@ -187,6 +187,29 @@ op_create_popup() {
 	fi
 }
 
+# A jail can internally symlink a path to its root. Host-side chflags reads this as a path to the
+# host's root. `chflags -R` wont follow symlinks of files its changes, but it DOES follow symlinks
+# on the $1 /path/ it was given. This function protects against malicious symlinks along that path.
+#
+# First we cd to the target, check that no link was followed, and only then commence with chflags.
+#   $1: mountpoint the cell cant replace (R_MNT|P_MNT)   $2: directory under it, or `.`
+#   $3: flags, as chflags takes them (schg|noschg)
+op_chflags_cell() {
+    local _fn="op_chflags_cell" _root="$1" _dir="$2" _flags="$3"
+    assert_args_set 3 "$_root" "$_dir" "$_flags" || return $(THROW $?)
+
+    # Physical path of the root. Host owns it, so resolving it is trusted
+    _root=$(cd -P "$_root" 2>/dev/null && pwd -P) \
+        || return $(THROW 1 _text "chflags: < $1 > is not a directory")
+    [ -d "$_root/$_dir" ] || return 0   # Not there. Nothing to flag
+
+    # Subshell, so that cd never moves the script. Only its last status comes back
+    (   cd -P "$_root/$_dir" 2>/dev/null && case "$(pwd -P)/" in
+            "$_root"/*) chflags -fR "$_flags" . ;;
+            *) false ;;   # A symlink led out of the cell
+        esac
+    ) || return $(THROW 1 _text "chflags refused: < $_root/$_dir > is not inside of < $_root >")
+}
 
 #############################################################
 ### HOLDOVERS FOR FUTURE WORK IN SETTING UP NEW VMS

@@ -27,7 +27,7 @@ compose_flags_commands() {
     for _dir in $_dirs ; do
         _d=$_0_R_MNT/$_dir
         [ -e "$_d" ] || continue ;
-        append _cmds_chflags "chflags -fR schg $_d"
+        append _cmds_chflags "TRY op_chflags_cell $_0_R_MNT $_dir schg"
     done
 
     # Do not allow a symlink at compat. Otherwise chflags accordingly
@@ -40,7 +40,7 @@ compose_flags_commands() {
         for _dir in $_dirs ; do
             _d=$_0_R_MNT/compat/$_c/$_dir
             [ -e "$_d" ] || continue
-            append _cmds_chflags "chflags -fR schg $_d"
+            append _cmds_chflags "TRY op_chflags_cell $_0_R_MNT /compat/$_c$_dir schg"
         done
     done
 

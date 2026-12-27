@@ -9,7 +9,7 @@ compose_commands() {
     compose_remove_interface_cmds "$_intfs" "$_CELL"
 
     # /rw system files might be schg, but needed by rc.shutdown.
-    append _CMDS "chflags -fR noschg $_0_P_MNT/rw"
+    [ "$_0_P_MNT" ] && append _CMDS "op_chflags_cell $_0_P_MNT rw noschg"
 }
 
 # trap_init must come before THROW can write to $ERR (guarantee cleanup).

@@ -21,19 +21,20 @@ compose_commands() {
     local _fn="compose_commands" _dir
     case $_ACTION in
         down)
-            [ -e "$_0_R_MNT" ] && append _CMDS "chflags -R noschg $_0_R_MNT"
-            [ -e "$_0_P_MNT" ] && append _CMDS "chflags -R noschg $_0_P_MNT"
+            [ -e "$_0_R_MNT" ] && append _CMDS "op_chflags_cell $_0_R_MNT . noschg"
+            [ -e "$_0_P_MNT" ] && append _CMDS "op_chflags_cell $_0_P_MNT . noschg"
         ;;
         up) # Bring flags up for all available directories, not just what's indicated in QCONF
-            [ -e "$_0_P_MNT" ] && append _CMDS "chflags -R schg $_0_P_MNT"
-            [ -e "$_0_R_MNT" ] || return 0  # Root mountpoint might not exist if jail is off
+            [ -e "$_0_P_MNT" ] && append _CMDS "op_chflags_cell $_0_P_MNT . schg"
+            append _CMDS "op_chflags_cell $_0_R_MNT $_dir schg"
             for _dir in /bin /sbin /boot /etc /home /lib /libexec /root /rw /usr ; do
-                append _CMDS "chflags -R schg $_0_R_MNT$_dir"
+                [ -e "$_0_P_MNT" ] && append _CMDS "op_chflags_cell $_0_P_MNT . schg"
+                append _CMDS "op_chflags_cell $_0_R_MNT $_dir schg"
             done
         ;;
         revert) # First bring flags down (normal jail release), then if jail is on, run poststart
-            [ -e "$_0_R_MNT" ] && append _CMDS "chflags -R noschg $_0_R_MNT"
-            [ -e "$_0_P_MNT" ] && append _CMDS "chflags -R noschg $_0_P_MNT"
+            [ -e "$_0_R_MNT" ] && append _CMDS "op_chflags_cell $_0_R_MNT . noschg"
+            [ -e "$_0_P_MNT" ] && append _CMDS "op_chflags_cell $_0_P_MNT . noschg"
             is_cell_running $_CELL && append _CMDS "${QLEXEC}/exec.poststart $_CELL $QCOMMON"
         ;;
     esac

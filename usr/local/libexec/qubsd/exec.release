@@ -20,7 +20,7 @@ compose_commands() {
     [ ! "$_0_CLASS" = "dispjail" ] || compose_reclone_persist_cmds $_CELL _0_ || return $(THROW $?)
 
     # Chflags should come before umount, or the target might appear empty
-    [ -d "$_0_P_MNT" ] && append _CMDS "TRY quiet chflags -fR noschg $_0_P_MNT"
+    [ -d "$_0_P_MNT" ] && append _CMDS "TRY quiet op_chflags_cell $_0_P_MNT . noschg"
 
     # Determine the mount status of the persistence
     if [ "$_0_P_MNT" ] ; then
