@@ -1,5 +1,6 @@
 net-tor {
 	.include "/usr/local/etc/qubsd/jail.conf.d/base.conf";
+	.include "/usr/local/etc/qubsd/jail.conf.d/path.conf";
 	devfs_ruleset="6";
 
 	# TOR - Persistent data required for the gateway
