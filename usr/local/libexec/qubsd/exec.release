@@ -16,8 +16,8 @@ compose_commands() {
     [ "$_mounts" ] && append _CMDS "TRY umount -f $_mounts"  # Dont pollute stdout with umount fail
 
     # Reclone root if not a roorjail; reclone persist only if dispjail.
-    [ ! "$_0_CLASS" = "rootjail" ] && compose_reclone_root_cmds $_CELL _0_    || return $(THROW $?)
-    [ "$_0_CLASS" = "dispjail" ]   && compose_reclone_persist_cmds $_CELL _0_ || return $(THROW $?)
+    [ "$_0_CLASS" = "rootjail" ]   || compose_reclone_root_cmds $_CELL _0_    || return $(THROW $?)
+    [ ! "$_0_CLASS" = "dispjail" ] || compose_reclone_persist_cmds $_CELL _0_ || return $(THROW $?)
 
     # Chflags should come before umount, or the target might appear empty
     [ -d "$_0_P_MNT" ] && append _CMDS "TRY quiet chflags -fR noschg $_0_P_MNT"
