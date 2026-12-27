@@ -95,8 +95,8 @@ Return codes comprise a minimal data structure with dual purpose. Most important
 **3-9,127 DEVEL (developer)** - Faults that only a developer (not a user) could've caused. Mostly function misuse. Note that 127 is unix "not found."
 **10-39 core subsystems** - Legitimate subsystem failures such as exec\_cmd lock\init failure. Broad query fault types might find their way here in the future.
 **40-99 assert.sh** - Every single syntax assertion receives its own return code. It's unforseeable which assertions might need specific switches in future expansion, or future efficiency/correctness improvements. As such, one code per assertion function, is mandatory.
-**100-169, reserved for BSD/nix**
-**170-253 validate.sh** - Three level validation(1-3):
+**120-169, reserved for BSD/nix**
+**100-119,170-253 validate.sh** - Three level validation(1-3):
 1. Pure syntax assertion. Use the assert functions and percolate the code, ie: `THROW $?`
 2. Static config errors. Use a unique code, *per validate function* for each level 2 fault.
 3. Runtime conflicts. Again, use a unique code *per validate function* that does not overlap the level 2 code.
