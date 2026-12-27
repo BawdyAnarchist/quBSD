@@ -395,8 +395,8 @@ query_cache() {
 # whole name. That covers a dataset's own line and its snapshots (name@snap), but not its
 # children (name/child). _name and _requery are downward-scoped from query_cache
 _query_cache_items() {
-    local _fn="_query_cache_items" _items="$*" _item _cache _queried _fetcher _new _pull= _nl='
-'
+    local _fn="_query_cache_items" _items="$*" _item _cache _queried _fetcher _new _pull=
+
     u_is_blank "$_items" && return 0  # Nothing was actually asked for
     eval _cache=\$$_name
 
@@ -420,8 +420,8 @@ _query_cache_items() {
         # Only query the items which werent queried before, and dont have a line in the cache
         for _item in $_items ; do
             case " $_queried " in *" $_item "*) continue ;; esac
-            case "$_nl$_cache" in
-                *"$_nl$_item"[!A-Za-z0-9_./:-]*|*"$_nl$_item") : ;;
+            case "$NL$_cache" in
+                *"$NL$_item"[!A-Za-z0-9_./:-]*|*"$NL$_item") : ;;
                 *) _pull="$_pull $_item" ;;
             esac
         done

@@ -73,22 +73,21 @@ quote() {
 # _cmdvar holds the name of the variable containing the execution stack. Caller should ALWAYS quote
 # the full `$2' argument (command). The result is appending a new command to a newline.
 append() {
-    local _cmdvar="$1" _newcmd="$2" _nl='
-'  # _nl is posix newline to avoid printf
+    local _cmdvar="$1" _newcmd="$2"
     [ "$_newcmd" ] || return 0
 
     # Idempotent. \$_cmdvar can pass multiple times without mangling syntax.
-    # _nl is only printed if there's already commands in the stack
-    eval "$_cmdvar=\"\${$_cmdvar:+\${$_cmdvar}\$_nl}\$_newcmd\""
+    # NL is only printed if there's already commands in the stack
+    eval "$_cmdvar=\"\${$_cmdvar:+\${$_cmdvar}\$NL}\$_newcmd\""
 }
 
 # Remove the newest (last) line from a command stack. The inverse of `append`
 pop() {
-    local _pop_val _nl='
-'
+    local _pop_val
+
     eval "_pop_val=\${$1}"
     case "$_pop_val" in
-        *"$_nl"*) _pop_val="${_pop_val%"$_nl"*}" ;;
+        *"$NL"*) _pop_val="${_pop_val%"$NL"*}" ;;
         *) _pop_val= ;;
     esac
     eval "$1=\$_pop_val"
@@ -265,12 +264,12 @@ FATAL() {
 
 # Run the TRAP stack: newest entry first, every entry runs, QB_DRY_RUN does not apply.
 trap_run() {
-    local _cmd _nl='
-'
+    local _cmd
+
     rm -f $ERR    # $ERR file must always be cleaned up. This is trap management standard
 
     while [ "$TRAP" ] ; do
-        _cmd="${TRAP##*"$_nl"}"
+        _cmd="${TRAP##*"$NL"}"
         pop TRAP
         eval "$_cmd"
     done
