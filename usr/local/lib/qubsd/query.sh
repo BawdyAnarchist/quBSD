@@ -248,10 +248,6 @@ query_jail_id() {
     [ "$_val" ] && printf '%s\n' "$_val" && return 0 || return 254
 }
 
-####################################################################################################
-######################################  ZFS/DATASET QUERIES  #######################################
-####################################################################################################
-
 # Print the mountpoint of $1 (dataset), as held by C_DATASETS. This is only a reader. It's always
 # called inside of $(..), where a query would be lost. So the caller must query the dataset first.
 # 254: the dataset was queried, and doesnt exist. DEVEL error: it was never queried at all
@@ -269,17 +265,43 @@ query_zfs_mountpoint() {
     esac
 }
 
+# List the $1 (PARAM) value for all cells which have a RT_CTX. Lines are: <cell> <PARAM> <value>
+query_rtctx_values() {
+    local _fn="query_rtctx_values" _param
+    assert_varname "$1" && _param="$1" || return $(THROW $?)
+    case ",$PARAMS_ALL,$CONTEXT," in
+        *",$_param,"*) : ;;
+        *) return $(THROW 1 _text "Param < $_param > is not in PARAMS_ALL or CONTEXT") ;;
+    esac
+
+    # /dev/null guarantees grep prints the filename (lone file). [-s] as there might be no files
+    grep -Es "^$_param=" $D_RUNTM/*/ctx.conf /dev/null \
+        | sed -E "s|^$D_RUNTM/||; s|/ctx.conf:$_param=| $_param |" | tr -d '"'
+    return 0
+}
+
+
 
 ####################################################################################################
 #####################################  SYSTEM STATE QUERIES  #######################################
 ####################################################################################################
 
+# Parent process ID
 query_ppid() {
     local _fn="query_ppid" _val
     _val=$(ps -o ppid= -p $$) || return $(THROW 1)
     printf "%s\n" "$_val" || return $(THROW 1)
 }
 
+# The taps that fstat shows as held by a running process (bhyve). One name per line
+query_fstat_taps() {
+    local _fn="query_fstat_taps"
+    # Needs hush because fstat is noisy with stderr even on normal exit 0 queries
+    hush fstat | sed -En "s|/dev.*(tap[0-9]+) .*|\1|p" | awk '{print $5}'
+    return 0
+}
+
+# MTU of the group EXT_IF of the selected jail
 query_mtu_extif() {
     local _fn="query_mtu_extif"
     hush ifconfig -j "$1" -ag EXT_IF | sed -En "s/.*[[:space:]]mtu ([0-9]+).*/\1/p"
@@ -597,28 +619,4 @@ _query_cache_ips() {
         | awk '$3 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?$/ {print $3}'
     return 0
 }
-
-# List the $1 (PARAM) value for all cells which have a RT_CTX. Lines are: <cell> <PARAM> <value>
-query_rtctx_values() {
-    local _fn="query_rtctx_values" _param
-    assert_varname "$1" && _param="$1" || return $(THROW $?)
-    case ",$PARAMS_ALL,$CONTEXT," in
-        *",$_param,"*) : ;;
-        *) return $(THROW 1 _text "Param < $_param > is not in PARAMS_ALL or CONTEXT") ;;
-    esac
-
-    # /dev/null guarantees grep prints the filename (lone file). [-s] as there might be no files
-    grep -Es "^$_param=" $D_RUNTM/*/ctx.conf /dev/null \
-        | sed -E "s|^$D_RUNTM/||; s|/ctx.conf:$_param=| $_param |" | tr -d '"'
-    return 0
-}
-
-# The taps that fstat shows as held by a running process (bhyve). One name per line
-query_fstat_taps() {
-    local _fn="query_fstat_taps"
-    # Needs hush because fstat is noisy with stderr even on normal exit 0 queries
-    hush fstat | sed -En "s|/dev.*(tap[0-9]+) .*|\1|p" | awk '{print $5}'
-    return 0
-}
-
 
