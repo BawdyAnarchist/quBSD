@@ -112,6 +112,7 @@ compose_zfs_commands() {
     # We can't trust that all dsets/snaps were queried with the recursive `query_cache`.
     # Must loop over all cells. Will grep cached globals, and fallback to zfs when necessary.
     for _cell in $C_CELLS host ; do
+        unset _r_dset _p_dset _class  # Keep the variables clean
 
         # Acquire the dataset data for each cell.
         ctx_bootstrap_cell $_cell $_pfx || continue
@@ -132,8 +133,6 @@ compose_zfs_commands() {
             [ "$_r_dset" ] && [ -z "${_class##root*}" ] && _r_snaps="${_r_snaps} $_r_dset@$_suffix"
             [ "$_p_dset" ] && _p_snaps="${_p_snaps} $_p_dset@$_suffix"
         fi
-
-        unset _r_dset _p_dset _class  # Keep the variables clean
     done
 
     # Spaces in the snaps assignment loop, even if there are no snaps could be non-zero but blank
