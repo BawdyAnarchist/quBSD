@@ -1,24 +1,11 @@
 #!/bin/sh
 
-# This library implements a context blind, portable, flow control framework. Except for the use
-# of `local` (and ELAPSED), it is POSIX compliant shell. It enables the following functionality:
-#     - Delayed execution command composition, with dry-run/verbose semantics for command inspection
-#     - Diagnostic tooling that can return stdout even from within a subshell, or write a log file
-#     - Simplified output redirection that eliminates end-of-line output redirection verbosity
-#     - Messaging system that enables stack tracing, user messages/warnings, and compiled error logs
-#     - Compositional trap system with push/pop semantics, and automated mktemp/mkfifo handling
-#     - Atomic locking with atomic robust stale recovery, and sandboxed race consequences
-
-#############################################  USAGE  ##############################################
 
 # core.sh REQUIRES GLOBAL VARIABLES:
 #     $ERR - File to store accumulated error messages. Recommend:
 #         "/path/$(basename $0).$$.err"
 #     $MSGS - File(s) to search for messages. Recommend
 #         "/path/lib*.msg /path/$(basename $0).msg"
-#     $D_QTMP - tmp or tmpfs directory/mountpoint to use for mktemp and mkfifo
-#     $D_LOCK - Directory that will act as the primary lock, and pidfile of lock owner. It must
-#         be emptied at boot (tmpfs, /var/run), because the lock is stamped with the uptime
 #     $LOG_FILE   - File to write inline LOG outputs
 #     $DEBUG_FILE - File to write the DEBUG output
 #     $FD_PROBE   - File descriptor to use for subshell-robuts diagnostics
@@ -43,6 +30,8 @@
 # Sanitize user env variables immediately
 : ${QB_DRY_RUN:=false}  # [true|false] Do not execute, just print commands to the console
 : ${QB_VERBOSE:=false}  # [true|false] Print commands to console before running them
+: ${QB_QUIET:=false}    # [true|false] Prevent stout printing of $ERR
+: ${QB_TRACE:=false}    # [true|false] Print full function stack trace to stdout on FATAL
 
 # Sanitize env variables to a single, lower case value, for easier/simpler pattern matching
 case $QB_DRY_RUN in
@@ -121,6 +110,25 @@ exec_cmd() {
         *) eval "$_cmd" ;;
     esac
 }
+
+##############################################  TRAP  ##############################################
+
+# Run the TRAP stack: newest entry first, every entry runs, QB_DRY_RUN does not apply.
+execute_trap() {
+    local _cmd
+
+    rm -f $ERR    # $ERR file must always be cleaned up. This is trap management standard
+    while [ "$TRAP" ] ; do
+        _cmd="${TRAP##*"$NL"}"
+        pop TRAP
+        eval "$_cmd"
+    done
+    return 0
+}
+
+# A signal only calls `exit 1`, which triggers EXIT. Without that, the script would resume.
+# `append TRAP "cmd"` adds a cleanup. `pop TRAP` removes the newest one.
+trap_init() { trap 'execute_trap' EXIT ; trap 'exit 1' HUP INT TERM QUIT ;}
 
 
 
@@ -260,192 +268,6 @@ FATAL() {
     exit $_exit
 }
 
-
-####################################################################################################
-#########################################  TRAP MANAGEMENT #########################################
-####################################################################################################
-
-# Run the TRAP stack: newest entry first, every entry runs, QB_DRY_RUN does not apply.
-trap_run() {
-    local _cmd
-
-    rm -f $ERR    # $ERR file must always be cleaned up. This is trap management standard
-
-    while [ "$TRAP" ] ; do
-        _cmd="${TRAP##*"$NL"}"
-        pop TRAP
-        eval "$_cmd"
-    done
-    return 0
-}
-
-# A signal only calls `exit 1`, which triggers EXIT. Without that, the script would resume.
-# `append TRAP "cmd"` adds a cleanup. `pop TRAP` removes the newest one.
-trap_init() { trap 'trap_run' EXIT ; trap 'exit 1' HUP INT TERM QUIT ;}
-
-
-############### CONVENIENCE FUNCTIONS FOR FLOW MANAGEMENT AND GLOBAL HOUSEKEEPING ##################
-
-# mktemp standardization, with inbuilt trap management
-make_tmp() {
-    local _fn="make_tmp" _name="$1" _path
-    [ -z "$_name" ] && return $(THROW 7 _text "Empty variable name passed to make_tmp")
-    _path=$(mktemp $D_QTMP/${0##*/}.XXX) || return $(THROW $?)
-    eval $_name=\$_path
-    append TRAP "rm -f $_path"
-}
-
-# mkfifo standardization. Built on make_tmp, so the name is unique and cleanup is already on TRAP
-make_fifo() {
-    local _fn="make_fifo" _name="$1" _path
-    make_tmp "$_name" || return $(THROW $?)
-    eval _path=\$$_name
-    rm -f "$_path" && mkfifo -m 600 "$_path" || return $(THROW $?)
-}
-
-
-
-####################################################################################################
-########################################### LOCK SYSTEM  ###########################################
-####################################################################################################
-
-# A lockdir+pidfile detects staleness. A 2nd lockdir prevents races when clearing a stale lock. This
-# is a milliseconds long op; thus, the 2nd lockdir is assumed stale after 1 sec. Scripts clearing
-# the 2nd lock can also race; thus, they must fail/exit after `rm`. This atomically prevents removal
-# of a valid primary lock, while mitigating negative effects of racing for removing the 2nd lock.
-
-# Locking takes the atomic form: `ln -s <PID>.<UPTIME>` (fails if pidfile exists). A stale pidfile
-# is replaced by a pidfile stored in the 2nd lockdir during stale recovery, with `mv`.
-
-# UPTIME is `ps -o etime`, age of PID 1 when lock was made. POSIX, monotonic, and immune to date/
-# ntp changes. A reused PID is necessarily younger than pidfile; thus, a lockfile older than its
-# PID is stale. If age can't be read, stale check falls back to PID existence.
-
-####################################################################################################
-
-# Prints seconds PID $1 has been alive, or nothing if that cant be determined. `etime` is POSIX, and
-# has the form: [[dd-]hh:]mm:ss. This is monotonic relative to PID1, and immune to date/ntp changes.
-_lock_age() {
-    local _fn="_lock_age"
-    hush ps -o etime= -p "$1" | awk -F'[-:]' '
-        !/^ *(([0-9]+-)?[0-9]+:)?[0-9]+:[0-9]+ *$/ { exit }  # Unreadable. Print nothing
-        { secs = $NF + 60 * $(NF-1)
-          if (NF > 2) secs += 3600 * $(NF-2)
-          if (NF > 3) secs += 86400 * $(NF-3)
-          print secs ; exit }'
-}
-
-# Prints: free|pass|locked|stale. "free|pass" distinguishes availability for a new lock VS
-# permission to pass an existing lock. Dynamically scoped: _ltok _lpid _lup _up _age _mono
-_lock_get_status() {
-    local _fn="_lock_get_status" _ppid=$$ _slack=2 _lage=
-
-    [ -z "$_ltok" ] && printf "%b" "free" && return 0  # No pidfile. Automatic pass
-
-    if mute ps -p "$_lpid" ; then
-        # A reused PID is necessarily younger than the pidfile, indicating staleness. Also a lock
-        # newer than uptime (pre boot lock). etime is in sec, so _slack=2 absorbs rounding error
-        if [ "$_mono" ] ; then
-            _lage=$(( _up - _lup ))
-            { [ "$_lage" -gt $(( _age + _slack )) ] || [ "$_lage" -lt "-$_slack" ] ;} \
-                && printf "%b" "stale" && return 0
-        fi
-
-        # PID running is not stale. Check for ancestors, and print status back to caller
-        # Prefer to test strings for _ppid, in case of ps errors
-        while [ "$_ppid" ] && [ ! "$_ppid" = "1" ] && [ ! "$_ppid" = "0" ] ; do
-            [ "$_ppid" = "$_lpid" ] && printf "%b" "pass" && return 0
-            _ppid=$(ps -o ppid= -p $_ppid | tr -d ' ')  # Some shells return whitespace. Trim it.
-        done
-        printf "%b" "locked"
-    else
-        printf "%b" "stale"
-    fi
-    return 0
-}
-
-# Replaces a stale pidfile with a new one, from inside of the 2nd lock (lock_break). A failure
-# means that another script is contesting the recovery; thus, the caller must THROW and exit.
-# Dynamically scoped from lock_init: _newpid _ltok _up
-_lock_recover_stale_primary() {
-    local _fn="_lock_recover_stale_primary" _newtok="${_newpid:-$$}.$_up" _ltok2= _ino= _ino2=
-
-    if ! mute mkdir $D_LOCK/lock_break ; then
-        # lock_break should lives only milliseconds. Same inode > 1 sec means its holder died
-        _ino=$(hush ls -di $D_LOCK/lock_break | awk '{print $1}')
-        [ "$_ino" ] || return 1
-        sleep 1
-        _ino2=$(hush ls -di $D_LOCK/lock_break | awk '{print $1}')
-        [ "$_ino" = "$_ino2" ] && hush rm -rf $D_LOCK/lock_break  # Remove stale lock_break
-        return 1  # Races dont matter if always exit after stale 2nd lock
-    fi
-
-    # Stage new pidfile in lock_break. If another script clears lock_break, this goes with it.
-    # Must stay above the _ltok2 check, else a stalled script could mv over a valid lock
-    mute ln -s $_newtok $D_LOCK/lock_break/$$.pid
-
-    # Assume PID change is another script who won the race to clear and replace the PID/lock
-    _ltok2=$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')
-    [ "$_ltok" = "$_ltok2" ] || { rm -rf $D_LOCK/lock_break ; return 1 ;}
-
-    # mv is atomic. It swaps the stale pidfile for ours, or fails if lock_break was cleared.
-    # Re-read, in case a stalled script also staged its pidfile in this lock_break
-    mute mv -f $D_LOCK/lock_break/$$.pid $D_LOCK/pidfile
-    rm -rf $D_LOCK/lock_break
-    _ltok2=$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')
-    [ "$_ltok2" = "$_newtok" ] && return 0  # Successfully replaced lock with new PID
-    return 1
-}
-
-# Lock entry point. Negotiates decision tree based on available lock information.
-# Returns success for passing an approved lock or making a new lock; return 11 on any failure.
-lock_init() {
-    local _fn="lock_init" _newpid="$1" _ltok= _lpid= _lup= _up= _age= _mono= _status=
-
-    # Sanitize _newpid
-    [ "$_newpid" ] && { printf "%s\n" "$_newpid" | grep -Eqs '^[0-9]+$' \
-        || return $(THROW 7 _text "Numeric PID is required to make a new lock") ;}
-
-    # Acquire primary decision tree data for lock/stale handling. The pidfile holds: PID.UPTIME
-    _ltok=$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')
-    _lpid=${_ltok%%.*}
-    _lup=${_ltok#"$_lpid"}
-    _lup=${_lup#.}
-    case $_lup in *[!0-9]*) _lup= ;; esac  # Not a number, is the same as not having one
-
-    # Uptime must be read before the age of the lock PID; thus a delay only favors the lock owner.
-    # Without all three numbers, there is no monotonic comparison. Only: does the PID exist
-    _up=$(_lock_age 1)
-    [ "$_lpid" ] && _age=$(_lock_age "$_lpid")
-    [ "$_up" ] && [ "$_lup" ] && [ "$_age" ] && _mono=true
-
-    # Decision tree after acquiring the current status of the lock
-    _status=$(_lock_get_status)
-    case $_status:$_newpid in
-        *locked*) return $(THROW 11 _text "PID: $_lpid holds a temporary lock. Try again.") ;;
-        free:) return 0 ;;
-        pass:*) : ;;
-        free:*) if ! mute ln -s $_newpid.$_up $D_LOCK/pidfile ; then
-                    _ltok=$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')
-                    _lpid=${_ltok%%.*}
-                    return $(THROW 11 _text "PID: ${_lpid:-unknown} holds a temporary lock. Try again.")
-                fi
-        ;;
-        stale:*) _lock_recover_stale_primary \
-                    || return $(THROW 11 _text "Clearing stale lock with PID: $_lpid. Try again.")
-            [ "$_newpid" ] || { rm -f $D_LOCK/pidfile ; return 0 ;}  # No new lock, just clear stale
-        ;;
-    esac
-    return 0
-}
-
-# Remove the lock only if it belongs to PID (default $$). Safe in TRAP, even after a `pass`.
-lock_release() {
-    local _fn="lock_release" _pid="${1:-$$}" _ltok=
-    _ltok=$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')
-    [ "${_ltok%%.*}" = "$_pid" ] && rm -f $D_LOCK/pidfile
-    return 0
-}
 
 
 ####################################################################################################

@@ -1,9 +1,19 @@
 #!/bin/sh
 
-# These are operations which don't fit cleanly into composition, or any other steps. Often they're
-# gating kinds of events that live in a detached/daemoned supervision loop. Hypothetically some
-# could theoretically live compositionally, but their complexity in _CMDS is prohibitive.
+# The ops library fills a diverse set of needs. Typically the system state is being modified or
+# managed, even if briefly. This could be a complex file modification that eludes execution by the
+# normal exec_cmd machinery, or is more safely served by a central management point. It could be
+# simply creating a popup window to solicit user interaction.
 
+#     $D_QTMP - tmp or tmpfs directory/mountpoint to use for mktemp and mkfifo
+#     $D_LOCK - Directory that will act as the primary lock, and pidfile of lock owner. It must
+#               be emptied at boot (tmpfs, /var/run), because the lock is stamped with the uptime
+
+
+
+####################################################################################################
+#######################################  USER INTERACTIONS  ########################################
+####################################################################################################
 
 # Query the user for continuation. Optional $1='-s' to require a hard-type `yes' to continue
 op_user_continue() {
@@ -19,88 +29,178 @@ op_user_continue() {
     esac
 }
 
-# Hand the persist zvol back to the VM. dev volmode hides guest partitions/labels from host
-op_umount_vm_persist() {
-    local _fn="op_umount_vm_persist" _dset _dev _count=0
-    assert_args_set 1 "$1" && _dset="$1" || return $(THROW $?)
-    _dev=/dev/zvol/$_dset
 
-    # umount fails if something on host is still using the mountpoint. That must stop a launch
-    if mount | grep -qs "^$_dev " ; then
-        umount $_dev || return $(THROW 1 $_fn $_dev)
+
+####################################################################################################
+######################################  TEMP FILE MANAGEMENT  ######################################
+####################################################################################################
+
+# mktemp standardization, with inbuilt trap management
+make_tmp() {
+    local _fn="make_tmp" _name="$1" _path
+    [ -z "$_name" ] && return $(THROW 7 _text "Empty variable name passed to make_tmp")
+    _path=$(mktemp $D_QTMP/${0##*/}.XXX) || return $(THROW $?)
+    eval $_name=\$_path
+    append TRAP "rm -f $_path"
+}
+
+# mkfifo standardization. Built on make_tmp, so the name is unique and cleanup is already on TRAP
+make_fifo() {
+    local _fn="make_fifo" _name="$1" _path
+    make_tmp "$_name" || return $(THROW $?)
+    eval _path=\$$_name
+    rm -f "$_path" && mkfifo -m 600 "$_path" || return $(THROW $?)
+}
+
+
+
+####################################################################################################
+#########################################  LOCK SUBYSTEM  ##########################################
+####################################################################################################
+
+# A lockdir+pidfile detects staleness. A 2nd lockdir prevents races when clearing a stale lock. This
+# is a milliseconds long op; thus, the 2nd lockdir is assumed stale after 1 sec. Scripts clearing
+# the 2nd lock can also race; thus, they must fail/exit after `rm`. This atomically prevents removal
+# of a valid primary lock, while mitigating negative effects of racing for removing the 2nd lock.
+
+# Locking takes the atomic form: `ln -s <PID>.<UPTIME>` (fails if pidfile exists). A stale pidfile
+# is replaced by a pidfile stored in the 2nd lockdir during stale recovery, with `mv`.
+
+# UPTIME is `ps -o etime`, age of PID 1 when lock was made. POSIX, monotonic, and immune to date/
+# ntp changes. A reused PID is necessarily younger than pidfile; thus, a lockfile older than its
+# PID is stale. If age can't be read, stale check falls back to PID existence.
+
+####################################################################################################
+
+# Prints seconds PID $1 has been alive, or nothing if that cant be determined. `etime` is POSIX, and
+# has the form: [[dd-]hh:]mm:ss. This is monotonic relative to PID1, and immune to date/ntp changes.
+_lock_age() {
+    local _fn="_lock_age"
+    hush ps -o etime= -p "$1" | awk -F'[-:]' '
+        !/^ *(([0-9]+-)?[0-9]+:)?[0-9]+:[0-9]+ *$/ { exit }  # Unreadable. Print nothing
+        { secs = $NF + 60 * $(NF-1)
+          if (NF > 2) secs += 3600 * $(NF-2)
+          if (NF > 3) secs += 86400 * $(NF-3)
+          print secs ; exit }'
+}
+
+# Prints: free|pass|locked|stale. "free|pass" distinguishes availability for a new lock VS
+# permission to pass an existing lock. Dynamically scoped: _ltok _lpid _lup _up _age _mono
+_lock_get_status() {
+    local _fn="_lock_get_status" _ppid=$$ _slack=2 _lage=
+
+    [ -z "$_ltok" ] && printf "%b" "free" && return 0  # No pidfile. Automatic pass
+
+    if mute ps -p "$_lpid" ; then
+        # A reused PID is necessarily younger than the pidfile, indicating staleness. Also a lock
+        # newer than uptime (pre boot lock). etime is in sec, so _slack=2 absorbs rounding error
+        if [ "$_mono" ] ; then
+            _lage=$(( _up - _lup ))
+            { [ "$_lage" -gt $(( _age + _slack )) ] || [ "$_lage" -lt "-$_slack" ] ;} \
+                && printf "%b" "stale" && return 0
+        fi
+
+        # PID running is not stale. Check for ancestors, and print status back to caller
+        # Prefer to test strings for _ppid, in case of ps errors
+        while [ "$_ppid" ] && [ ! "$_ppid" = "1" ] && [ ! "$_ppid" = "0" ] ; do
+            [ "$_ppid" = "$_lpid" ] && printf "%b" "pass" && return 0
+            _ppid=$(ps -o ppid= -p $_ppid | tr -d ' ')  # Some shells return whitespace. Trim it.
+        done
+        printf "%b" "locked"
+    else
+        printf "%b" "stale"
+    fi
+    return 0
+}
+
+# Replaces a stale pidfile with a new one, from inside of the 2nd lock (lock_break). A failure
+# means that another script is contesting the recovery; thus, the caller must THROW and exit.
+# Dynamically scoped from lock_init: _newpid _ltok _up
+_lock_recover_stale_primary() {
+    local _fn="_lock_recover_stale_primary" _newtok="${_newpid:-$$}.$_up" _ltok2= _ino= _ino2=
+
+    if ! mute mkdir $D_LOCK/lock_break ; then
+        # lock_break should lives only milliseconds. Same inode > 1 sec means its holder died
+        _ino=$(hush ls -di $D_LOCK/lock_break | awk '{print $1}')
+        [ "$_ino" ] || return 1
+        sleep 1
+        _ino2=$(hush ls -di $D_LOCK/lock_break | awk '{print $1}')
+        [ "$_ino" = "$_ino2" ] && hush rm -rf $D_LOCK/lock_break  # Remove stale lock_break
+        return 1  # Races dont matter if always exit after stale 2nd lock
     fi
 
-    zfs set volmode=dev $_dset || return $(THROW 1)
+    # Stage new pidfile in lock_break. If another script clears lock_break, this goes with it.
+    # Must stay above the _ltok2 check, else a stalled script could mv over a valid lock
+    mute ln -s $_newtok $D_LOCK/lock_break/$$.pid
 
-    # The device node is replaced asynchronously. No blind sleep: wait for geom to let go, and
-    # the plain cdev to exist. (zfs can wait 10 secs on a busy zvol. The limit must exceed that)
-    until [ -c "$_dev" ] && ! sysctl -n kern.geom.conftxt | grep -qs " zvol/$_dset " ; do
-        [ $_count -lt 150 ] || return $(THROW 1 $_fn,timeout $_dev)
-        sleep .1 ; _count=$(( _count + 1 ))
-    done
+    # Assume PID change is another script who won the race to clear and replace the PID/lock
+    _ltok2=$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')
+    [ "$_ltok" = "$_ltok2" ] || { rm -rf $D_LOCK/lock_break ; return 1 ;}
+
+    # mv is atomic. It swaps the stale pidfile for ours, or fails if lock_break was cleared.
+    # Re-read, in case a stalled script also staged its pidfile in this lock_break
+    mute mv -f $D_LOCK/lock_break/$$.pid $D_LOCK/pidfile
+    rm -rf $D_LOCK/lock_break
+    _ltok2=$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')
+    [ "$_ltok2" = "$_newtok" ] && return 0  # Successfully replaced lock with new PID
+    return 1
 }
 
-# Mount the persist zvol of a VM on host: the resting state of any VM that's off. Mounting
-# requires geom volmode, and the provider only appears a moment after the property changes
-op_mount_vm_persist() {
-    local _fn="op_mount_vm_persist" _dset _mnt _dev _count=0
-    assert_args_set 2 "$1" "$2" && _dset="$1" _mnt="$2" || return $(THROW $?)
-    _dev=/dev/zvol/$_dset
+# Lock entry point. Negotiates decision tree based on available lock information.
+# Returns success for passing an approved lock or making a new lock; return 11 on any failure.
+lock_init() {
+    local _fn="lock_init" _newpid="$1" _ltok= _lpid= _lup= _up= _age= _mono= _status=
 
-    mount | grep -qs "^$_dev " && return 0   # Already mounted. Release must be repeatable
+    # Sanitize _newpid
+    [ "$_newpid" ] && { printf "%s\n" "$_newpid" | grep -Eqs '^[0-9]+$' \
+        || return $(THROW 7 _text "Numeric PID is required to make a new lock") ;}
 
-    zfs set volmode=geom $_dset || return $(THROW 1)
+    # Acquire primary decision tree data for lock/stale handling. The pidfile holds: PID.UPTIME
+    _ltok=$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')
+    _lpid=${_ltok%%.*}
+    _lup=${_ltok#"$_lpid"}
+    _lup=${_lup#.}
+    case $_lup in *[!0-9]*) _lup= ;; esac  # Not a number, is the same as not having one
 
-    # Poll for the provider and its device node, instead of a blind sleep. If it never shows,
-    # carry on anyways after 3 secs. The mount attempt below is what really decides
-    until [ -c "$_dev" ] && sysctl -n kern.geom.conftxt | grep -qs " zvol/$_dset " ; do
-        [ $_count -lt 30 ] || break
-        sleep .1 ; _count=$(( _count + 1 ))
-    done
+    # Uptime must be read before the age of the lock PID; thus a delay only favors the lock owner.
+    # Without all three numbers, there is no monotonic comparison. Only: does the PID exist
+    _up=$(_lock_age 1)
+    [ "$_lpid" ] && _age=$(_lock_age "$_lpid")
+    [ "$_up" ] && [ "$_lup" ] && [ "$_age" ] && _mono=true
 
-    # Only filesystems that host is able to mount. Anything else is left alone, for the VM
-    case $(hush fstyp $_dev) in
-        ufs)  hush mount -o rw $_dev $_mnt && return 0 ;;
-        ext*) kldstat -qn ext2fs || kldload -n ext2fs
-              hush mount -t ext2fs -o rw $_dev $_mnt && return 0 ;;
+    # Decision tree after acquiring the current status of the lock
+    _status=$(_lock_get_status)
+    case $_status:$_newpid in
+        *locked*) return $(THROW 11 _text "PID: $_lpid holds a temporary lock. Try again.") ;;
+        free:) return 0 ;;
+        pass:*) : ;;
+        free:*) if ! mute ln -s $_newpid.$_up $D_LOCK/pidfile ; then
+                    _ltok=$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')
+                    _lpid=${_ltok%%.*}
+                    return $(THROW 11 _text "PID: ${_lpid:-unknown} holds a temporary lock. Try again.")
+                fi
+        ;;
+        stale:*) _lock_recover_stale_primary \
+                    || return $(THROW 11 _text "Clearing stale lock with PID: $_lpid. Try again.")
+            [ "$_newpid" ] || { rm -f $D_LOCK/pidfile ; return 0 ;}  # No new lock, just clear stale
+        ;;
     esac
-
-    # Not mounted. That's normal for a filesystem that `bhyvectl --destroy` left dirty (the VM
-    # will fsck it at next boot), or one that host doesnt know. Not an error. Back to dev
-    zfs set volmode=dev $_dset
     return 0
 }
 
-# zvol device nodes appear asynchronously (after a clone, or a volmode change). bhyve fails
-# without them, and it cant tell us why. Verify at the last moment before launch
-op_wait_vm_disks() {
-    local _fn="op_wait_vm_disks" _dev _count=0
-
-    for _dev in "$@" ; do
-        until [ -c "$_dev" ] ; do
-            [ $_count -lt 50 ] || return $(THROW 1 $_fn $_dev)
-            sleep .1 ; _count=$(( _count + 1 ))
-        done
-    done
-}
-
-# disp persist is a clone of its template: rename the template user/home to the disp cell.
-# $4 is the overlay dir under P_MNT: `rw` for jails, `overlay` for VMs. Quietly does nothing
-# if the paths arent there (a VM persist that host couldnt mount)
-op_rename_user() {
-    local _fn="op_rename_user" _cell _templ _p_mnt _etc
-    assert_args_set 4 "$1" "$2" "$3" "$4" && _cell="$1" _templ="$2" _p_mnt="$3" || return $(THROW $?)
-    _etc=$_p_mnt/$4/etc
-    # Drop the flags, then rename the home directory from template to disp name
-    op_chflags_cell $_p_mnt home noschg   || return $(THROW $?)
-    op_chflags_cell $_p_mnt $4/etc noschg || return $(THROW $?)
-    hush mv $_p_mnt/home/$_templ $_p_mnt/home/$_cell
-
-    # Change the local pwd and group from template name to disp name
-    hush sed -i '' -E "s|^$_templ:|$_cell:|g; s|/home/$_templ:|/home/$_cell:|g" $_etc/master.passwd.local
-    hush sed -i '' -E "s/(^|:|,)$_templ(:|,|[[:blank:]]|\$)/\1$_cell\2/g" $_etc/group.local
+# Remove the lock only if it belongs to PID (default $$). Safe in TRAP, even after a `pass`.
+lock_release() {
+    local _fn="lock_release" _pid="${1:-$$}" _ltok=
+    _ltok=$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')
+    [ "${_ltok%%.*}" = "$_pid" ] && rm -f $D_LOCK/pidfile
     return 0
 }
+
+
+
+####################################################################################################
+########################################  HOST OPERATIONS  #########################################
+####################################################################################################
 
 # Use vertical res to derive popup dimensions.
 _resolve_popup_dimensions() {
@@ -187,6 +287,101 @@ op_create_popup() {
 	fi
 }
 
+
+####################################################################################################
+########################################  DISK OPERATIONS  #########################################
+####################################################################################################
+
+# Hand the persist zvol back to the VM. dev volmode hides guest partitions/labels from host
+op_umount_vm_persist() {
+    local _fn="op_umount_vm_persist" _dset _dev _count=0
+    assert_args_set 1 "$1" && _dset="$1" || return $(THROW $?)
+    _dev=/dev/zvol/$_dset
+
+    # umount fails if something on host is still using the mountpoint. That must stop a launch
+    if mount | grep -qs "^$_dev " ; then
+        umount $_dev || return $(THROW 1 $_fn $_dev)
+    fi
+
+    zfs set volmode=dev $_dset || return $(THROW 1)
+
+    # The device node is replaced asynchronously. No blind sleep: wait for geom to let go, and
+    # the plain cdev to exist. (zfs can wait 10 secs on a busy zvol. The limit must exceed that)
+    until [ -c "$_dev" ] && ! sysctl -n kern.geom.conftxt | grep -qs " zvol/$_dset " ; do
+        [ $_count -lt 150 ] || return $(THROW 1 $_fn,timeout $_dev)
+        sleep .1 ; _count=$(( _count + 1 ))
+    done
+}
+
+# Mount the persist zvol of a VM on host: the resting state of any VM that's off. Mounting
+# requires geom volmode, and the provider only appears a moment after the property changes
+op_mount_vm_persist() {
+    local _fn="op_mount_vm_persist" _dset _mnt _dev _count=0
+    assert_args_set 2 "$1" "$2" && _dset="$1" _mnt="$2" || return $(THROW $?)
+    _dev=/dev/zvol/$_dset
+
+    mount | grep -qs "^$_dev " && return 0   # Already mounted. Release must be repeatable
+
+    zfs set volmode=geom $_dset || return $(THROW 1)
+
+    # Poll for the provider and its device node, instead of a blind sleep. If it never shows,
+    # carry on anyways after 3 secs. The mount attempt below is what really decides
+    until [ -c "$_dev" ] && sysctl -n kern.geom.conftxt | grep -qs " zvol/$_dset " ; do
+        [ $_count -lt 30 ] || break
+        sleep .1 ; _count=$(( _count + 1 ))
+    done
+
+    # Only filesystems that host is able to mount. Anything else is left alone, for the VM
+    case $(hush fstyp $_dev) in
+        ufs)  hush mount -o rw $_dev $_mnt && return 0 ;;
+        ext*) kldstat -qn ext2fs || kldload -n ext2fs
+              hush mount -t ext2fs -o rw $_dev $_mnt && return 0 ;;
+    esac
+
+    # Not mounted. That's normal for a filesystem that `bhyvectl --destroy` left dirty (the VM
+    # will fsck it at next boot), or one that host doesnt know. Not an error. Back to dev
+    zfs set volmode=dev $_dset
+    return 0
+}
+
+# zvol device nodes appear asynchronously (after a clone, or a volmode change). bhyve fails
+# without them, and it cant tell us why. Verify at the last moment before launch
+op_wait_vm_disks() {
+    local _fn="op_wait_vm_disks" _dev _count=0
+
+    for _dev in "$@" ; do
+        until [ -c "$_dev" ] ; do
+            [ $_count -lt 50 ] || return $(THROW 1 $_fn $_dev)
+            sleep .1 ; _count=$(( _count + 1 ))
+        done
+    done
+}
+
+
+
+####################################################################################################
+########################################  CELL OPERATIONS  #########################################
+####################################################################################################
+
+# disp persist is a clone of its template: rename the template user/home to the disp cell.
+# $4 is the overlay dir under P_MNT: `rw` for jails, `overlay` for VMs. Quietly does nothing
+# if the paths arent there (a VM persist that host couldnt mount)
+op_rename_user() {
+    local _fn="op_rename_user" _cell _templ _p_mnt _etc
+    assert_args_set 4 "$1" "$2" "$3" "$4" && _cell="$1" _templ="$2" _p_mnt="$3" || return $(THROW $?)
+    _etc=$_p_mnt/$4/etc
+    # Drop the flags, then rename the home directory from template to disp name
+    op_chflags_cell $_p_mnt home noschg   || return $(THROW $?)
+    op_chflags_cell $_p_mnt $4/etc noschg || return $(THROW $?)
+    hush mv $_p_mnt/home/$_templ $_p_mnt/home/$_cell
+
+    # Change the local pwd and group from template name to disp name
+    hush sed -i '' -E "s|^$_templ:|$_cell:|g; s|/home/$_templ:|/home/$_cell:|g" $_etc/master.passwd.local
+    hush sed -i '' -E "s/(^|:|,)$_templ(:|,|[[:blank:]]|\$)/\1$_cell\2/g" $_etc/group.local
+    return 0
+}
+
+
 # A jail can internally symlink a path to its root. Host-side chflags reads this as a path to the
 # host's root. `chflags -R` wont follow symlinks of files its changes, but it DOES follow symlinks
 # on the $1 /path/ it was given. This function protects against malicious symlinks along that path.
@@ -211,8 +406,9 @@ op_chflags_cell() {
     ) || return $(THROW 1 _text "chflags refused: < $_root/$_dir > is not inside of < $_root >")
 }
 
-#############################################################
-### HOLDOVERS FOR FUTURE WORK IN SETTING UP NEW VMS
+####################################################################################################
+########################  HOLDOVERS FOR FUTURE WORK IN SETTING UP NEW VMS  #########################
+####################################################################################################
 
 rootstrap_bsdvm() {
 	# Prepares a new rootVM with qubsd specific files and init
