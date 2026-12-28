@@ -73,7 +73,7 @@ compose_stop_cell_cmds() {
 ####################################################################################################
 
 compose_remove_interface_cmds() {
-    local _fn="compose_remove_interface_cmds" _intfs="$1" _cell="$2" _action _fstat
+    local _fn="compose_remove_interface_cmds" _intfs="$1" _cell="$2" _action= _fstat= _intf= _j=
 
     _fstat=$(query_fstat_taps)  # Taps that a running bhyve VM is holding
     query_cache C_JAILS         # Side effects: cached global C_JAILS
@@ -163,8 +163,9 @@ _resolve_net_assignment() {
 # cl/gw TYPE ; cl ipv4 ; and account for host handling. The presence of certain varibles is the
 # indication that an associated _cmd should be constructed, which finalizes in loop at the end.
 compose_vif_cmds() {
-    local _fn="compose_vif_cmds" _cmds_network_vif _ip1 _mtu _mtu_mod __net
-    local _vif _cl_vif _cl_grp _cl_j_mod _cl_ip _cl_rt _vif_mk _gw_vif _gw_grp _gw_j_mod _gw_ip _vif
+    local _fn="compose_vif_cmds" _cmds_network_vif _ip1= _mtu= _mtu_mod= __net=
+    local _vif= _cl_vif= _cl_grp= _cl_j_mod= _cl_ip= _cl_rt=
+    local _vif_mk= _gw_vif= _gw_grp= _gw_j_mod= _gw_ip= _vif=
 
     # With no gw, there are no vifs to configure
     { [ -z "$__gw" ] || [ "$__gw" = "none" ] || ! is_cell_running "$__gw" ;} && return 0
@@ -405,7 +406,7 @@ compose_reclone_root_cmds() {
 # Makes a full composition of the commands required to re/clone the persist dataset for dispjail/VM
 compose_reclone_persist_cmds() {
     local _fn="compose_reclone_persist_cmds" _cell="$1" _pfx="$2" _pfxloc="prc_"
-    local _rt_ctx _snap _p_mnt _p_dset
+    local _rt_ctx _snap _p_mnt _p_dset _template _p_zfs
     assert_args_set 1 "$_cell" || return $(THROW $?)
     assert_pfx "$_pfx" || return $(THROW $?)
 
@@ -600,8 +601,8 @@ compose_bhyve_launch_cmds() {
     local _fn="compose_bhyve_launch_cmds" _cell="$1" _pfx="$2" _bhopts _hostbrg _boot
 
     # Dynamically scoped variables defined in `_resolve_bhyve_*`, for local sibling functions
-    local __slot=0 __bhy_cpu __bhy_pin __bhy_mem __bhy_wire __bhy_blk __bhy_devs __bhy_9p
-    local __bhy_custm __bhy_ppt __bhy_net __bhy_fbuf __bhy_com __bhy_tmux
+    local __slot=0 __bhy_cpu= __bhy_pin= __bhy_mem= __bhy_wire= __bhy_blk= __bhy_devs= __bhy_9p=
+    local __bhy_custm= __bhy_ppt= __bhy_net= __bhy_fbuf= __bhy_com= __bhy_tmux=
 
     assert_args_set 1 "$_cell" || return $(THROW $?)
     assert_pfx "$_pfx" || return $(THROW $?)

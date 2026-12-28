@@ -351,7 +351,7 @@ validate_param_wiremem() {
 
 validate_cellname() {
     local _fn="validate_cellname" _value="$1"
-    local _level=${_level:=2}  # Not a PARAM. Give direct callers a default for full validation
+    local _level=${_level:-2}  # Not a PARAM. Give direct callers a default for full validation
     assert_cellname "$_value" || return $(THROW $?)
     [ "$_level" -le 1 ] && return 0
 
@@ -362,7 +362,7 @@ validate_cellname() {
 validate_cellname_new() {
     local _fn="validate_cellname_new" _value="$1" _r_dset="$2" _u_dset="$3"
     local _cellpath=$D_CELLS/$_value _jailpath=$D_JAILS/$_value
-    local _level=${_level:=2}  # Not a PARAM. Give direct callers a default for full validation
+    local _level=${_level:-2}  # Not a PARAM. Give direct callers a default for full validation
     assert_cellname_new $_value || return $(THROW $?)
     [ "$_level" -le 1 ] && return 0
 
