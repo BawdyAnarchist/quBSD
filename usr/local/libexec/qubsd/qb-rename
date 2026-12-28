@@ -114,7 +114,7 @@ main() {
     local _fn="main"
 
     # Initiaization
-    trap_init
+    OP_trap_init
     OP_lock_init $$ || return $(THROW $?)
     append TRAP "OP_lock_release $$"
     parse_args "$@" || return $(THROW $?)
@@ -129,7 +129,7 @@ main() {
     execute_commands "$_CMDS" || return $(THROW $?)
 
     # Inform rename is complete
-    Q_is_dry_run || MSG complete
+    U_is_true "$QB_DRY_RUN" || MSG complete
     return 0
 }
 

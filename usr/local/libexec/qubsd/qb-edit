@@ -63,7 +63,7 @@ parse_args() {
     fi
 
     # Host is special case. Has file in $D_CELLS, but a small set of modifiable params
-    [ "$_TYPE" = "HOST" ] && { U_echo_grep -qd , "$PARAMS_HOST" "$_PARAM" \
+    [ "$_TYPE" = "HOST" ] && { U_is_in_list "$_PARAM" "$PARAMS_HOST" , \
         || return $(THROW 1 host $PARAMS_HOST) ;}
 
     # Type specific PARAMS (jail|vm) only belong to that type. Base PARAMS can go anywhere,
@@ -75,7 +75,7 @@ parse_args() {
     esac
 
     # Certain _PARAMS are excluded from being defaults, either for safety or sensibility
-    [ "$_DEFAULT" ] && U_echo_grep -qd , "$PARAMS_EXCL_DEFAULT" "$_PARAM" \
+    [ "$_DEFAULT" ] && U_is_in_list "$_PARAM" "$PARAMS_EXCL_DEFAULT" , \
         && return $(THROW 1 default_invalid $_PARAM)
 
     # CLASS and ROOTENV are hard _CELL requirements. Defaults are for convenience, not fallbacks
@@ -117,12 +117,12 @@ _resolve_change() {
     if [ "$_PARAM" = "PPT" ] && [ "$_VALUE" ] ; then
         if [ "$_DELETE" ] ; then
             for _ppt in $_oldval ; do  # Keep the entries which the user did not name
-                case " $_VALUE " in *" $_ppt "*) ;; *) _list="${_list:+$_list }$_ppt" ;; esac
+                U_is_in_list "$_ppt" "$_VALUE" || _list="${_list:+$_list }$_ppt"
             done
         else
             _list="$_oldval"
             for _ppt in $_VALUE ; do   # Add the entries which are not already listed
-                case " $_list " in *" $_ppt "*) ;; *) _list="${_list:+$_list }$_ppt" ;; esac
+                U_is_in_list "$_ppt" "$_list" || _list="${_list:+$_list }$_ppt"
             done
         fi
         _NEWVAL="$_list"
@@ -157,7 +157,7 @@ _validate_change() {
     if [ "$_DEFAULT" ] ; then
         Q_cache C_CELLS  # Load cached global C_CELLS for loop
         _cells="$C_CELLS"
-        [ "$_TYPE" = "BASE" ] && U_echo_grep -qd , "$PARAMS_HOST" "$_PARAM" && _cells="$_cells host"
+        [ "$_TYPE" = "BASE" ] && U_is_in_list "$_PARAM" "$PARAMS_HOST" , && _cells="$_cells host"
     fi
 
     for _cell in $_CELL $_cells ; do
@@ -229,7 +229,7 @@ main() {
     local _fn="main"
 
     # Initialization
-    trap_init
+    OP_trap_init
     OP_lock_init $$ || return $(THROW $?)
     append TRAP "OP_lock_release $$"
     parse_args "$@" || return $(THROW $?)

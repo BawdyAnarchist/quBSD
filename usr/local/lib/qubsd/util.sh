@@ -2,7 +2,7 @@
 
 
 ####################################################################################################
-############################################  SEARCHES  ############################################
+#########################################  SINGLE VALUES  ##########################################
 ####################################################################################################
 
 # True for any capitalization of `true`. Everything else (false, blank, garbage) is 254
@@ -14,7 +14,7 @@ U_is_true() {
 
 U_is_blank() {
     local _fn="U_is_blank"
-    [ "$1" = "${1#*[![:space:]]}" ] && return 0 || return 1
+    [ "$1" = "${1#*[![:space:]]}" ] && return 0 || return 254
 }
 
 # True if $1 is one line that matches extended regex $2. The regex asserts below all use this.
@@ -23,63 +23,93 @@ U_is_blank() {
 U_is_match() {
     local _fn="U_is_match"
     case $1 in *'
-'*) return 1 ;; esac
-    printf '%s\n' "$1" | grep -Eqs -- "$2"
+'*) return 254 ;; esac
+    printf '%s\n' "$1" | grep -Eqs -- "$2" && return 0 || return 254
 }
 
-# Simplify common `echo | grep` operations, while still providing a quiet and delimiter option
-U_echo_grep() {
-    local _fn="U_echo_grep" _opt OPTIND OPTARG _delim= _quiet=
+U_to_upper() {
+    local _fn="U_to_upper"
+    printf '%s\n' "$1" | tr '[:lower:]' '[:upper:]'
+}
 
-    while getopts :d:q _opt ; do case $_opt in
-        d)  _delim="$OPTARG" ;;
-        q)  _quiet="-qs" ;;
-        *)  return $(THROW 7 _dev_opt_bad $OPTARG) ;;
-    esac ; done ; shift $(( OPTIND - 1 ))
+U_to_lower() {
+    local _fn="U_to_lower"
+    printf '%s\n' "$1" | tr '[:upper:]' '[:lower:]'
+}
 
-    if [ -z "$_delim" ] ; then
-        printf '%s\n' "$1" | grep -E $_quiet "(^|[[:blank:]])$2([[:blank:]]|\$)"
+U_to_bytes() {
+    local _fn="U_to_bytes" _val="$1" _raw
+    _raw=${_val%?}
+    case $_val in
+        *K|*k) echo $(( _raw * 1024 )) ;;
+        *M|*m) echo $(( _raw * 1024 * 1024 )) ;;
+        *G|*g) echo $(( _raw * 1024 * 1024 * 1024 )) ;;
+        *T|*t) echo $(( _raw * 1024 * 1024 * 1024 * 1024 )) ;;
+    esac
+}
+
+
+
+####################################################################################################
+#############################################  LISTS  ##############################################
+####################################################################################################
+
+# True if $1 (item) is in $2 (list). The compare is exact (no regex), and no process is started.
+# Items are separated by whitespace (spaces, newlines), or by optional $3 (delimiter, like `,`)
+U_is_in_list() {
+    local _fn="U_is_in_list" _item="$1" _list="$2" _delim="$3"
+    if [ "$_delim" ] ; then
+        case $_item in ''|*"$_delim"*) return 254 ;; esac    # Not a single item
+        case "$_delim$_list$_delim" in *"$_delim$_item$_delim"*) return 0 ;; esac
     else
-        printf '%s\n' "$1" | grep -E $_quiet "(^|$_delim)$2($_delim|\$)"
+        case $_item in ''|*[[:space:]]*) return 254 ;; esac  # Not a single item
+        case " $_list " in *[[:space:]]"$_item"[[:space:]]*) return 0 ;; esac
     fi
+    return 254
 }
 
-# Print $2 (count) taps that are not found in $3 (taken list), searching upward from $1 (tap0).
-# Text in, text out. If the full count cant be found, nothing is printed, and the return is 254
-U_free_taps() {
-    local _fn="U_free_taps" _start="$1" _count="$2" _taken="$3"
-    U_is_match "$_start" '^tap[0-9]+$'   || return $(THROW 7 _dev_arg_bad "$_start")
-    U_is_match "$_count" '^[1-9][0-9]*$' || return $(THROW 7 _dev_arg_bad "$_count")
+# Print the rows of $2 (list, one row per line) whose first field is exactly $1 (key). Optional
+# $3 (field number) prints only that field of each row. If no row has the key, the return is 254
+U_find_in_list() {
+    local _fn="U_find_in_list" _key="$1" _list="$2" _field="${3:-0}"
+    case $_field in *[!0-9]*) return $(THROW 7 _dev_arg_bad "$_field") ;; esac
+    [ "$_key" ] || return 254
 
-    # A bit of awk magic guarantees this runs fast instead of nested while-loops + echo|grep (slow)
-    printf '%s\n' $_taken | awk -v _int="${_start#tap}" -v _count="$_count" '
-        /^tap[0-9]/ { sub(/^tap/, ""); used[$0+0] = 1 }        # Parse the input
-        END {
-            for (i = _int + 0; i <= 999 && n < _count; i++) {  # Search the space
-                if (!(i in used)) free[++n] = "tap" i
-            }
-            if (n < _count) exit 1                             # Exhausted the search space
-            for (i = 1; i <= n; i++) print free[i]
-        }
-    ' && return 0 || return 254
+    printf '%s\n' "$_list" | awk -v _key="$_key" -v _field="$_field" '
+        ($1 "") == (_key "") { print $_field ; found = 1 }  # Compared as text, never as numbers
+        END { exit (found ? 0 : 254) }
+    '
 }
 
-# Print $2 (count) epairs that are not found in $3 (taken list), searching upward from $1
-# (epair0). There's no a/b designation, in or out: taken epair5a|epair5b|epair5 are all epair5.
+U_comma_to_space() {
+    local _fn="U_comma_to_space"
+    printf "%s\n" "$1" | tr ',' ' '
+}
+
+
+
+####################################################################################################
+#######################################  FREE SLOT SEARCHES  #######################################
+####################################################################################################
+
+# Print $2 (count) interfaces that are not found in $3 (taken list), searching upward from $1,
+# which also names the kind (tap0, epair0). Epairs have no a/b designation, in or out: taken
+# epair5a|epair5b|epair5 are all epair5.
 # Text in, text out. If the full count cant be found, nothing is printed, and the return is 254
-U_free_epairs() {
-    local _fn="U_free_epairs" _start="$1" _count="$2" _taken="$3"
-    U_is_match "$_start" '^epair[0-9]+$' || return $(THROW 7 _dev_arg_bad "$_start")
-    U_is_match "$_count" '^[1-9][0-9]*$' || return $(THROW 7 _dev_arg_bad "$_count")
+U_free_ifaces() {
+    local _fn="U_free_ifaces" _start="$1" _count="$2" _taken="$3" _kind
+    U_is_match "$_start" '^[a-z]+[0-9]+$' || return $(THROW 7 _dev_arg_bad "$_start")
+    U_is_match "$_count" '^[1-9][0-9]*$'  || return $(THROW 7 _dev_arg_bad "$_count")
+    _kind=${_start%%[0-9]*}
 
     # A bit of awk magic guarantees this runs fast instead of nested while-loops + echo|grep (slow)
-    printf '%s\n' $_taken | awk -v _int="${_start#epair}" -v _count="$_count" '
-        /^epair[0-9]/ { sub(/^epair/, ""); used[$0+0] = 1 }    # Parse the input
+    printf '%s\n' $_taken | awk -v _kind="$_kind" -v _int="${_start#$_kind}" -v _count="$_count" '
+        $0 ~ "^" _kind "[0-9]" { sub("^" _kind, ""); used[$0+0] = 1 }  # Parse the input
         END {
-            for (i = _int + 0; i <= 999 && n < _count; i++) {  # Search the space
-                if (!(i in used)) free[++n] = "epair" i
+            for (i = _int + 0; i <= 999 && n < _count; i++) {          # Search the space
+                if (!(i in used)) free[++n] = _kind i
             }
-            if (n < _count) exit 1                             # Exhausted the search space
+            if (n < _count) exit 1                                     # Exhausted the search space
             for (i = 1; i <= n; i++) print free[i]
         }
     ' && return 0 || return 254
@@ -113,36 +143,6 @@ U_free_ips() {
 }
 
 
-
-####################################################################################################
-##########################################  CONVERSIONS  ###########################################
-####################################################################################################
-
-U_tr_comma_to_space() {
-    local _fn="U_tr_comma_to_space"
-    printf "%s\n" "$1" | tr ',' ' '
-}
-
-U_to_upper() {
-    local _fn="U_to_upper"
-    printf '%s\n' "$1" | tr '[:lower:]' '[:upper:]'
-}
-
-U_to_lower() {
-    local _fn="U_to_lower"
-    printf '%s\n' "$1" | tr '[:upper:]' '[:lower:]'
-}
-
-U_to_bytes() {
-    local _fn="U_to_bytes" _val="$1" _raw
-    _raw=${_val%?}
-    case $_val in
-        *K|*k) echo $(( _raw * 1024 )) ;;
-        *M|*m) echo $(( _raw * 1024 * 1024 )) ;;
-        *G|*g) echo $(( _raw * 1024 * 1024 * 1024 )) ;;
-        *T|*t) echo $(( _raw * 1024 * 1024 * 1024 * 1024 )) ;;
-    esac
-}
 
 ####################################################################################################
 #######################################  ARGV MANIPULATION  ########################################

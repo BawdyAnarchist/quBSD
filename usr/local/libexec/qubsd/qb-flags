@@ -42,7 +42,7 @@ compose_commands() {
 main() {
     local _fn="main"
 
-    trap_init
+    OP_trap_init
     parse_args "$@"           || return $(THROW $?)
     compose_commands
     execute_commands "$_CMDS" || return $(THROW $?)

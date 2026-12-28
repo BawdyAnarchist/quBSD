@@ -56,7 +56,7 @@ main() {
     # Entry validation/setup
     _CELL=$1
     _0_RT_CTX=$D_RUNTM/$_CELL/ctx.conf
-    trap_init  # Must come before possibility of writing to $ERR, to guarantee cleanup
+    OP_trap_init  # Must come before possibility of writing to $ERR, to guarantee cleanup
     A_cellname "$_CELL" || return $(THROW $?)
 
     # Business. Level 2 bootstrap to avoid validation conflicts with current runtime (level 3)

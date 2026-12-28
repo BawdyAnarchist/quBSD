@@ -14,9 +14,9 @@ Q_is_path_exist() {
 Q_is_zfs_exist() {
     local _fn="Q_is_zfs_exist"
     A_args_set 1 "$1" || return $(THROW $?)
-    U_echo_grep -q "$C_DATASETS" "$1" && return 0    # First check C_DATASETS
+    U_is_in_list "$1" "$C_DATASETS" && return 0    # First check C_DATASETS
     Q_cache C_DATASETS "$1" || return $(THROW $?)  # Query if missing
-    U_echo_grep -q "$C_DATASETS" "$1" && return 0 || return 254
+    U_is_in_list "$1" "$C_DATASETS" && return 0 || return 254
 }
 
 Q_is_cell_running() {
@@ -26,15 +26,8 @@ Q_is_cell_running() {
     [ "$_cell" = "host" ] && return 0
     Q_cache C_JAILS
     Q_cache C_VMS
-    U_echo_grep -q "$C_JAILS" "$_cell" && return 0
-    U_echo_grep -q "$C_VMS" "$_cell" && return 0
-    return 254
-}
-
-# For the few places where logic (not just execution) must change when nothing is really run
-Q_is_dry_run() {
-    local _fn="Q_is_dry_run"
-    case $QB_DRY_RUN in true) return 0 ;; esac
+    U_is_in_list "$_cell" "$C_JAILS" && return 0
+    U_is_in_list "$_cell" "$C_VMS" && return 0
     return 254
 }
 
@@ -120,9 +113,9 @@ Q_cell_param() {
 Q_param_type() {
     local _fn="Q_param_type"
     A_args_set 1 "$1" || return $(THROW $?)
-    U_echo_grep -qd , "$PARAMS_BASE" "$1" && echo "base" && return 0
-    U_echo_grep -qd , "$PARAMS_JAIL" "$1" && echo "jail" && return 0
-    U_echo_grep -qd , "$PARAMS_VM"   "$1" && echo "vm"   && return 0
+    U_is_in_list "$1" "$PARAMS_BASE" , && echo "base" && return 0
+    U_is_in_list "$1" "$PARAMS_JAIL" , && echo "jail" && return 0
+    U_is_in_list "$1" "$PARAMS_VM"   , && echo "vm"   && return 0
     return 254
 }
 
@@ -257,24 +250,20 @@ Q_zfs_mountpoint() {
     local _fn="Q_zfs_mountpoint" _val
     A_args_set 1 "$1" || return $(THROW $?)
 
-    _val=$(U_echo_grep "$C_DATASETS" "$1" | awk '{print $2}')
+    _val=$(U_find_in_list "$1" "$C_DATASETS" 2)
     [ "$_val" ] && printf '%s\n' "$_val" && return 0
 
     # No line in the cache. Tell apart a dataset that doesnt exist, from a caller who never asked
-    case " ${C_DATASETS+$C_DATASETS_QUERIED} " in
-        *" $1 "*) return 254 ;;
-        *) return $(THROW 7 $_fn "$1") ;;
-    esac
+    U_is_in_list "$1" "${C_DATASETS+$C_DATASETS_QUERIED}" && return 254
+    return $(THROW 7 $_fn "$1")
 }
 
 # List the $1 (PARAM) value for all cells which have a RT_CTX. Lines are: <cell> <PARAM> <value>
 Q_rtctx_values() {
     local _fn="Q_rtctx_values" _param
     A_varname "$1" && _param="$1" || return $(THROW $?)
-    case ",$PARAMS_ALL,$CONTEXT," in
-        *",$_param,"*) : ;;
-        *) return $(THROW 1 _text "Param < $_param > is not in PARAMS_ALL or CONTEXT") ;;
-    esac
+    U_is_in_list "$_param" "$PARAMS_ALL,$CONTEXT" , \
+        || return $(THROW 1 _text "Param < $_param > is not in PARAMS_ALL or CONTEXT")
 
     # /dev/null guarantees grep prints the filename (lone file). [-s] as there might be no files
     grep -Es "^$_param=" $D_RUNTM/*/ctx.conf /dev/null \
@@ -390,7 +379,7 @@ Q_cache() {
     # Guarantee sanitary inputs. _name gets eval'd, so it must be one of the names in $CACHE
     _name="$1"
     case $_name in ''|*[!A-Z_]*) return $(THROW 7 _dev_arg_bad "$_name") ;; esac
-    case ",$CACHE," in *",$_name,"*) : ;; *) return $(THROW 7 _dev_arg_bad "$_name") ;; esac
+    U_is_in_list "$_name" "$CACHE" , || return $(THROW 7 _dev_arg_bad "$_name")
     shift
 
     if [ "$_append" ] && [ -z "$_requery" ] ; then
@@ -400,7 +389,7 @@ Q_cache() {
 
     elif [ -z "$_append" ] && [ $# -gt 0 ] ; then
         # Items were passed. Any cache can take them, so long as its fetcher accepts names
-        _q_cache_items "$@" || return $(THROW $?)
+        _q_cache_handle_items "$@" || return $(THROW $?)
 
     elif [ "$_requery" ] || ! eval "[ \"\${$_name+x}\" ]" ; then
         # The whole cache. Fetcher name comes from the cache name: C_TAPS -> _q_cache_taps
@@ -418,8 +407,8 @@ Q_cache() {
 # The item side of Q_cache. A line belongs to an item when it starts with that name, as a
 # whole name. That covers a dataset's own line and its snapshots (name@snap), but not its
 # children (name/child). _name and _requery are downward-scoped from Q_cache
-_q_cache_items() {
-    local _fn="_q_cache_items" _items="$*" _item _cache _queried _fetcher _new _pull=
+_q_cache_handle_items() {
+    local _fn="_q_cache_handle_items" _items="$*" _item _cache _queried _fetcher _new _pull=
 
     U_is_blank "$_items" && return 0  # Nothing was actually asked for
     eval _cache=\$$_name
@@ -443,7 +432,7 @@ _q_cache_items() {
     else
         # Only query the items which werent queried before, and dont have a line in the cache
         for _item in $_items ; do
-            case " $_queried " in *" $_item "*) continue ;; esac
+            U_is_in_list "$_item" "$_queried" && continue
             case "$NL$_cache" in
                 *"$NL$_item"[!A-Za-z0-9_./:-]*|*"$NL$_item") : ;;
                 *) _pull="$_pull $_item" ;;
@@ -458,7 +447,7 @@ _q_cache_items() {
 
     # Remember the items which were queried, so that the ones not found arent queried again
     for _item in $_pull ; do
-        case " $_queried " in *" $_item "*) : ;; *) _queried="$_queried $_item" ;; esac
+        U_is_in_list "$_item" "$_queried" || _queried="$_queried $_item"
     done
     eval ${_name}_QUERIED=\$_queried
 

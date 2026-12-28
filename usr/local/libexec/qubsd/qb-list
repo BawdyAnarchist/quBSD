@@ -29,7 +29,7 @@ parse_args() {
     # A word that names a PARAM is taken as the param, unless it's also a cell which we still lack
     for _arg in "$@" ; do
         if [ -z "$_PARAM" ] && { [ "$_CELL" ] || [ ! -f "$D_CELLS/$_arg" ] ;} \
-                && hush U_echo_grep -qd , "$PARAMS_ALL" "$(U_to_upper "$_arg")" ; then
+                && U_is_in_list "$(U_to_upper "$_arg")" "$PARAMS_ALL" , ; then
             _PARAM="$_arg"
         elif [ "$_DEFAULT" ] ; then
             return $(THROW 1 ptype)  # Defaults have no cell. Only a type and/or param apply
@@ -116,7 +116,7 @@ main() {
     local _fn="main" _params _zfs
 
     # Initialization
-    trap_init
+    OP_trap_init
     parse_args "$@" || return $(THROW $?)
 
     # Each table is aligned by itself, so that long zfs lines dont stretch the PARAMS columns

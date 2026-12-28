@@ -92,8 +92,8 @@ A_cpupin() {
     U_is_match "$1" '^,?[0-9]+(,[0-9]+)*,?$' || return $(THROW 49 $_fn)
 
     # No CPU can be listed twice
-    for _cpu in $(U_tr_comma_to_space "$1") ; do
-        case " $_seen " in *" $_cpu "*) return $(THROW 49 $_fn,duplicate "$1") ;; esac
+    for _cpu in $(U_comma_to_space "$1") ; do
+        U_is_in_list "$_cpu" "$_seen" && return $(THROW 49 $_fn,duplicate "$1")
         _seen="$_seen $_cpu"
     done
     return 0
@@ -190,13 +190,13 @@ A_optarg() {
 A_param() {
     local _fn="A_param"
     U_is_match "$1" '^[A-Z0-9_]+$' || return $(THROW 57 $_fn "$1")
-    U_echo_grep -qd , "$PARAMS_ALL" "$1" || return $(THROW 57 $_fn "$1")
+    U_is_in_list "$1" "$PARAMS_ALL" , || return $(THROW 57 $_fn "$1")
 }
 
 A_params() {
     local _fn="A_params" _param=
 
-    for _param in $(U_tr_comma_to_space "$1") ; do
+    for _param in $(U_comma_to_space "$1") ; do
         A_param $_param || return $(THROW $?)
     done
 }
@@ -219,7 +219,7 @@ A_ppt() {
 
 A_ptype() {
     local _fn="A_ptype" _val="$1"
-    U_echo_grep -q "base BASE jail JAIL vm VM" "$_val" || return $(THROW 62 $_fn)
+    U_is_in_list "$_val" "base BASE jail JAIL vm VM" || return $(THROW 62 $_fn)
 }
 
 A_schg() {

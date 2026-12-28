@@ -12,12 +12,12 @@ compose_commands() {
     [ "$_0_P_MNT" ] && append _CMDS "OP_chflags_cell $_0_P_MNT rw noschg"
 }
 
-# trap_init must come before THROW can write to $ERR (guarantee cleanup).
+# OP_trap_init must come before THROW can write to $ERR (guarantee cleanup).
 # Lock either stays with qb* owner, or `jail` becomes owner. OP_lock_release only if `jail` is owner
 main_init() {
     local _fn="main_init" _ppid
     _ppid=$(Q_ppid)
-    trap_init
+    OP_trap_init
     OP_lock_init $_ppid || return $(THROW $?)
     append TRAP "OP_lock_release $_ppid"
 }

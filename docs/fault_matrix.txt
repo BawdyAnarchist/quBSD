@@ -36,7 +36,7 @@ CODE  TYPE      FUNCTION / DESCRIPTION
 3     DEVEL     <UNUSED>
 4     DEVEL     exec.* script invoked without the library path in argv $2 (libs not yet sourced)
 5     DEVEL     THROW called with an invalid/missing error code, or with 0 or 254
-6     DEVEL     <UNUSED>
+6     DEVEL     Env variable set to invalid value, after the user-level check at entry (common.sh)
 7     DEVEL     Library function called improperly (missing arg/opt/value)
 8     DEVEL     <UNUSED>
 9     DEVEL     <UNUSED>

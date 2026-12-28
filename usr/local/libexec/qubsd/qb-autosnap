@@ -123,7 +123,7 @@ compose_zfs_commands() {
         [ "$_DESTROY" ] && compose_thin_old_snaps_cmds
 
         # Cell should be autosnap; and not a running rootenv (could cause partial/inconsistent state
-        echo "$_autosnaps" | grep -Eqs "^$_cell\$" || continue
+        U_is_in_list "$_cell" "$_autosnaps" || continue
         [ -z "${_class##root*}" ] && Q_is_cell_running $_cell && continue
 
         # If root/persist (_r/_p) dataset was found, then add it to the snaps list
@@ -143,7 +143,7 @@ compose_zfs_commands() {
 # However obey locks. Since this is intended for cron, try 3 times to wait for lock to clear.
 main_init() {
     local _fn="main_init" _try
-    trap_init
+    OP_trap_init
     for _try in 1 2 3 ; do
         # Prevent ERR reporting until 3rd failed attempt
         [ $_try -lt 3 ] && mute OP_lock_init && break

@@ -48,7 +48,7 @@ _is_x11_app() {
     # `jexec -l` gives the jail a clean env, so the binary name is passed as $1, not exported
     _cmd=$(echo "$_UCMD" | awk '{print $1}')
     # -D on a stopped cell: nothing to probe
-    Q_is_dry_run && ! Q_is_cell_running $_CELL && return 254
+    U_is_true "$QB_DRY_RUN" && ! Q_is_cell_running $_CELL && return 254
 
     if [ "$_COMPAT" ] ; then
         # Use library resolution to figure out if we're dealing with an X11 app. FD_CLOSE syntax is tricky here
@@ -121,7 +121,7 @@ _resolve_socket() {
         ;;
         new)
             # Don't verify on dry run with stopped jail. Only failures will happen
-            Q_is_dry_run && ! Q_is_cell_running $_CELL && return 0
+            U_is_true "$QB_DRY_RUN" && ! Q_is_cell_running $_CELL && return 0
 
             # Make sure the proper nullfs mount is present
             mount | grep -Eqs "$D_QX11/$_CELL/.X11-unix on $_0_R_MNT/tmp/.X11-unix" \
@@ -242,14 +242,14 @@ compose_vm_commands() {
     local _fn="compose_vm_commands" _vncport _had="$_CMDS"
 
     # exec.bhyve only returns once bhyve is up. Not ready here means another start is in flight
-    Q_is_dry_run || Q_is_bhyve_ready $_CELL \
+    U_is_true "$QB_DRY_RUN" || Q_is_bhyve_ready $_CELL \
         || return $(THROW 1 _text "VM < $_CELL > is still starting. Try again in a moment")
 
     # VNC viewer, detached. The fbuf port is on the launch line, which exec.bhyve keeps in runtime
     # for the life of the VM. DRY_RUN on a stopped VM has no launch line, so the port stays blank
     if U_is_true "$_0_VNC" && Q_is_xorg_running ; then
         _vncport=$(hush sed -En 's/.*fbuf,tcp=[^:]*:([0-9]+).*/\1/p' $D_RUNTM/$_CELL/bhyve.cmd)
-        { [ "$_vncport" ] || Q_is_dry_run ;} \
+        { [ "$_vncport" ] || U_is_true "$QB_DRY_RUN" ;} \
             && append _CMDS "vncviewer 127.0.0.1:$_vncport > /dev/null 2>&1 $FD_CLOSE &"
     fi
 
@@ -266,7 +266,7 @@ main() {
     local _fn="main"
 
     # Lock unnecessary. Let exec.* and qb-* compete for lock on their own. No danger in failed cmd
-    trap_init
+    OP_trap_init
     parse_args "$@" || return $(THROW $?)
 
     # Make sure the _CELL is running. Bootstrap covers an edge case: jail has never been started,

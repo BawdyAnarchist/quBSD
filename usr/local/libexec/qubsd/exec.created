@@ -11,7 +11,7 @@ compose_resolvconf_cmds() {
 main() {
     local _fn="main"
 
-    trap_init  # Must come before possibility of writing to $ERR, to guarantee cleanup
+    OP_trap_init  # Must come before possibility of writing to $ERR, to guarantee cleanup
     append TRAP "OP_lock_release $(Q_ppid)"  # Release lock only if `jail` controlled
 
     # Entry validation/setup

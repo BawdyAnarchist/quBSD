@@ -32,6 +32,21 @@ OP_user_continue() {
 
 
 ####################################################################################################
+###########################################  TRAP STACK  ###########################################
+####################################################################################################
+
+# Arms the TRAP stack, which `execute_trap` (builtin.sh) runs on EXIT.
+# A signal only calls `exit 1`, which triggers EXIT. Without that, the script would resume.
+# `append TRAP "cmd"` adds a cleanup. `pop TRAP` removes the newest one.
+OP_trap_init() {
+    local _fn="OP_trap_init"
+    trap 'execute_trap' EXIT
+    trap 'exit 1' HUP INT TERM QUIT
+}
+
+
+
+####################################################################################################
 ######################################  TEMP FILE MANAGEMENT  ######################################
 ####################################################################################################
 
@@ -152,7 +167,7 @@ OP_lock_init() {
     local _fn="OP_lock_init" _newpid="$1" _ltok= _lpid= _lup= _up= _age= _mono= _status=
 
     # Sanitize _newpid
-    [ "$_newpid" ] && { printf "%s\n" "$_newpid" | grep -Eqs '^[0-9]+$' \
+    [ "$_newpid" ] && { U_is_match "$_newpid" '^[0-9]+$' \
         || return $(THROW 7 _text "Numeric PID is required to make a new lock") ;}
 
     # Acquire primary decision tree data for lock/stale handling. The pidfile holds: PID.UPTIME
@@ -203,8 +218,8 @@ OP_lock_release() {
 ####################################################################################################
 
 # Use vertical res to derive popup dimensions.
-_op_resolve_popup_dimensions() {
-    local _fn="_op_resolve_popup_dimensions" _h=.25 _w=2.5 _res
+_op_popup_resolve_dimensions() {
+    local _fn="_op_popup_resolve_dimensions" _h=.25 _w=2.5 _res
 
     # Adjust _res that based on inputs from the caller
     local _res=$(xrandr | sed -En "s/.*connected primary.*x([0-9]+).*/\1/p") || return $(THROW 1 $_fn)
@@ -216,8 +231,8 @@ _op_resolve_popup_dimensions() {
 }
 
 # Intelligently calculate fontsize for popups based on monitor vs system DPI
-_op_resolve_popup_fontsize() {
-    local _fn="_op_resolve_popup_fontsize" _val _dpi_mon _dpi_sys _fs
+_op_popup_resolve_fontsize() {
+    local _fn="_op_popup_resolve_fontsize" _val _dpi_mon _dpi_sys _fs
 
     # If there's a system font size set, use that at .75 size factor.
     _fs=$(appres XTerm xterm | sed -En "s/XTerm.*faceSize:[ \t]+([0-9]+).*/\1/p")
@@ -263,8 +278,8 @@ OP_create_popup() {
     [ -z "$DISPLAY" ] && export DISPLAY=$(Q_x11_host_socket)
 
 	# Equalizes popup size and fonts between systems of different resolution and DPI settings.
-	[ "$_wh" ] || _wh=$(_op_resolve_popup_dimensions)
-   _fs=$(_op_resolve_popup_fontsize)
+	[ "$_wh" ] || _wh=$(_op_popup_resolve_dimensions)
+   _fs=$(_op_popup_resolve_fontsize)
    _i3mod="$_i3mod, resize set $_wh"
 
 	# Execute popup depending on if input is needed or not

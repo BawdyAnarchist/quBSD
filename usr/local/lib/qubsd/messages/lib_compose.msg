@@ -1,13 +1,13 @@
-:_cm_resolve_bhyve_slot:
+:_cm_bhyve_resolve_slot:
 VM has more devices than the PCI slots available to it (28).
   Reduce one or more of: persist zvols, BHYVE_CUSTM devices, PPT devices, or TAPS
 /END/
 
-:_cm_resolve_bhyve_fbuf:
+:_cm_bhyve_resolve_fbuf:
 VNC is enabled, but no unused port was found in the range: 5900 to 5999
 /END/
 
-:_cm_resolve_bhyve_console:
+:_cm_bhyve_resolve_console:
 A tmux session named < %s > already exists, and the VM console needs that name.
   If it's a leftover, remove it with:  tmux kill-session -t %s
 /END/

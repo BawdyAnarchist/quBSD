@@ -14,11 +14,16 @@ L_start_cell() {
     A_cellname "$_cell" || return $(THROW $?)
     _type=$(Q_cell_type $_cell) || return $(THROW $?)
 
-    case $_type:$QB_DRY_RUN in
-        JAIL:true) append _CMDS "jail -c $_cell" && return 0 ;;
-        JAIL:false) jail -c $_cell || return $(THROW $?) ;;
-        VM:*) /bin/sh $QLEXEC/exec.bhyve $_cell || return $(THROW $?) ;;  # already DRY_RUN aware
-        HOST:*) return 0 ;;
+    # Sanitize env vars again, this time with DEVEL error
+    A_bool_tf "$QB_DRY_RUN" || return $(THROW 6 _dev_env_bad QB_DRY_RUN)
+
+    case $_type in
+        JAIL)
+            U_is_true "$QB_DRY_RUN" && append _CMDS "jail -c $_cell" && return 0
+            jail -c $_cell || return $(THROW $?)
+        ;;
+        VM) /bin/sh $QLEXEC/exec.bhyve $_cell || return $(THROW $?) ;;  # already DRY_RUN aware
+        HOST) return 0 ;;
     esac
     # The running state just changed, and so did the datasets and snapshots that a start/stop
     # reclones (a remembered "doesnt exist" would now be wrong). Forget what was cached
@@ -35,11 +40,16 @@ L_stop_cell() {
     # Do not attempt to stop a cell that's already off
     Q_is_cell_running $_cell || return 0
 
-    case $_type:$QB_DRY_RUN in
-        JAIL:true) append _CMDS "jail -r $_cell" && return 0 ;;
-        JAIL:false) jail -r $_cell || return $(THROW $?) ;;
-        VM:*) /bin/sh $QLEXEC/exec.bhyve $_cell stop || return $(THROW $?) ;;
-        HOST:*) return 0 ;;
+    # Sanitize env vars again, this time with DEVEL error
+    A_bool_tf "$QB_DRY_RUN" || return $(THROW 6 _dev_env_bad QB_DRY_RUN)
+
+    case $_type in
+        JAIL)
+            U_is_true "$QB_DRY_RUN" && append _CMDS "jail -r $_cell" && return 0
+            jail -r $_cell || return $(THROW $?)
+        ;;
+        VM) /bin/sh $QLEXEC/exec.bhyve $_cell stop || return $(THROW $?) ;;
+        HOST) return 0 ;;
     esac
     # The running state just changed, and so did the datasets and snapshots that a start/stop
     # reclones (a remembered "doesnt exist" would now be wrong). Forget what was cached
@@ -79,7 +89,7 @@ L_bhyve_prepare() {
         Q_is_bhyve_ready $_cell || CM_bhyve_teardown_cmds $_cell "stl_" || return $(THROW $?)
 
         # p_dsets are cloned from rootenv, disps from their template. They might not yet exist
-        if Q_is_dry_run ; then
+        if U_is_true "$QB_DRY_RUN" ; then
             # DRY_RUN must never write. Bootstrap and validate in memory, leave RT_CTX alone
             CX_bootstrap_cell -l 3 -p 176,180 $_cell $_pfx \
                 || return $(THROW $? _text "Cell < $_cell > bootstrap failed")
@@ -123,7 +133,7 @@ L_bhyve_created() {
     Q_cache -r C_VMS
 
     # DRY_RUN never launched it. Pretend, so that the commands for its clients get printed too
-    Q_is_dry_run && Q_cache -a C_VMS "$_cell"
+    U_is_true "$QB_DRY_RUN" && Q_cache -a C_VMS "$_cell"
 
     # Single unified network construction for cell, based on its config. (254: VM-to-VM, skipped)
     CM_network_construction_cmds $_cell $_pfx || PASS 254 || return $(THROW $?)
@@ -182,7 +192,7 @@ L_supervise_xephyr() {
     local _xephyr_pid _socat_pid _bspwm_pid _fifo _disp _count=0
     local _jsock="$D_QX11/$_cell/.X11-unix/X$_socket"
 
-    trap_init
+    OP_trap_init
 
     # Bridge first. socat only dials Xephyr when a client connects, so it can listen ahead of it
     socat UNIX-LISTEN:$_jsock,fork,unlink-close,mode=0666 UNIX-CONNECT:/tmp/.X11-unix/X$_socket &

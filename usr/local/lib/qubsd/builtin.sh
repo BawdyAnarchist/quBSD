@@ -21,51 +21,61 @@
 
 # Reserved global variable names (in addition to the above):
 #     TRAP, RC, DEBUG_ON,
-# Optional env variables:
+# Env switches. Defaults: globals.sh. Sanitized: common.sh. Read here with U_is_true (util.sh)
 #     QB_DRY_RUN, QB_VERBOSE, QB_TRACE, QB_QUIET
 
-# Scripts must call trap_init, to initialize trap stack functionality,
-# and for OP_make_tmp/fifo cleanup
-#     `trap_init`
-#     `append TRAP "<commands>"
-#     `pop TRAP`
-
 
 
 ####################################################################################################
-#######################################  COMMAND EXECUTION  ########################################
+######################################  EXECUTION SUBSYSTEM  #######################################
 ####################################################################################################
 
-# Sanitize user env variables immediately
-: ${QB_DRY_RUN:=false}  # [true|false] Do not execute, just print commands to the console
-: ${QB_VERBOSE:=false}  # [true|false] Print commands to console before running them
-: ${QB_QUIET:=false}    # [true|false] Prevent stout printing of $ERR
-: ${QB_TRACE:=false}    # [true|false] Print full function stack trace to stdout on FATAL
+# The framework is designed for composition of single-line commands, with delayed execution.
+# The subsystem provides an execution engine, and standardized command composition tools.
 
-# Sanitize env variables to a single, lower case value, for easier/simpler pattern matching
-case $QB_DRY_RUN in
-    TRUE|True|true)    QB_DRY_RUN=true ;;
-    FALSE|False|false) QB_DRY_RUN=false ;;
-    *) echo "env variable < QB_DRY_RUN > must be <true|false>" && exit 1
-esac
-case $QB_VERBOSE in
-    TRUE|True|true)    QB_VERBOSE=true ;;
-    FALSE|False|false) QB_VERBOSE=false ;;
-    *) echo "env variable < QB_VERBOSE > must be <true|false>" && exit 1
-esac
+########################################  EXECUTION ENGINE  ########################################
 
-# Properly quotes all commands in a way that preserves inner quotation marks after eval.
-# Necessary for proper, safe, and more straight-forward command construction.
-quote() {
-    local _s="$1" _out=""
-    while : ; do
-        case "$_s" in
-            *\'*) _out="$_out${_s%%\'*}'\\''" ; _s="${_s#*\'}" ;;
-            *)    _out="$_out$_s" ; break ;;
-        esac
+# _CMDS are constructed to separate commands by lines, not semicolons. Thus, each line can be
+# read with some combo of: printed/executed; while preserving and printing any failure lines.
+execute_commands() {
+    local _fn="execute_commands" _xc_commands="$1" _xc_cmd= _xc_line=1 _xc_lines=
+
+    # Sanitize env vars again, this time with DEVEL error
+    A_bool_tf "$QB_DRY_RUN" || return $(THROW 6 _dev_env_bad QB_DRY_RUN)
+    A_bool_tf "$QB_VERBOSE" || return $(THROW 6 _dev_env_bad QB_VERBOSE)
+
+    [ -z "$_xc_commands" ] && return 0  # No commands is not necessarily an error state
+
+    # Use index to execute lines. `while read` creates a subshell, which borks tty on user input
+    _xc_lines=$(printf '%s\n' "$_xc_commands" | wc -l)
+    while [ "$_xc_line" -le "$_xc_lines" ] ; do
+        _xc_cmd=$(printf '%s\n' "$_xc_commands" | sed -n "${_xc_line}p")
+        _execute_command || return $(THROW 10 _text "Failed command (exit $?): $_xc_cmd")
+        _xc_line=$(( _xc_line + 1 ))
     done
-    printf "'%s'" "$_out"
 }
+
+# Run the TRAP stack: newest entry first, every entry runs, QB_DRY_RUN does not apply.
+execute_trap() {
+    local _trap_cmd
+
+    rm -f $ERR    # $ERR file must always be cleaned up. This is trap management standard
+    while [ "$TRAP" ] ; do
+        _trap_cmd="${TRAP##*"$NL"}"
+        pop TRAP
+        eval "$_trap_cmd"
+    done
+    return 0
+}
+
+# Keeps main script execution syntax clean while allowing for global debug tools
+_execute_command() {
+    U_is_true "$QB_DRY_RUN" && { printf "  # %s\n" "$_xc_cmd" ; return 0 ;}
+    U_is_true "$QB_VERBOSE" && printf "  # %s\n" "$_xc_cmd"
+    eval "$_xc_cmd"
+}
+
+######################################  COMMAND COMPOSITION   ######################################
 
 # Reduce verbosity of appending new commands to a command stack. Slightly arcane, but good magic.
 # _cmdvar holds the name of the variable containing the execution stack. Caller should ALWAYS quote
@@ -91,63 +101,91 @@ pop() {
     eval "$1=\$_pop_val"
 }
 
-# Run the command, but ignore failure and continue script execution. Use with append:
-# `append _CMDS "TRY <command+args>"`. This prevents _execute_command from THROWing during
-# stack execution
+# Properly quotes all commands in a way that preserves inner quotation marks after eval.
+# Necessary for proper, safe, and more straight-forward command construction.
+quote() {
+    local _s="$1" _out=""
+    while : ; do
+        case "$_s" in
+            *\'*) _out="$_out${_s%%\'*}'\\''" ; _s="${_s#*\'}" ;;
+            *)    _out="$_out$_s" ; break ;;
+        esac
+    done
+    printf "'%s'" "$_out"
+}
+
+
+
+####################################################################################################
+#######################################  RESPONSE SUBSYSTEM  #######################################
+####################################################################################################
+
+# Managing stdout/stderr, exceptions, and flow control are inherently interrelated, thus their
+# inclusion in a unified subsystem which provides the following capabilities:
+#     - Stack trace the full path of an error
+#     - Error codes inside a unified fault matrix, that percolate up the call stack
+#     - Callers retain full flow control, able to branch on error codes, while preserving messages
+#     - Simplified semantics for controlling the output of system commands
+
+#####################################  EXCEPTIONS MANAGEMENT  ######################################
+
+# Primary error reporting system
+THROW() {
+    local _err_code="$1" _msg_code="$2" _msg= IFS
+    unset IFS  # Prevent any custom/stray IFS from causing delimiting errors
+
+    # Assign codes and shift, so that "$@" works with printf
+    [ "$_err_code" ] && shift && [ "$_msg_code" ] && shift
+
+    # _err_code must have a positive integer value. This guarantees correct return behavior.
+    case $_err_code in
+        0)           _err_code=5 ; _msg="DEVEL: THROW called with code 0" ;;  # Don't THROW 0
+        254)         _err_code=5 ; _msg="DEVEL: THROW called with code 254 (not a fault)" ;;
+        ''|*[!0-9]*) _err_code=5 ; _msg="DEVEL: THROW called with missing or invalid error code" ;;
+    esac
+
+    # Turn on TRACE for DEVEL codes and function/command not found (127). Easier troubleshooting
+    case $_err_code in [3-9]|127) QB_TRACE=true ;; esac
+
+    # A bare `THROW $?` has no _msg_code. It only produces a _msg under QB_TRACE
+    _msg=$(_get_msg "$@")
+
+    # Write the finished _msg to $ERR
+    [ "$_msg" ] && printf '%s\n' "$_msg" >> $ERR
+    echo "$_err_code"
+}
+
+# Final exit branch. Always pair with THROW for simplified semantics. Usage: `main "$@" || FATAL`
+FATAL() {
+    local _exit=$?
+    U_is_true "$QB_QUIET" || { [ -f "$ERR" ] && cat $ERR ;}
+    exit $_exit
+}
+
+# Ignore specific error codes. Simultaneous [-c] clear_err $ERR, if desired.
+# Example: my_funct || PASS -c "11,116" || return $(THROW $?)
+PASS() {
+    RC=$?  # Exit code of function in question must be immediate
+    local _c=
+
+    [ -z "$1" ] && return $RC  # In some cases, $1 could be blank. Passthru error code in that case
+    [ "$1" = "-c" ] && { _c=true ; shift ;}
+
+    case ",$1," in
+        *",$RC,"*) [ "$_c" ] && clear_err ; return 0  ;;
+        *) return $RC ;;
+    esac # RC intentionally left as a global so that callers retain flexibility.
+}
+
+# Force return 0, even on failure, allowing the execution engine to continue without THROWing.
+# Usage: `append _CMDS "TRY <command>`
 TRY() { "$@" ; return 0 ;}
 
-# Keeps main script execution syntax clean while allowing for global debug tools
-_execute_command() {
-    case $QB_DRY_RUN:$QB_VERBOSE in
-        true:*) printf "  # %s\n" "$_xc_cmd" ;;
-        *:true) printf "  # %s\n" "$_xc_cmd" ; eval "$_xc_cmd" ;;
-        *) eval "$_xc_cmd" ;;
-    esac
-}
-
-# _CMDS are constructed to separate commands by lines, not semicolons. Thus, each line can be
-# read with some combo of: printed/executed; while preserving and printing any failure lines.
-execute_commands() {
-    local _fn="execute_commands" _xc_commands="$1" _xc_cmd= _xc_line=1 _xc_lines=
-    [ -z "$_xc_commands" ] && return 0  # No commands is not necessarily an error state
-
-    # Use index to execute lines. `while read` creates a subshell, which borks tty on user input
-    _xc_lines=$(printf '%s\n' "$_xc_commands" | wc -l)
-    while [ "$_xc_line" -le "$_xc_lines" ] ; do
-        _xc_cmd=$(printf '%s\n' "$_xc_commands" | sed -n "${_xc_line}p")
-        _execute_command || return $(THROW 10 _text "Failed command (exit $?): $_xc_cmd")
-        _xc_line=$(( _xc_line + 1 ))
-    done
-}
-
-##############################################  TRAP  ##############################################
-
-# Run the TRAP stack: newest entry first, every entry runs, QB_DRY_RUN does not apply.
-execute_trap() {
-    local _trap_cmd
-
-    rm -f $ERR    # $ERR file must always be cleaned up. This is trap management standard
-    while [ "$TRAP" ] ; do
-        _trap_cmd="${TRAP##*"$NL"}"
-        pop TRAP
-        eval "$_trap_cmd"
-    done
-    return 0
-}
-
-# A signal only calls `exit 1`, which triggers EXIT. Without that, the script would resume.
-# `append TRAP "cmd"` adds a cleanup. `pop TRAP` removes the newest one.
-trap_init() { trap 'execute_trap' EXIT ; trap 'exit 1' HUP INT TERM QUIT ;}
-
-
-
-####################################################################################################
-#################################  EXCEPTION AND MESSAGING SYSTEM  #################################
-####################################################################################################
+###################################  OUTPUT AND MESSAGE CONTROL  ####################################
 
 # Strong control over stdout/stderr suppression. Prepend these to noisy commands.
-quiet() { "$@" > /dev/null 2>&1 ;}  # Suppress all stdout, $ERR still written
 hush() { "$@" 2>/dev/null ;}        # Suppress errors from stdout, $ERR still written
+quiet() { "$@" > /dev/null 2>&1 ;}  # Suppress all stdout, $ERR still written
 mute() {                            # Suppress all stdout, and revert any $ERR writes
     local _return _err=$(cat $ERR 2>/dev/null)
     "$@" > /dev/null 2>&1 ; _return=$?
@@ -157,6 +195,32 @@ mute() {                            # Suppress all stdout, and revert any $ERR w
 
 # Remove the $ERR file
 clear_err() { rm -f $ERR ; return 0 ;}
+
+# User messaging system. Default is to print the message, without touching $ERR
+#   -e: Send the message to $ERR instead of the screen
+#   -p: Print $ERR      -c: Clear $ERR when done
+MSG() {
+    local IFS _opt OPTIND OPTARG _clear= _errfile= _printerr= _msg_code _err_code=0 _msg=
+    unset IFS  # Prevent any custom/stray IFS from causing delimiting errors
+
+    # Leading colon keeps getopts quiet on a bad option, and puts its letter in OPTARG
+    while getopts :cep _opt ; do case $_opt in
+        c) _clear=true ;;
+        e) _errfile=true ;;
+        p) _printerr=true ;;
+        *) return $(THROW 7 _dev_opt_bad "$OPTARG") ;;
+    esac ; done ; shift $(( OPTIND - 1 ))
+
+    # Assign _msg_code and shift so that "$@" works with printf
+    _msg_code="$1" ; [ "$#" -gt 0 ] && shift
+    [ "$_msg_code" ] && _msg=$(_get_msg "$@")
+
+    [ "$_msg" ] && [ "$_errfile" ] && printf '%s\n' "$_msg" >> $ERR
+    [ "$_printerr" ] && [ -f "$ERR" ] && cat $ERR
+    [ "$_msg" ] && [ -z "$_errfile" ] && printf '%s\n' "$_msg"
+    [ "$_clear" ] && clear_err
+    return 0
+}
 
 # Helper function for THROW and MSG, to compile the final _msg: resolved, tagged, and indented
 # Dynamically scoped from the caller: _msg _msg_code _err_code. Positionals are the printf args
@@ -189,10 +253,11 @@ _get_msg() {
 
     # Tag with the error code (MSG has none). TRACE adds the function, even for a bare `THROW $?`
     [ "$_err_code" = "0" ] || _tag="[$_err_code]"
-    case $QB_TRACE in
-        true|True|TRUE) _tag="[$_fn]$_tag" ;;
-        *) [ "$_msg" ] || return 0 ;;  # No message, and no trace. Nothing to report
-    esac
+    if U_is_true "$QB_TRACE" ; then
+        _tag="[$_fn]$_tag"
+    else
+        [ "$_msg" ] || return 0  # No message, and no trace. Nothing to report
+    fi
     [ "$_tag" ] && _msg="$_tag${_msg:+ $_msg}"
 
     # Echo back the result with a 2-space indentation. :usage: does not get indented
@@ -202,97 +267,40 @@ _get_msg() {
     esac
 }
 
-# Primary error reporting system
-THROW() {
-    local _err_code="$1" _msg_code="$2" _msg= IFS
-    unset IFS  # Prevent any custom/stray IFS from causing delimiting errors
-
-    # Assign codes and shift, so that "$@" works with printf
-    [ "$_err_code" ] && shift && [ "$_msg_code" ] && shift
-
-    # _err_code must have a positive integer value. This guarantees correct return behavior.
-    case $_err_code in
-        0)           _err_code=5 ; _msg="DEVEL: THROW called with code 0" ;;  # Don't THROW 0
-        254)         _err_code=5 ; _msg="DEVEL: THROW called with code 254 (not a fault)" ;;
-        ''|*[!0-9]*) _err_code=5 ; _msg="DEVEL: THROW called with missing or invalid error code" ;;
-    esac
-
-    # Turn on TRACE for DEVEL codes and function/command not found (127). Easier troubleshooting
-    case $_err_code in [3-9]|127) QB_TRACE=true ;; esac
-
-    # A bare `THROW $?` has no _msg_code. It only produces a _msg under QB_TRACE
-    _msg=$(_get_msg "$@")
-
-    # Write the finished _msg to $ERR
-    [ "$_msg" ] && printf '%s\n' "$_msg" >> $ERR
-    echo "$_err_code"
-}
-
-# User messaging system. Default is to print the message, without touching $ERR
-#   -e: Send the message to $ERR instead of the screen
-#   -p: Print $ERR      -c: Clear $ERR when done
-MSG() {
-    local IFS _opt OPTIND OPTARG _clear= _errfile= _printerr= _msg_code _err_code=0 _msg=
-    unset IFS  # Prevent any custom/stray IFS from causing delimiting errors
-
-    # Leading colon keeps getopts quiet on a bad option, and puts its letter in OPTARG
-    while getopts :cep _opt ; do case $_opt in
-        c) _clear=true ;;
-        e) _errfile=true ;;
-        p) _printerr=true ;;
-        *) return $(THROW 7 _dev_opt_bad "$OPTARG") ;;
-    esac ; done ; shift $(( OPTIND - 1 ))
-
-    # Assign _msg_code and shift so that "$@" works with printf
-    _msg_code="$1" ; [ "$#" -gt 0 ] && shift
-    [ "$_msg_code" ] && _msg=$(_get_msg "$@")
-
-    [ "$_msg" ] && [ "$_errfile" ] && printf '%s\n' "$_msg" >> $ERR
-    [ "$_printerr" ] && [ -f "$ERR" ] && cat $ERR
-    [ "$_msg" ] && [ -z "$_errfile" ] && printf '%s\n' "$_msg"
-    [ "$_clear" ] && clear_err
-    return 0
-}
-
-# Means of ignoring specific error codes. Simultaneous [-c] clear_err $ERR, if desired.
-# Example: my_funct || PASS -c "11,116" || return $(THROW $?)
-PASS() {
-    RC=$?  # Exit code of function in question must be immediate
-    local _c=
-
-    [ -z "$1" ] && return $RC  # In some cases, $1 could be blank. Passthru error code in that case
-    [ "$1" = "-c" ] && { _c=true ; shift ;}
-
-    case ",$1," in
-        *",$RC,"*) [ "$_c" ] && clear_err ; return 0  ;;
-        *) return $RC ;;
-    esac # RC intentionally left as a global so that callers retain flexibility.
-}
-
-# Final exit and $ERR output decision at the highest level of the call stack. ie: `main || FATAL`
-FATAL() {
-    local _exit=$?
-    case "$QB_QUIET" in
-        [Tt][Rr][Uu][Ee]) : ;;
-        *) [ -f "$ERR" ] && cat $ERR ;;
-    esac
-    exit $_exit
-}
-
 
 
 ####################################################################################################
 ########################################  DIAGNOSTIC TOOLS #########################################
 ####################################################################################################
 
-# eval is required for `$FD_>` openers. Otherwise $FD_ is interpreted as a command.
+# These tools simplify common problems found when trying to troubleshoot the system. Primarily we
+# open file descriptors to communicate through subshells, or switch on detailed debug logs. Care
+# must be taken to close file descriptors on exec-like commands (daemon, jexec), to prevent leakage
+# between what should be a containerized process, and quBSD operating directly on the host.
+# REQUIRED global.sh: $FD_PROBE , $FD_DEBUG , $FD_CLOSE (for simplified FD closing later)
+
+##########################################  STDOUT TOOLS  ##########################################
 
 # $FD_PROBE is opened, to allow diagnostics tools that print on stdout, even when run in a subshell.
-# The commands below (PROBE, ECHO, VERBOSE), all print to stdout, surviving through subshells.
+# These functions are intended to be prepended to other commands or variables, and output to stdout.
+
 eval "exec $FD_PROBE>&1"                       # fd9 should be closed for: daemon, jexec, and exec
-PROBE() { "$@" >&$FD_PROBE ;}                  # Prepend to an arbitrary diagnostic command.
-ECHO() { echo "$@" >&$FD_PROBE ;}              # Prepend to a list of text/variables.
-VERBOSE() { echo ">> $*" >&$FD_PROBE; "$@" ;}  # Prepend to normal script commands.
+PROBE() { "$@" >&$FD_PROBE ;}                  # Run an arbitrary diagnostic command
+ECHO() { echo "$@" >&$FD_PROBE ;}              # Print an arbitrary number of variable values
+VERBOSE() { echo ">> $*" >&$FD_PROBE; "$@" ;}  # Print the command before running it
+
+# Millisecs to complete a command. Assuming low system load, should usually be +/- .5ms precision.
+# The `time` builtin provides less resolution than can be obtained here.
+ELAPSED() {
+    local _return _date=$(date +%s.%N)
+    "$@"
+    _return=$?
+    # Subtract .0008 to account for (appx) delay of the command itself. Close enough for this tool
+    PROBE echo "$_fn: Elapsed: $(echo "scale=3 ; (($(date +%s.%N) - $_date - .0008) * 1000) / 1" | bc) ms"
+    return $_return
+}
+
+####################################  FILE WRITTEN DIAGNOSTICS #####################################
 
 # For longer/verbose outputs, prepend commands with LOG to redirect to a text file instead of stdout
 LOG() { "$@" >> $LOG_FILE ;}
@@ -312,13 +320,3 @@ DEBUG_STOP() {
     DEBUG_ON=
 }
 
-# Milliseconds to complete a command. Assuming low system load, should usually be +/- .5ms precision
-# FreeBSD /bin/sh `time` builtin only provides centiseconds
-ELAPSED() {
-    local _return _date=$(date +%s.%N)
-    "$@"
-    _return=$?
-    # Subtract .0008 to account for (appx) delay of the command itself. Close enough for this tool
-    PROBE echo "$_fn: Elapsed: $(echo "scale=3 ; (($(date +%s.%N) - $_date - .0008) * 1000) / 1" | bc) ms"
-    return $_return
-}

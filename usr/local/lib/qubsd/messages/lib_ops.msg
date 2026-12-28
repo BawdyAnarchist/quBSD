@@ -11,6 +11,6 @@ Timeout waiting for zvol < %s > to settle, after changing its volmode to dev
 Timeout waiting for disk < %s > to appear. bhyve cant launch without it
 /END/
 
-:_op_resolve_popup_dimensions:
+:_op_popup_resolve_dimensions:
 Failed to resolve popup dimensions from the primary display (xrandr)
 /END/

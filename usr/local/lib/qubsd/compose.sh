@@ -83,7 +83,7 @@ CM_remove_interface_cmds() {
         case "$_intf" in [!A-Za-z]*|*[!A-Za-z0-9_.]*) continue ;; esac
 
         # A tap part of fstat (connected to running bhyve VM) would hang on `ifconfig destroy`
-        [ -z "${_intf##tap*}" ] && U_echo_grep -q "$_fstat" "$_intf" \
+        [ -z "${_intf##tap*}" ] && U_is_in_list "$_intf" "$_fstat" \
             && _action=down || _action=destroy
 
         # If a jail type cell was passed, check that as the first possibility to find/remove tap
@@ -108,8 +108,8 @@ CM_remove_interface_cmds() {
 
 # These helpers are needed so that the primary cmd functions can used downward-scoped variables
 # and for clean designation of when the cell is a gateway, vs when it is a client.
-_cm_resolve_cl_context() {
-    local _fn="_cm_resolve_cl_context" _pfx="$2"
+_cm_net_resolve_cl_context() {
+    local _fn="_cm_net_resolve_cl_context" _pfx="$2"
     unset __cl __cl_cut __cl_type __cl_ipv4 __cl_mtu __cl_gw __cl_extif __cl_isgw
     __cl="$1"
     # ifconfig group spec is < 15 chars, *and cannot end in a digit*. Thus the trailing underscore
@@ -121,8 +121,8 @@ _cm_resolve_cl_context() {
     __cl_extif=$(CX_get ${_pfx}EXT_IF)
     quiet Q_gw_clients "$__cl" && __cl_isgw=true  # Needed for vif IP resolution conventions
 }
-_cm_resolve_gw_context() {
-    local _fn="_cm_resolve_gw_context" _pfx="$2"
+_cm_net_resolve_gw_context() {
+    local _fn="_cm_net_resolve_gw_context" _pfx="$2"
     unset __gw __gw_cut __gw_type __gw_mtu __gw_intif
     __gw="$1"
     # ifconfig group spec is < 15 chars, *and cannot end in a digit*. Thus the trailing underscore
@@ -136,8 +136,8 @@ _cm_resolve_gw_context() {
 # Assigns upward scoped $__net -> a single tap, epair, or IPv4. Required $1: C_TAPS|C_EPAIRS|C_IPS
 # Required $2: Place to start the search [tap0|epai0|IPv4addr]. Optional $3: The RT_CTX context
 # assignment. If no/blank $3, a free tap|epair|IPv4 is assigned to __net, and added to the cache
-_cm_resolve_net_assignment() {
-    local _fn="_cm_resolve_net_assignment" _cache="$1" _start="$2" _assigned="$3"
+_cm_net_resolve_assignment() {
+    local _fn="_cm_net_resolve_assignment" _cache="$1" _start="$2" _assigned="$3"
     unset __net  # A single variable serves every call. The previous result must never linger
 
     # Already populated. Nothing to search for
@@ -148,8 +148,8 @@ _cm_resolve_net_assignment() {
     # Query (returns fast if already cached), search, and then append the result
     Q_cache $_cache || return $(THROW $?)
     case $_cache in
-        C_TAPS)   __net=$(U_free_taps   $_start 1 "$C_TAPS")   ;;
-        C_EPAIRS) __net=$(U_free_epairs $_start 1 "$C_EPAIRS") ;;
+        C_TAPS)   __net=$(U_free_ifaces $_start 1 "$C_TAPS")   ;;
+        C_EPAIRS) __net=$(U_free_ifaces $_start 1 "$C_EPAIRS") ;;
         C_IPS)    __net=$(U_free_ips    $_start 1 "$C_IPS")    ;;
         *) return $(THROW 7 _dev_arg_bad "$_cache") ;;
     esac
@@ -162,8 +162,8 @@ _cm_resolve_net_assignment() {
 # The design of this function is to resolve the appropriate variables for all the combinations of
 # cl/gw TYPE ; cl ipv4 ; and account for host handling. The presence of certain varibles is the
 # indication that an associated _cmd should be constructed, which finalizes in loop at the end.
-CM_vif_cmds() {
-    local _fn="CM_vif_cmds" _cmds_network_vif _ip1= _mtu= _mtu_mod= __net=
+_cm_net_vif_cmds() {
+    local _fn="_cm_net_vif_cmds" _cmds_network_vif _ip1= _mtu= _mtu_mod= __net=
     local _vif= _cl_vif= _cl_grp= _cl_j_mod= _cl_ip= _cl_rt=
     local _vif_mk= _gw_vif= _gw_grp= _gw_j_mod= _gw_ip= _vif=
 
@@ -208,7 +208,7 @@ CM_vif_cmds() {
             case $__cl_ipv4 in
                 ''|none) : ;;  # Nothing to do
                 auto|DHCP)
-                    _cm_resolve_net_assignment C_IPS 10.$_ip1.1.1/30 || return $(THROW $?)
+                    _cm_net_resolve_assignment C_IPS 10.$_ip1.1.1/30 || return $(THROW $?)
                     _gw_ip=$__net
                 ;;
                 * ) _gw_ip=${__cl_ipv4%.*/*}.1/${__cl_ipv4#*/}  ;;
@@ -216,7 +216,7 @@ CM_vif_cmds() {
         ;;
         JAIL:JAIL|HOST:JAIL)
             # The cl might already have its epair in RT_CTX: EXT_IF (without the a/b designation)
-            _cm_resolve_net_assignment C_EPAIRS epair0 "${__cl_extif%[ab]}" || return $(THROW $?)
+            _cm_net_resolve_assignment C_EPAIRS epair0 "${__cl_extif%[ab]}" || return $(THROW $?)
             _vif=$__net
             _cl_vif=${_vif}b
             _gw_vif=${_vif}a
@@ -231,14 +231,14 @@ CM_vif_cmds() {
                 none|'') : # Nothing to do
                 ;;
                 auto)  # resolve available IPs and assign
-                    _cm_resolve_net_assignment C_IPS 10.$_ip1.1.1/30 || return $(THROW $?)
+                    _cm_net_resolve_assignment C_IPS 10.$_ip1.1.1/30 || return $(THROW $?)
                     _gw_ip=$__net
                     _cl_ip=${_gw_ip%.*/*}.2/${_gw_ip#*/}
                     _cl_grp="group STATIC_IP $_cl_grp"
                     _cl_rt=${_gw_ip%/*}  # Default gateway
                 ;;
                 DHCP)  # Resolve gw IP, tag cl with ifconfig group. (This isnt really recommended)
-                    _cm_resolve_net_assignment C_IPS 10.$_ip1.1.1/30 || return $(THROW $?)
+                    _cm_net_resolve_assignment C_IPS 10.$_ip1.1.1/30 || return $(THROW $?)
                     _gw_ip=$__net
                     _cl_grp="group DHCLIENT $_cl_grp"
                 ;;
@@ -268,11 +268,11 @@ CM_vif_cmds() {
 }
 
 # Full composition of the network stack commands for a single cell, and between its gw and clients.
-# Dynamically scoped variables are used with _cm_resolve_cl/gw_context() to avoid drilling.
+# Dynamically scoped variables are used with _cm_net_resolve_cl/gw_context() to avoid drilling.
 CM_network_construction_cmds() {
     local _fn="CM_network_construction_cmds" _cell="$1" _pfx="$2" _clients _client
 
-    # Dynamically scoped variables defined in `_cm_resolve_gw/cl_context`,
+    # Dynamically scoped variables defined in `_cm_net_resolve_gw/cl_context`,
     # for local sibling functions
     local __cl __cl_cut __cl_type __cl_ipv4 __cl_mtu __cl_gw __cl_extif __cl_isgw
     local __gw __gw_cut __gw_type __gw_mtu __gw_intif
@@ -281,14 +281,14 @@ CM_network_construction_cmds() {
     A_pfx "$_pfx" || return $(THROW $?)
 
     # Set all necessary context elements
-    _cm_resolve_cl_context $_cell $_pfx  # Downward scoped client variables
-    _clients=$(Q_gw_clients "$_cell")    # List of clients that rely on cell as gateway
-    CX_unset "gw_"                       # Clean prefix. Ensures no stale values creep through
+    _cm_net_resolve_cl_context $_cell $_pfx  # Downward scoped client variables
+    _clients=$(Q_gw_clients "$_cell")        # List of clients that rely on cell as gateway
+    CX_unset "gw_"                           # Clean prefix. Ensures no stale values creep through
 
     # Commands that connect cell to its gateway. GW must be running && ctx.conf must be available
     if Q_is_cell_running $__cl_gw && CX_load_runtime $__cl_gw "gw_" ; then
-        _cm_resolve_gw_context $__cl_gw "gw_"  # Downward scoped gateway variables
-        CM_vif_cmds || PASS 254 || return $(THROW $?)   # 254: VM-to-VM, skipped
+        _cm_net_resolve_gw_context $__cl_gw "gw_"  # Downward scoped gateway variables
+        _cm_net_vif_cmds || PASS 254 || return $(THROW $?)   # 254: VM-to-VM, skipped
     fi
 
     # Commands that connect cell to its clients
@@ -298,10 +298,10 @@ CM_network_construction_cmds() {
         Q_is_cell_running $_client || continue
         CX_unset "cl_"
         CX_load_runtime $_client "cl_" || continue
-        _cm_resolve_cl_context "$_client" "cl_"
+        _cm_net_resolve_cl_context "$_client" "cl_"
         # gw_context must come after cl_, because a gw-VM resolves which INT_IF taps belongs to cl
-        _cm_resolve_gw_context $_cell $_pfx
-        CM_vif_cmds || PASS 254 || return $(THROW $?)   # 254: VM-to-VM, skipped
+        _cm_net_resolve_gw_context $_cell $_pfx
+        _cm_net_vif_cmds || PASS 254 || return $(THROW $?)   # 254: VM-to-VM, skipped
     done
 }
 
@@ -313,8 +313,8 @@ CM_network_construction_cmds() {
 
 # Return the least-stale snapshot possible. This could be an existing snapshot with no changes,
 # or it might be necessary to create a temporary snapshot. But dont snap a running rootenv.
-_cm_resolve_snapname_rootenv() {
-    local _fn="_cm_resolve_snapname_rootenv" _dset="$1" _rootenv="${1##*/}"
+_cm_snapname_resolve_rootenv() {
+    local _fn="_cm_snapname_resolve_rootenv" _dset="$1" _rootenv="${1##*/}"
     local _rootsnaps _psmod _lstart _line _snap _creation _crea_unix _written
 
     # Try existing C_SNAPSHOTS. If unavail, grab _dset snaps. Then rev order for while/read loop
@@ -350,8 +350,8 @@ EOF
 
 # Return the least-stale snapshot possible. This could be an existing snapshot with no changes,
 # or it might be necessary to create a temporary snapshot.
-_cm_resolve_snapname_persist() {
-    local _fn="_cm_resolve_snapname_persist" _dset="$1" _persistsnaps _snap _written
+_cm_snapname_resolve_persist() {
+    local _fn="_cm_snapname_resolve_persist" _dset="$1" _persistsnaps _snap _written
 
     # Try existing C_SNAPSHOTS. If unavail, grab _dset snaps
     Q_cache C_SNAPSHOTS "$_dset" || return $(THROW $?)
@@ -384,7 +384,7 @@ CM_reclone_root_cmds() {
     CX_bootstrap_cell $_rootenv $_pfxloc || return $(THROW $? _text "< $_rootenv > bootstrap failed")
 
     # Use exit code to determine if a new snapshot is needed/possible, for most recent rootenv state
-    _snap=$(_cm_resolve_snapname_rootenv $(CX_get ${_pfxloc}R_DSET))
+    _snap=$(_cm_snapname_resolve_rootenv $(CX_get ${_pfxloc}R_DSET))
     case $? in
         0)  : ;;
         254) append _CMDS "zfs snapshot -o qb:ttl=1m $_snap" ;;
@@ -422,7 +422,7 @@ CM_reclone_persist_cmds() {
     CX_bootstrap_cell $_template $_pfxloc || return $(THROW $? _text "< $_template > bootstrap failed")
 
     # Use exit code to determine if a new snapshot is needed/possible, for most recent persist state
-    _snap=$(_cm_resolve_snapname_persist $(CX_get ${_pfxloc}P_DSET))
+    _snap=$(_cm_snapname_resolve_persist $(CX_get ${_pfxloc}P_DSET))
     case $? in
         0) : ;;
         254) append _CMDS "zfs snapshot -o qb:ttl=1m $_snap" ;;
@@ -452,14 +452,14 @@ CM_reclone_persist_cmds() {
 # piece, without mutating anything. Dynamically scoped variables are used to avoid drilling.
 
 # PCI slots are a shared counter. 0 is the hostbridge, and 29-31 are reserved: fbuf, xhci, lpc
-_cm_resolve_bhyve_slot() {
-    local _fn="_cm_resolve_bhyve_slot"
+_cm_bhyve_resolve_slot() {
+    local _fn="_cm_bhyve_resolve_slot"
     __slot=$(( __slot + 1 ))
     [ $__slot -le 28 ] || return $(THROW 1 $_fn)   # bhyve has no slot above 31. Never overflow
 }
 
-_cm_resolve_bhyve_cpu() {
-    local _fn="_cm_resolve_bhyve_cpu" _pfx="$2" _cpupin _hostcpu _vcpu=0
+_cm_bhyve_resolve_cpu() {
+    local _fn="_cm_bhyve_resolve_cpu" _pfx="$2" _cpupin _hostcpu _vcpu=0
     __bhy_cpu="-c $(CX_get ${_pfx}VCPUS)"
 
     # CPUPIN is a list of host CPUs. Each vCPU gets pinned to one of them, in the order listed.
@@ -468,14 +468,14 @@ _cm_resolve_bhyve_cpu() {
     _cpupin=$(CX_get ${_pfx}CPUPIN)
     case $_cpupin in ''|none) return 0 ;; esac
 
-    for _hostcpu in $(U_tr_comma_to_space "$_cpupin") ; do
+    for _hostcpu in $(U_comma_to_space "$_cpupin") ; do
         __bhy_pin="$__bhy_pin -p $_vcpu:$_hostcpu"
         _vcpu=$(( _vcpu + 1 ))
     done
 }
 
-_cm_resolve_bhyve_memory() {
-    local _fn="_cm_resolve_bhyve_memory" _pfx="$2"
+_cm_bhyve_resolve_memory() {
+    local _fn="_cm_bhyve_resolve_memory" _pfx="$2"
     __bhy_mem="-m $(CX_get ${_pfx}MEMSIZE)"
 
     # Wired memory is optional, except for passthru devices, which dont work without it
@@ -488,8 +488,8 @@ _cm_resolve_bhyve_memory() {
 
 # List the zvols under the persist dataset of a VM. A dispVM is recloned at prepare/release, so
 # its own might not exist yet (or be stale). Derive those from its template, with the new names
-_cm_resolve_bhyve_zvols() {
-    local _fn="_cm_resolve_bhyve_zvols" _cell="$1" _pfx="$2" _pfxloc="rbz_" _p_dset _src
+_cm_bhyve_resolve_zvols() {
+    local _fn="_cm_bhyve_resolve_zvols" _cell="$1" _pfx="$2" _pfxloc="rbz_" _p_dset _src
 
     _p_dset=$(CX_get ${_pfx}P_DSET)
     _src=$_p_dset
@@ -502,37 +502,37 @@ _cm_resolve_bhyve_zvols() {
     return 0
 }
 
-_cm_resolve_bhyve_disks() {
-    local _fn="_cm_resolve_bhyve_disks" _cell="$1" _pfx="$2" _zvols _vol
+_cm_bhyve_resolve_disks() {
+    local _fn="_cm_bhyve_resolve_disks" _cell="$1" _pfx="$2" _zvols _vol
 
     # Root zvol is always the first disk (boot)
-    _cm_resolve_bhyve_slot || return $(THROW $?)
+    _cm_bhyve_resolve_slot || return $(THROW $?)
     __bhy_devs="/dev/zvol/$(CX_get ${_pfx}R_DSET)"
     __bhy_blk="-s $__slot,virtio-blk,$__bhy_devs"
 
     # Every persist zvol is attached, not just the last one found
-    _zvols=$(_cm_resolve_bhyve_zvols $_cell $_pfx) || return $(THROW $?)
+    _zvols=$(_cm_bhyve_resolve_zvols $_cell $_pfx) || return $(THROW $?)
     for _vol in $_zvols ; do
-        _cm_resolve_bhyve_slot || return $(THROW $?)
+        _cm_bhyve_resolve_slot || return $(THROW $?)
         __bhy_blk="$__bhy_blk -s $__slot,virtio-blk,/dev/zvol/$_vol"
         __bhy_devs="$__bhy_devs /dev/zvol/$_vol"
     done
 
     # 9p shares a host directory with the VM, for file transfer
-    _cm_resolve_bhyve_slot || return $(THROW $?)
+    _cm_bhyve_resolve_slot || return $(THROW $?)
     __bhy_9p="-s $__slot,virtio-9p,xfer=$D_XFER/$_cell"
 }
 
 # BHYVE_CUSTM is passed along as the user wrote it, with one convenience: `-s #,<device>` asks
 # quBSD to fill in the next available slot, instead of the user guessing at a free one
-_cm_resolve_bhyve_custm() {
-    local _fn="_cm_resolve_bhyve_custm" _pfx="$2" _word
+_cm_bhyve_resolve_custm() {
+    local _fn="_cm_bhyve_resolve_custm" _pfx="$2" _word
 
     for _word in $(CX_get ${_pfx}BHYVE_CUSTM) ; do
         case $_word in
             none) return 0 ;;  # Not a real device, just a placeholder
             '#',*)
-                _cm_resolve_bhyve_slot || return $(THROW $?)
+                _cm_bhyve_resolve_slot || return $(THROW $?)
                 _word="$__slot${_word#?}"   # Swap the leading `#` for the slot number
             ;;
         esac
@@ -540,39 +540,39 @@ _cm_resolve_bhyve_custm() {
     done
 }
 
-_cm_resolve_bhyve_ppt() {
-    local _fn="_cm_resolve_bhyve_ppt" _pfx="$2" _ppt _pci
+_cm_bhyve_resolve_ppt() {
+    local _fn="_cm_bhyve_resolve_ppt" _pfx="$2" _ppt _pci
 
     _ppt=$(CX_get ${_pfx}PPT)
     case $_ppt in ''|none) return 0 ;; esac
 
     for _pci in $_ppt ; do
-        _cm_resolve_bhyve_slot || return $(THROW $?)
+        _cm_bhyve_resolve_slot || return $(THROW $?)
         __bhy_ppt="${__bhy_ppt:+$__bhy_ppt }-s $__slot,passthru,$_pci"
     done
 }
 
 # One virtio-net device for each tap. Slot order is what numbers the vtnet devices inside the
 # guest, so EXT_IF always comes first (vtnet0), then the client taps, then the extras
-_cm_resolve_bhyve_vtnet() {
-    local _fn="_cm_resolve_bhyve_vtnet" _pfx="$2" _taps _tap
+_cm_bhyve_resolve_vtnet() {
+    local _fn="_cm_bhyve_resolve_vtnet" _pfx="$2" _taps _tap
 
     _taps="$(CX_get ${_pfx}EXT_IF),$(CX_get ${_pfx}INT_IF),$(CX_get ${_pfx}AUX_IF)"
-    for _tap in $(U_tr_comma_to_space "$_taps") ; do
-        _cm_resolve_bhyve_slot || return $(THROW $?)
+    for _tap in $(U_comma_to_space "$_taps") ; do
+        _cm_bhyve_resolve_slot || return $(THROW $?)
         __bhy_net="${__bhy_net:+$__bhy_net }-s $__slot,virtio-net,${_tap##*_}"  # Drop <client>_
     done
 }
 
 # VNC is a framebuffer and tablet (accurate mouse), on the first unused localhost port from 5900
-_cm_resolve_bhyve_fbuf() {
-    local _fn="_cm_resolve_bhyve_fbuf" _pfx="$2" _used _port=5900
+_cm_bhyve_resolve_fbuf() {
+    local _fn="_cm_bhyve_resolve_fbuf" _pfx="$2" _used _port=5900
 
     U_is_true "$(CX_get ${_pfx}VNC)" || return 0
 
     # Ports must be matched as whole words, or else 5900 hides inside of 59000
     _used=$(hush sockstat -P tcp | awk '{print $6}' | sed -En "s/.*:([0-9]+)\$/\1/p")
-    while U_echo_grep -q "$_used" "$_port" ; do
+    while U_is_in_list "$_port" "$_used" ; do
         _port=$(( _port + 1 ))
         [ $_port -lt 6000 ] || return $(THROW 1 $_fn)
     done
@@ -582,8 +582,8 @@ _cm_resolve_bhyve_fbuf() {
 
 # tmux provides the terminal that `com1,stdio` needs, and a session for the user to attach to.
 # With multiple args, tmux execs bhyve directly, and [-P -F] prints its pid, for the trapdoor
-_cm_resolve_bhyve_console() {
-    local _fn="_cm_resolve_bhyve_console" _cell="$1" _pfx="$2"
+_cm_bhyve_resolve_console() {
+    local _fn="_cm_bhyve_resolve_console" _cell="$1" _pfx="$2"
 
     U_is_true "$(CX_get ${_pfx}TMUX)" || return 0
 
@@ -601,7 +601,7 @@ _cm_resolve_bhyve_console() {
 CM_bhyve_launch_cmds() {
     local _fn="CM_bhyve_launch_cmds" _cell="$1" _pfx="$2" _bhopts _hostbrg _boot
 
-    # Dynamically scoped variables defined in `_cm_resolve_bhyve_*`, for local sibling functions
+    # Dynamically scoped variables defined in `_cm_bhyve_resolve_*`, for local sibling functions
     local __slot=0 __bhy_cpu= __bhy_pin= __bhy_mem= __bhy_wire= __bhy_blk= __bhy_devs= __bhy_9p=
     local __bhy_custm= __bhy_ppt= __bhy_net= __bhy_fbuf= __bhy_com= __bhy_tmux=
 
@@ -609,14 +609,14 @@ CM_bhyve_launch_cmds() {
     A_pfx "$_pfx" || return $(THROW $?)
 
     # Order matters for anything that takes a PCI slot. It's the same order the guest will see
-    _cm_resolve_bhyve_cpu     $_cell $_pfx
-    _cm_resolve_bhyve_memory  $_cell $_pfx
-    _cm_resolve_bhyve_disks   $_cell $_pfx || return $(THROW $?)
-    _cm_resolve_bhyve_custm   $_cell $_pfx || return $(THROW $?)
-    _cm_resolve_bhyve_ppt     $_cell $_pfx || return $(THROW $?)
-    _cm_resolve_bhyve_vtnet   $_cell $_pfx || return $(THROW $?)
-    _cm_resolve_bhyve_fbuf    $_cell $_pfx || return $(THROW $?)
-    _cm_resolve_bhyve_console $_cell $_pfx || return $(THROW $?)
+    _cm_bhyve_resolve_cpu     $_cell $_pfx
+    _cm_bhyve_resolve_memory  $_cell $_pfx
+    _cm_bhyve_resolve_disks   $_cell $_pfx || return $(THROW $?)
+    _cm_bhyve_resolve_custm   $_cell $_pfx || return $(THROW $?)
+    _cm_bhyve_resolve_ppt     $_cell $_pfx || return $(THROW $?)
+    _cm_bhyve_resolve_vtnet   $_cell $_pfx || return $(THROW $?)
+    _cm_bhyve_resolve_fbuf    $_cell $_pfx || return $(THROW $?)
+    _cm_bhyve_resolve_console $_cell $_pfx || return $(THROW $?)
 
     # Static options. Hostbridge follows the CPU vendor, and quBSD VMs always boot via UEFI
     _bhopts=$(CX_get ${_pfx}BHYVEOPTS)
@@ -640,7 +640,7 @@ CM_bhyve_launch_cmds() {
 CM_bhyve_tap_cmds() {
     local _fn="CM_bhyve_tap_cmds" _cell="$1" _pfx="$2"
     local _gw _clients _client _count _tap _ext_if="" _int_if="" _aux_if=""
-    local __net  # Upward scoped from _cm_resolve_net_assignment
+    local __net  # Upward scoped from _cm_net_resolve_assignment
     A_args_set 1 "$_cell" || return $(THROW $?)
     A_pfx "$_pfx" || return $(THROW $?)
 
@@ -652,18 +652,18 @@ CM_bhyve_tap_cmds() {
     # collide. A key which is already populated (as when qb-start wrote the RT_CTX) is left alone
     case $_gw in
         ''|none) : ;;  # No gateway, no EXT_IF
-        *)  _cm_resolve_net_assignment C_TAPS tap0 "$(CX_get ${_pfx}EXT_IF)" || return $(THROW $?)
+        *)  _cm_net_resolve_assignment C_TAPS tap0 "$(CX_get ${_pfx}EXT_IF)" || return $(THROW $?)
             _ext_if=$__net
         ;;
     esac
     _int_if=$(CX_get ${_pfx}INT_IF)
     [ "$_int_if" ] || for _client in $_clients ; do
-        _cm_resolve_net_assignment C_TAPS tap0 || return $(THROW $?)
+        _cm_net_resolve_assignment C_TAPS tap0 || return $(THROW $?)
         _int_if="${_int_if:+$_int_if,}${_client}_$__net"
     done
     _aux_if=$(CX_get ${_pfx}AUX_IF)
     [ "$_aux_if" ] || while [ "${_count:-0}" -gt 0 ] ; do
-        _cm_resolve_net_assignment C_TAPS tap0 || return $(THROW $?)
+        _cm_net_resolve_assignment C_TAPS tap0 || return $(THROW $?)
         _aux_if="${_aux_if:+$_aux_if,}$__net"
         _count=$(( _count - 1 ))
     done
@@ -676,7 +676,7 @@ CM_bhyve_tap_cmds() {
     [ "$_aux_if" ] && append _CMDS "CX_runtime_upsert $_cell AUX_IF $_aux_if"
 
     # Create them in the same order that they'll be attached to the VM
-    for _tap in $(U_tr_comma_to_space "$_ext_if,$_int_if,$_aux_if") ; do
+    for _tap in $(U_comma_to_space "$_ext_if,$_int_if,$_aux_if") ; do
         append _CMDS "quiet ifconfig ${_tap##*_} create"  # Noisy command. Quiet
     done
     return 0
@@ -715,7 +715,7 @@ CM_bhyve_ppt_return_cmds() {
     _boot=$(hush kenv -q pptdevs ; hush kenv -q pptdevs2 ; hush kenv -q pptdevs3)
 
     for _pci in $_ppt ; do
-        U_echo_grep -q "$_boot" "$_pci" && continue
+        U_is_in_list "$_pci" "$_boot" && continue
         _sel="pci$(echo $_pci | tr '/' ':')"   # pciconf/devctl selector format
         _drv=$(hush pciconf -l $_sel | sed -En "s/^([^@]+)@.*/\1/p")
         case $_drv in
@@ -824,8 +824,8 @@ CM_bhyve_dataset_cmds() {
     # By convention, the zvol named `persist` holds the overlay, and is the one that host mounts.
     # (Encrypted persist isnt handled for VMs yet. There is no `zfs mount -l` equivalent here)
     _persist=$_p_dset/persist
-    _zvols=$(_cm_resolve_bhyve_zvols $_cell $_pfx) || return $(THROW $?)
-    _has=$(U_echo_grep "$_zvols" "$_persist")     # VM will have one (after any reclone)
+    _zvols=$(_cm_bhyve_resolve_zvols $_cell $_pfx) || return $(THROW $?)
+    _has=$(U_find_in_list "$_persist" "$_zvols")  # VM will have one (after any reclone)
     _now=$(hush zfs list -Ho name $_persist)    # One exists at this moment
 
     # Host must let go of the zvol before bhyve can have it, and before a disp can destroy it

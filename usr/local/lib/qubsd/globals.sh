@@ -90,5 +90,12 @@ readonly CACHE="C_CELLS,C_DATASETS,C_EPAIRS,C_IPS,C_JAILS,C_NCPU,C_QCONFS,C_SNAP
 readonly DSET_PROPS="name,mountpoint,mounted,origin,encryption"
 readonly SNAP_PROPS="name,written,creation,qb:ttl,clones"
 
+# User env switches, [true|false] in any case. Not readonly: these are only the defaults.
+# common.sh sanitizes the values once the libraries are loaded
+: ${QB_DRY_RUN:=false}  # Do not execute, just print commands to the console
+: ${QB_VERBOSE:=false}  # Print commands to console before running them
+: ${QB_QUIET:=false}    # Prevent stout printing of $ERR
+: ${QB_TRACE:=false}    # Print full function stack trace to stdout on FATAL
+
 set +a
 

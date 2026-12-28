@@ -29,7 +29,7 @@ parse_args() {
     # Resolve the source of each column just once, instead of at every cell of every refresh.
     # PARAMS are read from the cell context. Anything else must have a _retrieve_stat_<column>
     for _col in $_COLS ; do
-        if U_echo_grep -qd , "$PARAMS_BASE" "$_col" ; then
+        if U_is_in_list "$_col" "$PARAMS_BASE" , ; then
             _GETTERS="$_GETTERS $_col"
         else
             _func="_retrieve_stat_$(U_to_lower $_col)"
@@ -85,7 +85,7 @@ query_procs() {
 # instead of two for each cell. Same idea as `Q_cache C_DATASETS` with no items
 query_zfs_usage() {
     local _fn="query_zfs_usage" _parent="$1"
-    case " $_ZPARENTS " in *" $_parent "*) return 0 ;; esac  # No need to re-query
+    U_is_in_list "$_parent" "$_ZPARENTS" && return 0  # No need to re-query
     _ZPARENTS="$_ZPARENTS $_parent"
     append _ZUSAGE "$(hush zfs list -Hpr -o name,used,usedbysnapshots $_parent)"
     return 0
@@ -267,8 +267,8 @@ print_data() {
 main() {
     local _fn="main"
 
-    # ^C is the normal way out of qb-stat, so a signal exits 0 instead of trap_init's default of 1
-    trap_init
+    # ^C is the normal way out of qb-stat. A signal exits 0, instead of OP_trap_init's default of 1
+    OP_trap_init
     trap 'exit 0' HUP INT TERM QUIT
 
     parse_args "$@" || return $(THROW $?)

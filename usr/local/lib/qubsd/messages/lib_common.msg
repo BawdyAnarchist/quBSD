@@ -22,6 +22,10 @@ DEVEL: Missing argument/value < %s > in function call
 DEVEL: Invalid variable name < %s > passed to function for assignment
 /END/
 
+:_dev_env_bad:
+DEVEL: Env variable < %s > set to invalid value
+/END/
+
 
 ################################################################################
 ###########################  GENERAL SHARED ERRORS  ############################
@@ -49,5 +53,9 @@ Options: [%s] are mutually exclusive
 
 :_var_bad:
 DEVEL: Invalid variable name < %s > passed to function for assignment
+/END/
+
+:_env_bad:
+Env variable < %s > must be [true|false]
 /END/
 

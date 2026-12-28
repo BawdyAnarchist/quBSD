@@ -58,7 +58,7 @@ V_param_cpupin() {
     [ "$_cell" ] || return $(THROW 109 no_cellname "$_param")  # CPUPIN level 2+ requires a _cell
 
     # VCPUS (if provided) should match the integer count
-    for _cpu in $(U_tr_comma_to_space "$_value") ; do _count=$(( _count + 1 )) ; done
+    for _cpu in $(U_comma_to_space "$_value") ; do _count=$(( _count + 1 )) ; done
     _vcpus=$(CX_get ${_pfx}VCPUS)
     case $_vcpus in
         ''|none) ;;  # Nothing to compare against. Do not error for that
