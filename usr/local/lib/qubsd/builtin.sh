@@ -38,7 +38,7 @@
 # _CMDS are constructed to separate commands by lines, not semicolons. Thus, each line can be
 # read with some combo of: printed/executed; while preserving and printing any failure lines.
 execute_commands() {
-    local _fn="execute_commands" _xc_commands="$1" _xc_cmd= _xc_line=1 _xc_lines=
+    local _fn="execute_commands" _xc_commands="$1" _xc_cmd=
 
     # Sanitize env vars again, this time with DEVEL error
     A_bool_tf "$QB_DRY_RUN" || return $(THROW 6 _dev_env_bad QB_DRY_RUN)
@@ -46,12 +46,21 @@ execute_commands() {
 
     [ -z "$_xc_commands" ] && return 0  # No commands is not necessarily an error state
 
-    # Use index to execute lines. `while read` creates a subshell, which borks tty on user input
-    _xc_lines=$(printf '%s\n' "$_xc_commands" | wc -l)
-    while [ "$_xc_line" -le "$_xc_lines" ] ; do
-        _xc_cmd=$(printf '%s\n' "$_xc_commands" | sed -n "${_xc_line}p")
-        _execute_command || return $(THROW 10 _text "Failed command (exit $?): $_xc_cmd")
-        _xc_line=$(( _xc_line + 1 ))
+    # Take the oldest line off the stack each pass. `while read` isnt used, because it creates a
+    # subshell, which borks tty on user input
+    while : ; do
+        _xc_cmd="${_xc_commands%%"$NL"*}"
+
+        # Keep main script syntax clean while allowing for global debugging tools
+        U_is_true "$QB_DRY_RUN" && printf "  # %s\n" "$_xc_cmd" && continue
+        U_is_true "$QB_VERBOSE" && printf "  # %s\n" "$_xc_cmd"
+
+        # Run the command, prepare the next line (or return)
+        eval "$_xc_cmd" || return $(THROW 10 _text "Failed command (exit $?): $_xc_cmd")
+        case "$_xc_commands" in
+            *"$NL"*) _xc_commands="${_xc_commands#*"$NL"}" ;;
+            *) return 0 ;;  # That was the last line
+        esac
     done
 }
 
@@ -66,13 +75,6 @@ execute_trap() {
         eval "$_trap_cmd"
     done
     return 0
-}
-
-# Keeps main script execution syntax clean while allowing for global debug tools
-_execute_command() {
-    U_is_true "$QB_DRY_RUN" && { printf "  # %s\n" "$_xc_cmd" ; return 0 ;}
-    U_is_true "$QB_VERBOSE" && printf "  # %s\n" "$_xc_cmd"
-    eval "$_xc_cmd"
 }
 
 ######################################  COMMAND COMPOSITION   ######################################
@@ -171,17 +173,16 @@ PASS() {
     [ -z "$1" ] && return $RC  # In some cases, $1 could be blank. Passthru error code in that case
     [ "$1" = "-c" ] && { _c=true ; shift ;}
 
-    case ",$1," in
-        *",$RC,"*) [ "$_c" ] && clear_err ; return 0  ;;
-        *) return $RC ;;
-    esac # RC intentionally left as a global so that callers retain flexibility.
+    U_is_in_list "$RC" "$1" , || return $RC
+    [ "$_c" ] && clear_err
+    return 0  # RC intentionally left as a global so that callers retain flexibility.
 }
 
 # Force return 0, even on failure, allowing the execution engine to continue without THROWing.
-# Usage: `append _CMDS "TRY <command>`
+# Usage: `append _CMDS "TRY <command>"`
 TRY() { "$@" ; return 0 ;}
 
-###################################  OUTPUT AND MESSAGE CONTROL  ####################################
+###################################  OUTPUT AND MESSAGE CONTROL  ###################################
 
 # Strong control over stdout/stderr suppression. Prepend these to noisy commands.
 hush() { "$@" 2>/dev/null ;}        # Suppress errors from stdout, $ERR still written
@@ -277,7 +278,7 @@ _get_msg() {
 # open file descriptors to communicate through subshells, or switch on detailed debug logs. Care
 # must be taken to close file descriptors on exec-like commands (daemon, jexec), to prevent leakage
 # between what should be a containerized process, and quBSD operating directly on the host.
-# REQUIRED global.sh: $FD_PROBE , $FD_DEBUG , $FD_CLOSE (for simplified FD closing later)
+# REQUIRED globals.sh: $FD_PROBE , $FD_DEBUG , $FD_CLOSE (for simplified FD closing later)
 
 ##########################################  STDOUT TOOLS  ##########################################
 
