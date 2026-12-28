@@ -1,5 +1,7 @@
 #!/bin/sh
 
+# These tools operate on syntax alone. They're context unaware, and perform convenience operations.
+
 
 ####################################################################################################
 #########################################  SINGLE VALUES  ##########################################

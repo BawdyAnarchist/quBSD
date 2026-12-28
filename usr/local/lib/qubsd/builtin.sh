@@ -46,22 +46,19 @@ execute_commands() {
 
     [ -z "$_xc_commands" ] && return 0  # No commands is not necessarily an error state
 
-    # Take the oldest line off the stack each pass. `while read` isnt used, because it creates a
-    # subshell, which borks tty on user input
-    while : ; do
+    # Loop over the commands until there are none left
+    _xc_commands="$_xc_commands$NL"  # Every line now ends with NL. Empty means the last one ran
+    while [ "$_xc_commands" ] ; do
         _xc_cmd="${_xc_commands%%"$NL"*}"
+        _xc_commands="${_xc_commands#*"$NL"}"
 
         # Keep main script syntax clean while allowing for global debugging tools
         U_is_true "$QB_DRY_RUN" && printf "  # %s\n" "$_xc_cmd" && continue
         U_is_true "$QB_VERBOSE" && printf "  # %s\n" "$_xc_cmd"
 
-        # Run the command, prepare the next line (or return)
         eval "$_xc_cmd" || return $(THROW 10 _text "Failed command (exit $?): $_xc_cmd")
-        case "$_xc_commands" in
-            *"$NL"*) _xc_commands="${_xc_commands#*"$NL"}" ;;
-            *) return 0 ;;  # That was the last line
-        esac
     done
+    return 0
 }
 
 # Run the TRAP stack: newest entry first, every entry runs, QB_DRY_RUN does not apply.

@@ -298,7 +298,6 @@ Q_mtu_extif() {
     hush ifconfig -j "$1" -ag EXT_IF | sed -En "s/.*[[:space:]]mtu ([0-9]+).*/\1/p"
 }
 
-
 ##########################################  X11 QUERIES  ###########################################
 
 Q_net_active_xid() {
