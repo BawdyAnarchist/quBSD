@@ -3,8 +3,8 @@
 # Pure syntax. Context unaware. Primary concern is to guarantee safety. For some params, the
 # basic syntax check might not cover all possibilities. Use validate.sh to close those gaps.
 
-assert_args_set() {
-    local _fn="assert_args_set"
+A_args_set() {
+    local _fn="A_args_set"
     local _require="$1" ; shift
     local _count="$#" _i=1 _arg
 
@@ -18,19 +18,19 @@ assert_args_set() {
     return 0
 }
 
-assert_bareword() {
-    local _fn="assert_bareword"
+A_bareword() {
+    local _fn="A_bareword"
     case "$1" in    # alnum, dash, underscore, period, slash; no leading dash
         ''|-*|*[!A-Za-z0-9/._-]*) return $(THROW 41 $_fn) ;;
     esac
 }
 
-assert_bhyveopts() {
-    local _fn="assert_bhyveopts" _val="$1"
+A_bhyveopts() {
+    local _fn="A_bhyveopts" _val="$1"
     _val=${_val#-}   # Remove the leading dash
 
     # Only includes bhyve opts with no argument
-    u_is_match "$_val" '^[AaCDeHhPSuWwxY]+$' || return $(THROW 43 $_fn,chars)
+    U_is_match "$_val" '^[AaCDeHhPSuWwxY]+$' || return $(THROW 43 $_fn,chars)
 
     # No duplicate characters
     [ "$(echo "$_val" | fold -w1 | sort | uniq -d | wc -l)" -gt 0 ] && return $(THROW 43 $_fn,duplicate)
@@ -39,103 +39,103 @@ assert_bhyveopts() {
 }
 
 # Impossible to fully assert bhyve_custm parameter user inputs. But some guarantees can be provided
-assert_bhyve_custm() {
-    local _fn="assert_bhyve_custm" _val="$1"
-    u_is_match "$_val" '^[a-zA-Z0-9 #/_:,.=+-]*$' || return $(THROW 42 $_fn)
+A_bhyve_custm() {
+    local _fn="A_bhyve_custm" _val="$1"
+    U_is_match "$_val" '^[a-zA-Z0-9 #/_:,.=+-]*$' || return $(THROW 42 $_fn)
 }
 
-assert_bool_tf() {
-    local _fn="assert_bool_tf"
+A_bool_tf() {
+    local _fn="A_bool_tf"
     case $1 in [Tt][Rr][Uu][Ee]|[Ff][Aa][Ll][Ss][Ee]) return 0 ;; esac
     return $(THROW 44 $_fn)
 }
 
-assert_bytesize() {
-    local _fn="assert_bytesize"
-    u_is_match "$1" "^[[:digit:]]+(T|t|G|g|M|m|K|k)\$" || return $(THROW 45 $_fn)
+A_bytesize() {
+    local _fn="A_bytesize"
+    U_is_match "$1" "^[[:digit:]]+(T|t|G|g|M|m|K|k)\$" || return $(THROW 45 $_fn)
 }
 
-assert_cellname() {
-    local _fn="assert_cellname" _val="$1"
+A_cellname() {
+    local _fn="A_cellname" _val="$1"
     # Jail must start with :alnum: and afterwards, have only _ or - as special chars
-    u_is_match "$_val" '^[[:alnum:]]([-_[:alnum:]])*[[:alnum:]]$' \
-        && ! u_is_match "$_val" '(--|-_|_-|__)' || return $(THROW 46 $_fn "$_val")
+    U_is_match "$_val" '^[[:alnum:]]([-_[:alnum:]])*[[:alnum:]]$' \
+        && ! U_is_match "$_val" '(--|-_|_-|__)' || return $(THROW 46 $_fn "$_val")
 
     case $_val in
         none|qubsd) return $(THROW 46 $_fn,reserved) ;;
     esac
 }
 
-assert_cellname_new() {
-    local _fn="assert_cellname_new" _val="$1"
+A_cellname_new() {
+    local _fn="A_cellname_new" _val="$1"
 
     # Trigger words that shouldn't be used
     case $_val in
-        none|qubsd|host) return $(THROW 47 assert_cellname,reserved)
+        none|qubsd|host) return $(THROW 47 A_cellname,reserved)
     esac
 
     # Jail must start with :alnum: and afterwards, have only _ or - as special chars
-    u_is_match "$_val" '^[[:alnum:]]([-_[:alnum:]])*[[:alnum:]]$' \
-        && ! u_is_match "$_val" '(--|-_|_-|__)' || return $(THROW 47 assert_cellname "$_val")
+    U_is_match "$_val" '^[[:alnum:]]([-_[:alnum:]])*[[:alnum:]]$' \
+        && ! U_is_match "$_val" '(--|-_|_-|__)' || return $(THROW 47 A_cellname "$_val")
 }
 
-assert_class() {
-    local _fn="assert_class"
+A_class() {
+    local _fn="A_class"
     case $1 in
         rootjail|appjail|dispjail|rootVM|appVM|dispVM|host) return 0 ;;
         *)  return $(THROW 48 $_fn "rootjail|appjail|dispjail|rootVM|appVM|dispVM|host)")
     esac
 }
 
-assert_cpupin() {
-    local _fn="assert_cpupin" _cpu _seen=
-    u_is_match "$1" '^,?[0-9]+(,[0-9]+)*,?$' || return $(THROW 49 $_fn)
+A_cpupin() {
+    local _fn="A_cpupin" _cpu _seen=
+    U_is_match "$1" '^,?[0-9]+(,[0-9]+)*,?$' || return $(THROW 49 $_fn)
 
     # No CPU can be listed twice
-    for _cpu in $(u_tr_comma_to_space "$1") ; do
+    for _cpu in $(U_tr_comma_to_space "$1") ; do
         case " $_seen " in *" $_cpu "*) return $(THROW 49 $_fn,duplicate "$1") ;; esac
         _seen="$_seen $_cpu"
     done
     return 0
 }
 
-assert_cpuset() {
-    local _fn="assert_cpuset"
+A_cpuset() {
+    local _fn="A_cpuset"
     # Test for negative numbers and dashes in the wrong place
-    u_is_match "$1" '^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$' || return $(THROW 50 $_fn)
+    U_is_match "$1" '^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$' || return $(THROW 50 $_fn)
     return 0
 }
 
-assert_dataset_name() {
-    local _fn="assert_dataset_name" _val="$1"
+A_dataset_name() {
+    local _fn="A_dataset_name" _val="$1"
 
-    u_is_match "$_val" "^[a-zA-Z][a-zA-Z0-9_.:-]*(/[a-zA-Z0-9_.:-]+)*$" \
+    U_is_match "$_val" "^[a-zA-Z][a-zA-Z0-9_.:-]*(/[a-zA-Z0-9_.:-]+)*$" \
         || return $(THROW 51 $_fn)
     return 0
 }
 
-assert_devfs_rule() {
-    local _fn="assert_devfs_rule"
-    assert_int_comparison -g 0 -v "$1" || return $(THROW 52 $_fn)
+A_devfs_rule() {
+    local _fn="A_devfs_rule"
+    A_int_comparison -g 0 -v "$1" || return $(THROW 52 $_fn)
 }
 
-assert_integer() {
-    local _fn="assert_integer"
-    u_is_match "$1" '^(-[0-9]+|[0-9]+)$' || return $(THROW 54 $_fn)
+A_integer() {
+    local _fn="A_integer"
+    U_is_match "$1" '^(-[0-9]+|[0-9]+)$' || return $(THROW 54 $_fn)
 }
 
 # Checks that $1 is integer, and comparison boundaries are valid
 # Prefer this implementation because error reporting is vastly better than [ x -gt y ] inbuilt
 # NOTE: _G and _L are local -> an exception to conventions.sh; for _opt congruency and readability
-assert_int_comparison() {
-    local _fn="assert_int_comparison" _opt OPTARG OPTIND _val _g= _G= _l= _L= _v=
+A_int_comparison() {
+    local _fn="A_int_comparison" _opt OPTARG OPTIND _val _g= _G= _l= _L= _v=
 
     while getopts :g:G:l:L:v: _opt ; do case $_opt in
-        g) assert_integer "$OPTARG" && _g="$OPTARG" || return $(THROW $?) ;;
-        G) assert_integer "$OPTARG" && _G="$OPTARG" || return $(THROW $?) ;;
-        l) assert_integer "$OPTARG" && _l="$OPTARG" || return $(THROW $?) ;;
-        L) assert_integer "$OPTARG" && _L="$OPTARG" || return $(THROW $?) ;;
-        v) assert_integer "$OPTARG" && _v="$OPTARG" || return $(THROW $?) ;;
+        g) A_integer "$OPTARG" && _g="$OPTARG" || return $(THROW $?) ;;
+        G) A_integer "$OPTARG" && _G="$OPTARG" || return $(THROW $?) ;;
+        l) A_integer "$OPTARG" && _l="$OPTARG" || return $(THROW $?) ;;
+        L) A_integer "$OPTARG" && _L="$OPTARG" || return $(THROW $?) ;;
+        v) A_integer "$OPTARG" && _v="$OPTARG" || return $(THROW $?) ;;
         *) return $(THROW 7 _dev_opt_bad $OPTARG) ;;
     esac  ;  done  ;  shift $(( OPTIND - 1 ))
 
@@ -150,8 +150,8 @@ assert_int_comparison() {
 
 # Not as technically correct as a regex, but it's readable and functional
 # IP represented by the form: a0.a1.a2.a3/a4
-assert_ipv4() {
-    local _fn="assert_ipv4" _val="$1" _a0 _a1 _a2 _a3 _a4 _b1 _b2 _b3
+A_ipv4() {
+    local _fn="A_ipv4" _val="$1" _a0 _a1 _a2 _a3 _a4 _b1 _b2 _b3
 
     _a0=${_val%%.*.*.*/*}
     _a4=${_val##*.*.*.*/}
@@ -163,7 +163,7 @@ assert_ipv4() {
                 _a3=${_b3##*.*.*.}
 
     # Ensures that each number is in the proper range
-    u_is_match "$_val" \
+    U_is_match "$_val" \
         "^[[:digit:]]+\.[[:digit:]]+\.[[:digit:]]+\.[[:digit:]]+/[[:digit:]]+\$" \
         || return $(THROW 55 $_fn)
 
@@ -179,84 +179,84 @@ assert_ipv4() {
 }
 
 # Guarantee that $OPTARG is actually present (and not just another dash-option)
-assert_optarg() {
-    local _fn="assert_optarg"
+A_optarg() {
+    local _fn="A_optarg"
     [ -z "$OPTARG" ] && return $(THROW 56 $_fn)
     case $OPTARG in -*) return $(THROW 56 $_fn) ;; esac
     unset OPTARG  # Must unset, or stale value lingers (coz it's local-scoped)
 }
 
 # Ensures that $1 is part of the static PARAMS_ALL list
-assert_param() {
-    local _fn="assert_param"
-    u_is_match "$1" '^[A-Z0-9_]+$' || return $(THROW 57 $_fn "$1")
-    u_echo_grep -qd , "$PARAMS_ALL" "$1" || return $(THROW 57 $_fn "$1")
+A_param() {
+    local _fn="A_param"
+    U_is_match "$1" '^[A-Z0-9_]+$' || return $(THROW 57 $_fn "$1")
+    U_echo_grep -qd , "$PARAMS_ALL" "$1" || return $(THROW 57 $_fn "$1")
 }
 
-assert_params() {
-    local _fn="assert_params" _param=
+A_params() {
+    local _fn="A_params" _param=
 
-    for _param in $(u_tr_comma_to_space "$1") ; do
-        assert_param $_param || return $(THROW $?)
+    for _param in $(U_tr_comma_to_space "$1") ; do
+        A_param $_param || return $(THROW $?)
     done
 }
 
-assert_pass() {
-    local _fn="assert_pass" _val="$1"
-    u_is_match "$_val" '^[0-9][0-9,]*$' || return $(THROW 59 $_fn)
+A_pass() {
+    local _fn="A_pass" _val="$1"
+    U_is_match "$_val" '^[0-9][0-9,]*$' || return $(THROW 59 $_fn)
 }
 
-assert_pfx() {
-    local _fn="assert_pfx" _val="$1"
+A_pfx() {
+    local _fn="A_pfx" _val="$1"
     [ -z "$_val" ] && return $(THROW 7 _dev_arg_missing _pfx)  # _pfx is always required
-    u_is_match "$_val" "^[a-zA-Z_][a-zA-Z0-9_]*\$" || return $(THROW 60 $_fn)
+    U_is_match "$_val" "^[a-zA-Z_][a-zA-Z0-9_]*\$" || return $(THROW 60 $_fn)
 }
 
-assert_ppt() {
-    local _fn="assert_ppt"
-    u_is_match "$1" '^[0-9]+/[0-9]+/[0-9]+$' || return $(THROW 61 $_fn)
+A_ppt() {
+    local _fn="A_ppt"
+    U_is_match "$1" '^[0-9]+/[0-9]+/[0-9]+$' || return $(THROW 61 $_fn)
 }
 
-assert_ptype() {
-    local _fn="assert_ptype" _val="$1"
-    u_echo_grep -q "base BASE jail JAIL vm VM" "$_val" || return $(THROW 62 $_fn)
+A_ptype() {
+    local _fn="A_ptype" _val="$1"
+    U_echo_grep -q "base BASE jail JAIL vm VM" "$_val" || return $(THROW 62 $_fn)
 }
 
-assert_schg() {
-    local _fn="assert_schg"
+A_schg() {
+    local _fn="A_schg"
     case $1 in
         none|sys|all) return 0 ;;
         *) return $(THROW 63 $_fn) ;;
     esac
 }
 
-assert_seclvl() {
-    local _fn="assert_seclvl"
+A_seclvl() {
+    local _fn="A_seclvl"
     case $1 in
         none|-1|-0|0|1|2|3) return 0 ;;
         *) return $(THROW 64 $_fn) ;;
     esac
 }
 
-assert_taps() {
-    local _fn="assert_taps"
-    assert_int_comparison -g 0 -v "$1" || return $(THROW 65 $_fn)
+A_taps() {
+    local _fn="A_taps"
+    A_int_comparison -g 0 -v "$1" || return $(THROW 65 $_fn)
 }
 
-assert_time_format() {
-    local _fn="assert_time_format" _val="$1"
-    u_is_match "$_val" "^[1-9]+[0-9]*(s|m|H|D|W|Y)\$" || return $(THROW 66 $_fn "$_val")
+A_time_format() {
+    local _fn="A_time_format" _val="$1"
+    U_is_match "$_val" "^[1-9]+[0-9]*(s|m|H|D|W|Y)\$" || return $(THROW 66 $_fn "$_val")
 }
 
-assert_varname() {
-    local _fn="assert_varname" _varname="$1"
-    assert_args_set 1 "$1" || return $(THROW $?)
-    u_is_match "$_varname" '^[a-zA-Z_][a-zA-Z0-9_]*$' || return $(THROW 67 _var_bad "$_varname")
+A_varname() {
+    local _fn="A_varname" _varname="$1"
+    A_args_set 1 "$1" || return $(THROW $?)
+    U_is_match "$_varname" '^[a-zA-Z_][a-zA-Z0-9_]*$' || return $(THROW 67 _var_bad "$_varname")
     return 0
 }
 
-assert_vcpus() {
-    local _fn="assert_vcpus"
-    assert_int_comparison -G 0 -v "$1" || return $(THROW 68 $_fn)
+A_vcpus() {
+    local _fn="A_vcpus"
+    A_int_comparison -G 0 -v "$1" || return $(THROW 68 $_fn)
 }
 

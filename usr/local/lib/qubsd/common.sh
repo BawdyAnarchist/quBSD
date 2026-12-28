@@ -2,10 +2,10 @@
 
 # Declare global constants, then bootstrap libaries
 
-. /usr/local/lib/qubsd/constants.sh
+. /usr/local/lib/qubsd/globals.sh
 
 # Library Components
-. $QLIB/core.sh
+. $QLIB/builtin.sh
 . $QLIB/util.sh
 . $QLIB/assert.sh
 . $QLIB/query.sh

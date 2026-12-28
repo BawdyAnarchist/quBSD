@@ -11,8 +11,8 @@ compose_cleanup_commands() {
     append _CMDS "mkdir -p $D_RUNTM $D_QERR $D_QX11 $D_XFER $D_QTMP"
 
     # Get the base default mountpoint where EPHM cells would be created
-    _r_zfs=$(query_file_keyval R_ZFS $DEF_BASE)
-    _p_zfs=$(query_file_keyval P_ZFS $DEF_BASE)
+    _r_zfs=$(Q_file_keyval R_ZFS $DEF_BASE)
+    _p_zfs=$(Q_file_keyval P_ZFS $DEF_BASE)
 
     # Unmount EPHM datasets which may still be mounted
     for _mount in $(mount | awk '/EPHM/ {print $3}') ; do

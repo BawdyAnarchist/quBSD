@@ -1,21 +1,21 @@
-:_resolve_bhyve_slot:
+:_cm_resolve_bhyve_slot:
 VM has more devices than the PCI slots available to it (28).
   Reduce one or more of: persist zvols, BHYVE_CUSTM devices, PPT devices, or TAPS
 /END/
 
-:_resolve_bhyve_fbuf:
+:_cm_resolve_bhyve_fbuf:
 VNC is enabled, but no unused port was found in the range: 5900 to 5999
 /END/
 
-:_resolve_bhyve_console:
+:_cm_resolve_bhyve_console:
 A tmux session named < %s > already exists, and the VM console needs that name.
   If it's a leftover, remove it with:  tmux kill-session -t %s
 /END/
 
-:compose_bhyve_ppt_attach_cmds:
+:CM_bhyve_ppt_attach_cmds:
 PPT device < %s > was not found on this machine. See:  pciconf -l
 /END/
 
-:compose_reclone_persist_vm_cmds:
+:CM_reclone_persist_vm_cmds:
 Template < %s > has no persist dataset at < %s > for a dispVM to clone
 /END/

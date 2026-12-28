@@ -9,10 +9,10 @@
 # Start a cell immediately. This is different that placing a start command compositionally. Some
 # functions require that the cell be already started to get the relevant data (like jid).
 # Caller doesn't need context (type). Exit codes are passed along
-life_start_cell() {
-    local _fn="life_start_cell" _cell="$1" _type
-    assert_cellname "$_cell" || return $(THROW $?)
-    _type=$(query_cell_type $_cell) || return $(THROW $?)
+L_start_cell() {
+    local _fn="L_start_cell" _cell="$1" _type
+    A_cellname "$_cell" || return $(THROW $?)
+    _type=$(Q_cell_type $_cell) || return $(THROW $?)
 
     case $_type:$QB_DRY_RUN in
         JAIL:true) append _CMDS "jail -c $_cell" && return 0 ;;
@@ -27,13 +27,13 @@ life_start_cell() {
 }
 
 # Stop a cell. Same idea as above. Both return only after the cell was fully released
-life_stop_cell() {
-    local _fn="life_stop_cell" _cell="$1" _type
-    assert_cellname "$_cell" || return $(THROW $?)
-    _type=$(query_cell_type $_cell) || return $(THROW $?)
+L_stop_cell() {
+    local _fn="L_stop_cell" _cell="$1" _type
+    A_cellname "$_cell" || return $(THROW $?)
+    _type=$(Q_cell_type $_cell) || return $(THROW $?)
 
     # Do not attempt to stop a cell that's already off
-    is_cell_running $_cell || return 0
+    Q_is_cell_running $_cell || return 0
 
     case $_type:$QB_DRY_RUN in
         JAIL:true) append _CMDS "jail -r $_cell" && return 0 ;;
@@ -57,76 +57,76 @@ life_stop_cell() {
 # Each composes, then executes, its own _CMDS. All but prepare, expect a loaded runtime context.
 
 # Analog of exec.prepare. Runtime context, stale cleanup, and datasets handed over for launch
-life_bhyve_prepare() {
-    local _fn="life_bhyve_prepare" _cell="$1" _pfx="$2" _rt_ctx _owner
-    assert_cellname "$_cell" || return $(THROW $?)
-    assert_pfx "$_pfx" || return $(THROW $?)
+L_bhyve_prepare() {
+    local _fn="L_bhyve_prepare" _cell="$1" _pfx="$2" _rt_ctx _owner
+    A_cellname "$_cell" || return $(THROW $?)
+    A_pfx "$_pfx" || return $(THROW $?)
     unset _CMDS
 
     # Load any existing runtime to its own prefix, to see who owns it, and what it left behind.
     # Skip if bhyve is live, which only a DRY_RUN can reach. That runtime is anything but stale
     _rt_ctx=$D_RUNTM/$_cell/ctx.conf
-    ctx_unset "stl_"                  # Clean prefix. Ensures no stale values creep through
-    is_bhyve_ready $_cell || mute ctx_load_file $_rt_ctx "stl_"
-    _owner=$(ctx_get stl_OWNER)
+    CX_unset "stl_"                  # Clean prefix. Ensures no stale values creep through
+    Q_is_bhyve_ready $_cell || mute CX_load_file $_rt_ctx "stl_"
+    _owner=$(CX_get stl_OWNER)
 
     if [ "$_owner" = "qb" ] ; then
         # qb is coordinating, and has already written the runtime context that we should use
-        ctx_load_file $_rt_ctx $_pfx || return $(THROW $?)
+        CX_load_file $_rt_ctx $_pfx || return $(THROW $?)
     else
         # `exec` as owner is stale: a VM that died uncleanly (kill -9, host crash). Clear out
         # whatever it left on host. This also catches a vmm instance with no runtime at all
-        is_bhyve_ready $_cell || compose_bhyve_teardown_cmds $_cell "stl_" || return $(THROW $?)
+        Q_is_bhyve_ready $_cell || CM_bhyve_teardown_cmds $_cell "stl_" || return $(THROW $?)
 
         # p_dsets are cloned from rootenv, disps from their template. They might not yet exist
-        if is_dry_run ; then
+        if Q_is_dry_run ; then
             # DRY_RUN must never write. Bootstrap and validate in memory, leave RT_CTX alone
-            ctx_bootstrap_cell -l 3 -p 176,180 $_cell $_pfx \
+            CX_bootstrap_cell -l 3 -p 176,180 $_cell $_pfx \
                 || return $(THROW $? _text "Cell < $_cell > bootstrap failed")
         else
-            ctx_bootstrap_cell -l 3 -p 176,177,180,181 -r $_cell $_pfx || return $(THROW $?)
+            CX_bootstrap_cell -l 3 -p 176,177,180,181 -r $_cell $_pfx || return $(THROW $?)
         fi
     fi
 
     # Persist zvol goes from host to bhyve. Root (and disp persist) get their fresh clones
-    compose_bhyve_dataset_cmds online $_cell $_pfx || return $(THROW $?)
+    CM_bhyve_dataset_cmds online $_cell $_pfx || return $(THROW $?)
 
     [ "$_CMDS" ] || return 0   # A rootVM with nothing stale, has nothing to prepare
     execute_commands "$_CMDS" || return $(THROW $?)
 }
 
 # Analog of exec.prestart. Host devices that bhyve opens at launch, and the launch line itself
-life_bhyve_prestart() {
-    local _fn="life_bhyve_prestart" _cell="$1" _pfx="$2"
-    assert_cellname "$_cell" || return $(THROW $?)
-    assert_pfx "$_pfx" || return $(THROW $?)
+L_bhyve_prestart() {
+    local _fn="L_bhyve_prestart" _cell="$1" _pfx="$2"
+    A_cellname "$_cell" || return $(THROW $?)
+    A_pfx "$_pfx" || return $(THROW $?)
     unset _CMDS _BHYVE
 
     # Taps come first. The launch line cant be resolved until their names are known
-    compose_bhyve_tap_cmds $_cell $_pfx        || return $(THROW $?)
-    compose_bhyve_ppt_attach_cmds $_cell $_pfx || return $(THROW $?)
-    compose_bhyve_launch_cmds $_cell $_pfx     || return $(THROW $?)   # Sets _BHYVE
+    CM_bhyve_tap_cmds $_cell $_pfx        || return $(THROW $?)
+    CM_bhyve_ppt_attach_cmds $_cell $_pfx || return $(THROW $?)
+    CM_bhyve_launch_cmds $_cell $_pfx     || return $(THROW $?)   # Sets _BHYVE
 
     execute_commands "$_CMDS" || return $(THROW $?)
 }
 
 # Analog of exec.created. Host side of the network, for a VM whose devices are now initialized.
 # Callers shouldnt treat failure as fatal. Unlike a jail, the VM is up regardless
-life_bhyve_created() {
-    local _fn="life_bhyve_created" _cell="$1" _pfx="$2"
-    assert_cellname "$_cell" || return $(THROW $?)
-    assert_pfx "$_pfx" || return $(THROW $?)
+L_bhyve_created() {
+    local _fn="L_bhyve_created" _cell="$1" _pfx="$2"
+    A_cellname "$_cell" || return $(THROW $?)
+    A_pfx "$_pfx" || return $(THROW $?)
     unset _CMDS
 
     # C_JAILS/C_VMS were likely cached before this VM existed. It'd be skipped as a gateway
-    query_cache -r C_JAILS
-    query_cache -r C_VMS
+    Q_cache -r C_JAILS
+    Q_cache -r C_VMS
 
     # DRY_RUN never launched it. Pretend, so that the commands for its clients get printed too
-    is_dry_run && query_cache -a C_VMS "$_cell"
+    Q_is_dry_run && Q_cache -a C_VMS "$_cell"
 
     # Single unified network construction for cell, based on its config. (254: VM-to-VM, skipped)
-    compose_network_construction_cmds $_cell $_pfx || PASS 254 || return $(THROW $?)
+    CM_network_construction_cmds $_cell $_pfx || PASS 254 || return $(THROW $?)
 
     [ "$_CMDS" ] || return 0   # No gateway, and no running clients
     execute_commands "$_CMDS" || return $(THROW $?)
@@ -134,10 +134,10 @@ life_bhyve_created() {
 
 # Analog of exec.prestop, and of the stop itself. SIGTERM (ACPI) is only honored by some guests,
 # so the instance gets destroyed. bhyve then exits, and its trapdoor performs the release
-life_bhyve_prestop() {
-    local _fn="life_bhyve_prestop" _cell="$1" _pfx="$2"
-    assert_cellname "$_cell" || return $(THROW $?)
-    assert_pfx "$_pfx" || return $(THROW $?)
+L_bhyve_prestop() {
+    local _fn="L_bhyve_prestop" _cell="$1" _pfx="$2"
+    A_cellname "$_cell" || return $(THROW $?)
+    A_pfx "$_pfx" || return $(THROW $?)
     unset _CMDS
 
     [ -e "/dev/vmm/$_cell" ] && append _CMDS "hush bhyvectl --vm=$_cell --destroy || PASS 1"
@@ -148,21 +148,21 @@ life_bhyve_prestop() {
 
 # Analog of exec.release. Host returns to its resting state: no devices of the VM remain, root
 # is recloned, and persist is mounted on host again. It's repeatable, if it fails part way
-life_bhyve_release() {
-    local _fn="life_bhyve_release" _cell="$1" _pfx="$2"
-    assert_cellname "$_cell" || return $(THROW $?)
-    assert_pfx "$_pfx" || return $(THROW $?)
+L_bhyve_release() {
+    local _fn="L_bhyve_release" _cell="$1" _pfx="$2"
+    A_cellname "$_cell" || return $(THROW $?)
+    A_pfx "$_pfx" || return $(THROW $?)
     unset _CMDS
 
     # Host devices first, on their own. Even if datasets fail below, nothing lingers on host
-    compose_bhyve_teardown_cmds $_cell $_pfx   || return $(THROW $?)
-    compose_bhyve_ppt_return_cmds $_cell $_pfx || return $(THROW $?)
+    CM_bhyve_teardown_cmds $_cell $_pfx   || return $(THROW $?)
+    CM_bhyve_ppt_return_cmds $_cell $_pfx || return $(THROW $?)
     if [ "$_CMDS" ] ; then
         execute_commands "$_CMDS" || return $(THROW $?)
         unset _CMDS
     fi
 
-    compose_bhyve_dataset_cmds offline $_cell $_pfx || return $(THROW $?)
+    CM_bhyve_dataset_cmds offline $_cell $_pfx || return $(THROW $?)
 
     # Runtime is removed last. Until then, it's the record of what still needs to be released
     append _CMDS "rm -rf $D_RUNTM/$_cell"
@@ -177,8 +177,8 @@ life_bhyve_release() {
 # sysvshm cannot share Xephyr here. Some apps will fail if we dont disable it. XVideo prevents non-existent
 # GPU overlay. We MUST stop GLX entirely (even iglx), as A) Xephyr implementation sucks (<1.4), and B) even
 # if it didnt, Xephyr is launched from *host*, and the jail only sees an X socket, not the Xephyr process.
-life_supervise_xephyr() {
-    local _fn="life_supervise_xephyr" _cell=$1 _user=$2 _socket=$3
+L_supervise_xephyr() {
+    local _fn="L_supervise_xephyr" _cell=$1 _user=$2 _socket=$3
     local _xephyr_pid _socat_pid _bspwm_pid _fifo _disp _count=0
     local _jsock="$D_QX11/$_cell/.X11-unix/X$_socket"
 
@@ -191,7 +191,7 @@ life_supervise_xephyr() {
 
     # -displayfd: Xephyr writes its display number to fd 3 at the moment it accepts clients.
     # The read returns then, or fails on EOF if Xephyr died first. No sleep, nothing connects
-    make_tmp _fifo ; rm -f $_fifo ; mkfifo $_fifo || exit 1
+    OP_make_tmp _fifo ; rm -f $_fifo ; mkfifo $_fifo || exit 1
     Xephyr -extension MIT-SHM -extension XVideo -extension XVideo-MotionCompensation -extension GLX \
         -resizeable -terminate -no-host-grab -displayfd 3 :$_socket 3> $_fifo > /dev/null 2>&1 &
     _xephyr_pid=$!
@@ -219,8 +219,8 @@ life_supervise_xephyr() {
     exit 0
 }
 
-life_await_xephyr_launch() {
-    local _fn="life_await_xephyr_launch" _cell="$1" _user="$2" _socket="$3" _count=0
+L_await_xephyr_launch() {
+    local _fn="L_await_xephyr_launch" _cell="$1" _user="$2" _socket="$3" _count=0
 
     # The one gate. bspwm opens its control socket only after its X connection is up (jail ->
     # nullfs -> socat -> Xephyr) and it owns the root window. So bspc reaching it proves the

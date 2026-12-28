@@ -7,7 +7,7 @@ parse_args() {
     # a type of its own. This way getopts always finds an OPTARG, and has nothing to warn about
     for _arg in "$@" ; do
         shift
-        case $_prev:$(u_to_lower "$_arg") in
+        case $_prev:$(U_to_lower "$_arg") in
             -d:base|-d:jail|-d:vm|-d:all) : ;;
             -d:*) set -- "$@" all ;;
         esac
@@ -16,10 +16,10 @@ parse_args() {
     [ "$_prev" = "-d" ] && set -- "$@" all
 
     while getopts c:d:hp:sz _opt ; do case $_opt in
-        c) _CELL="$OPTARG" ; assert_optarg || return $(THROW $?) ;;
-        d) _DEFAULT=$(u_to_lower "$OPTARG") ;;
+        c) _CELL="$OPTARG" ; A_optarg || return $(THROW $?) ;;
+        d) _DEFAULT=$(U_to_lower "$OPTARG") ;;
         h) MSG usage ; exit 0 ;;
-        p) _PARAM="$OPTARG" ; assert_optarg || return $(THROW $?) ;;
+        p) _PARAM="$OPTARG" ; A_optarg || return $(THROW $?) ;;
         s) _SNAPS="true" ;;
         z) _ZFS="true" ;;
         *) exit 1 ;;  # getopts handles the warning
@@ -29,7 +29,7 @@ parse_args() {
     # A word that names a PARAM is taken as the param, unless it's also a cell which we still lack
     for _arg in "$@" ; do
         if [ -z "$_PARAM" ] && { [ "$_CELL" ] || [ ! -f "$D_CELLS/$_arg" ] ;} \
-                && hush u_echo_grep -qd , "$PARAMS_ALL" "$(u_to_upper "$_arg")" ; then
+                && hush U_echo_grep -qd , "$PARAMS_ALL" "$(U_to_upper "$_arg")" ; then
             _PARAM="$_arg"
         elif [ "$_DEFAULT" ] ; then
             return $(THROW 1 ptype)  # Defaults have no cell. Only a type and/or param apply
@@ -41,7 +41,7 @@ parse_args() {
     done
 
     # Convert lower-case entered _PARAM to upper (user-friendly)
-    [ "$_PARAM" ] && _PARAM=$(u_to_upper "$_PARAM")
+    [ "$_PARAM" ] && _PARAM=$(U_to_upper "$_PARAM")
 
     # Sanitize the combination of what was asked for
     [ "$_CELL" ] && [ "$_DEFAULT" ] && return $(THROW 1 _mutex '[-c|-d]')
@@ -49,7 +49,7 @@ parse_args() {
     [ "$_CELL" ] || [ "$_PARAM" ] || [ "$_DEFAULT" ] || return $(THROW 1 _arg_missing)
 
     # Validate _PARAM and _DEFAULT
-    [ "$_PARAM" ] && { assert_param "$_PARAM" || return $(THROW $?) ;}
+    [ "$_PARAM" ] && { A_param "$_PARAM" || return $(THROW $?) ;}
     case $_DEFAULT in
         ''|base|jail|vm) : ;;
         all) _DEFAULT="base jail vm" ;;
@@ -59,8 +59,8 @@ parse_args() {
     # Validate _CELL (_level 2 is downward-scoped, the cell must exist). Bootstrap then provides
     # its PARAMS with the defaults already resolved, and caches its zfs datasets
     if [ "$_CELL" ] ; then
-        validate_cellname "$_CELL"    || return $(THROW $?)
-        ctx_bootstrap_cell $_CELL _0_ || return $(THROW $?)
+        V_cellname "$_CELL"          || return $(THROW $?)
+        CX_bootstrap_cell $_CELL _0_ || return $(THROW $?)
     fi
     return 0
 }
@@ -73,16 +73,16 @@ list_params() {
         # The defaults files, just as they are written. A _PARAM narrows it to only that line
         for _type in $_DEFAULT ; do
             sed -En "s/^(${_PARAM:-[A-Z0-9_]+})=\"(.*)\".*/#$_type \1 \2/p" \
-                $(ctx_get DEF_$(u_to_upper $_type))
+                $(CX_get DEF_$(U_to_upper $_type))
         done
 
     elif [ -z "$_CELL" ] ; then
         # One _PARAM, across all cells
-        query_param_values $_PARAM || return $(THROW $?)
+        Q_param_values $_PARAM || return $(THROW $?)
 
     elif [ "$_PARAM" ] ; then
         # One _PARAM, of one cell
-        echo "$_CELL $_PARAM $(ctx_get _0_$_PARAM)"
+        echo "$_CELL $_PARAM $(CX_get _0_$_PARAM)"
 
     elif [ -z "$_SNAPS" ] ; then
         # All PARAMS of one cell. They can be quite long, so [-s] prioritizes only the snapshots.
@@ -90,7 +90,7 @@ list_params() {
         # `#default' sorts above any cellname, which puts the cell's own lines at the bottom
         for _param in $(printf '%s\n' "$_0_PARAMS_TYPE" | tr ',' '\n' | sort -u) ; do
             grep -Eqs "^$_param=" $_0_QCONF && _who="$_CELL" || _who="#default"
-            echo "$_who $_param $(ctx_get _0_$_param)"
+            echo "$_who $_param $(CX_get _0_$_param)"
         done | LC_ALL=C sort
     fi
     return 0
@@ -105,8 +105,8 @@ list_zfs() {
 
     if [ "$_SNAPS" ] ; then
         # hush, because a missing dataset is not an error here
-        hush query_cache C_SNAPSHOTS "$_0_R_DSET"
-        hush query_cache C_SNAPSHOTS "$_0_P_DSET"
+        hush Q_cache C_SNAPSHOTS "$_0_R_DSET"
+        hush Q_cache C_SNAPSHOTS "$_0_P_DSET"
         printf '%s\n' "$C_SNAPSHOTS" | awk 'NF {print $1}'
     fi
     return 0

@@ -16,8 +16,8 @@
 ####################################################################################################
 
 # Query the user for continuation. Optional $1='-s' to require a hard-type `yes' to continue
-op_user_continue() {
-    local _fn="op_user_continue" _response
+OP_user_continue() {
+    local _fn="OP_user_continue" _response
     [ "$1" ] && [ ! "$1" = '-s' ] && return $(THROW 7 _arg_bad "$1")
 
     printf "%b" "    CONTINUE? (Y/n): "
@@ -36,18 +36,18 @@ op_user_continue() {
 ####################################################################################################
 
 # mktemp standardization, with inbuilt trap management
-make_tmp() {
-    local _fn="make_tmp" _name="$1" _path
-    [ -z "$_name" ] && return $(THROW 7 _text "Empty variable name passed to make_tmp")
+OP_make_tmp() {
+    local _fn="OP_make_tmp" _name="$1" _path
+    [ -z "$_name" ] && return $(THROW 7 _text "Empty variable name passed to OP_make_tmp")
     _path=$(mktemp $D_QTMP/${0##*/}.XXX) || return $(THROW $?)
     eval $_name=\$_path
     append TRAP "rm -f $_path"
 }
 
-# mkfifo standardization. Built on make_tmp, so the name is unique and cleanup is already on TRAP
-make_fifo() {
-    local _fn="make_fifo" _name="$1" _path
-    make_tmp "$_name" || return $(THROW $?)
+# mkfifo standardization. Built on OP_make_tmp, so the name is unique and cleanup is already on TRAP
+OP_make_fifo() {
+    local _fn="OP_make_fifo" _name="$1" _path
+    OP_make_tmp "$_name" || return $(THROW $?)
     eval _path=\$$_name
     rm -f "$_path" && mkfifo -m 600 "$_path" || return $(THROW $?)
 }
@@ -74,8 +74,8 @@ make_fifo() {
 
 # Prints seconds PID $1 has been alive, or nothing if that cant be determined. `etime` is POSIX, and
 # has the form: [[dd-]hh:]mm:ss. This is monotonic relative to PID1, and immune to date/ntp changes.
-_lock_age() {
-    local _fn="_lock_age"
+_op_lock_age() {
+    local _fn="_op_lock_age"
     hush ps -o etime= -p "$1" | awk -F'[-:]' '
         !/^ *(([0-9]+-)?[0-9]+:)?[0-9]+:[0-9]+ *$/ { exit }  # Unreadable. Print nothing
         { secs = $NF + 60 * $(NF-1)
@@ -86,8 +86,8 @@ _lock_age() {
 
 # Prints: free|pass|locked|stale. "free|pass" distinguishes availability for a new lock VS
 # permission to pass an existing lock. Dynamically scoped: _ltok _lpid _lup _up _age _mono
-_lock_get_status() {
-    local _fn="_lock_get_status" _ppid=$$ _slack=2 _lage=
+_op_lock_get_status() {
+    local _fn="_op_lock_get_status" _ppid=$$ _slack=2 _lage=
 
     [ -z "$_ltok" ] && printf "%b" "free" && return 0  # No pidfile. Automatic pass
 
@@ -115,9 +115,9 @@ _lock_get_status() {
 
 # Replaces a stale pidfile with a new one, from inside of the 2nd lock (lock_break). A failure
 # means that another script is contesting the recovery; thus, the caller must THROW and exit.
-# Dynamically scoped from lock_init: _newpid _ltok _up
-_lock_recover_stale_primary() {
-    local _fn="_lock_recover_stale_primary" _newtok="${_newpid:-$$}.$_up" _ltok2= _ino= _ino2=
+# Dynamically scoped from OP_lock_init: _newpid _ltok _up
+_op_lock_recover_stale_primary() {
+    local _fn="_op_lock_recover_stale_primary" _newtok="${_newpid:-$$}.$_up" _ltok2= _ino= _ino2=
 
     if ! mute mkdir $D_LOCK/lock_break ; then
         # lock_break should lives only milliseconds. Same inode > 1 sec means its holder died
@@ -148,8 +148,8 @@ _lock_recover_stale_primary() {
 
 # Lock entry point. Negotiates decision tree based on available lock information.
 # Returns success for passing an approved lock or making a new lock; return 11 on any failure.
-lock_init() {
-    local _fn="lock_init" _newpid="$1" _ltok= _lpid= _lup= _up= _age= _mono= _status=
+OP_lock_init() {
+    local _fn="OP_lock_init" _newpid="$1" _ltok= _lpid= _lup= _up= _age= _mono= _status=
 
     # Sanitize _newpid
     [ "$_newpid" ] && { printf "%s\n" "$_newpid" | grep -Eqs '^[0-9]+$' \
@@ -164,12 +164,12 @@ lock_init() {
 
     # Uptime must be read before the age of the lock PID; thus a delay only favors the lock owner.
     # Without all three numbers, there is no monotonic comparison. Only: does the PID exist
-    _up=$(_lock_age 1)
-    [ "$_lpid" ] && _age=$(_lock_age "$_lpid")
+    _up=$(_op_lock_age 1)
+    [ "$_lpid" ] && _age=$(_op_lock_age "$_lpid")
     [ "$_up" ] && [ "$_lup" ] && [ "$_age" ] && _mono=true
 
     # Decision tree after acquiring the current status of the lock
-    _status=$(_lock_get_status)
+    _status=$(_op_lock_get_status)
     case $_status:$_newpid in
         *locked*) return $(THROW 11 _text "PID: $_lpid holds a temporary lock. Try again.") ;;
         free:) return 0 ;;
@@ -180,7 +180,7 @@ lock_init() {
                     return $(THROW 11 _text "PID: ${_lpid:-unknown} holds a temporary lock. Try again.")
                 fi
         ;;
-        stale:*) _lock_recover_stale_primary \
+        stale:*) _op_lock_recover_stale_primary \
                     || return $(THROW 11 _text "Clearing stale lock with PID: $_lpid. Try again.")
             [ "$_newpid" ] || { rm -f $D_LOCK/pidfile ; return 0 ;}  # No new lock, just clear stale
         ;;
@@ -189,8 +189,8 @@ lock_init() {
 }
 
 # Remove the lock only if it belongs to PID (default $$). Safe in TRAP, even after a `pass`.
-lock_release() {
-    local _fn="lock_release" _pid="${1:-$$}" _ltok=
+OP_lock_release() {
+    local _fn="OP_lock_release" _pid="${1:-$$}" _ltok=
     _ltok=$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')
     [ "${_ltok%%.*}" = "$_pid" ] && rm -f $D_LOCK/pidfile
     return 0
@@ -203,8 +203,8 @@ lock_release() {
 ####################################################################################################
 
 # Use vertical res to derive popup dimensions.
-_resolve_popup_dimensions() {
-    local _fn="_resolve_popup_dimensions" _h=.25 _w=2.5 _res
+_op_resolve_popup_dimensions() {
+    local _fn="_op_resolve_popup_dimensions" _h=.25 _w=2.5 _res
 
     # Adjust _res that based on inputs from the caller
     local _res=$(xrandr | sed -En "s/.*connected primary.*x([0-9]+).*/\1/p") || return $(THROW 1 $_fn)
@@ -216,8 +216,8 @@ _resolve_popup_dimensions() {
 }
 
 # Intelligently calculate fontsize for popups based on monitor vs system DPI
-_resolve_popup_fontsize() {
-    local _fn="_resolve_popup_fontsize" _val _dpi_mon _dpi_sys _fs
+_op_resolve_popup_fontsize() {
+    local _fn="_op_resolve_popup_fontsize" _val _dpi_mon _dpi_sys _fs
 
     # If there's a system font size set, use that at .75 size factor.
     _fs=$(appres XTerm xterm | sed -En "s/XTerm.*faceSize:[ \t]+([0-9]+).*/\1/p")
@@ -239,8 +239,8 @@ _resolve_popup_fontsize() {
 # Handles popus to send messages, receive inputs, and pass commands
 # _h should be as a percentage of the primary screen height (between 0 and 1)
 # _w is a multiplication factor for _h
-op_create_popup() {
-	local _fn="op_create_popup" _opt OPTARG OPTIND
+OP_create_popup() {
+	local _fn="OP_create_popup" _opt OPTARG OPTIND
     local _user_cmd= _wh= _input= _popfile= _h= _w= _fs= _popmsg= _i3mod=
 
 	while getopts c:f:h:im:qVw: _opt ; do case $_opt in
@@ -260,11 +260,11 @@ op_create_popup() {
 	[ "$_popfile" ] && local _popmsg=$(cat $_popfile)
 
 	# Might've been launched from quick-key or without an environment. Get the host DISPLAY
-    [ -z "$DISPLAY" ] && export DISPLAY=$(query_x11_host_socket)
+    [ -z "$DISPLAY" ] && export DISPLAY=$(Q_x11_host_socket)
 
 	# Equalizes popup size and fonts between systems of different resolution and DPI settings.
-	[ "$_wh" ] || _wh=$(_resolve_popup_dimensions)
-   _fs=$(_resolve_popup_fontsize)
+	[ "$_wh" ] || _wh=$(_op_resolve_popup_dimensions)
+   _fs=$(_op_resolve_popup_fontsize)
    _i3mod="$_i3mod, resize set $_wh"
 
 	# Execute popup depending on if input is needed or not
@@ -294,9 +294,9 @@ op_create_popup() {
 ####################################################################################################
 
 # Hand the persist zvol back to the VM. dev volmode hides guest partitions/labels from host
-op_umount_vm_persist() {
-    local _fn="op_umount_vm_persist" _dset _dev _count=0
-    assert_args_set 1 "$1" && _dset="$1" || return $(THROW $?)
+OP_umount_vm_persist() {
+    local _fn="OP_umount_vm_persist" _dset _dev _count=0
+    A_args_set 1 "$1" && _dset="$1" || return $(THROW $?)
     _dev=/dev/zvol/$_dset
 
     # umount fails if something on host is still using the mountpoint. That must stop a launch
@@ -316,9 +316,9 @@ op_umount_vm_persist() {
 
 # Mount the persist zvol of a VM on host: the resting state of any VM that's off. Mounting
 # requires geom volmode, and the provider only appears a moment after the property changes
-op_mount_vm_persist() {
-    local _fn="op_mount_vm_persist" _dset _mnt _dev _count=0
-    assert_args_set 2 "$1" "$2" && _dset="$1" _mnt="$2" || return $(THROW $?)
+OP_mount_vm_persist() {
+    local _fn="OP_mount_vm_persist" _dset _mnt _dev _count=0
+    A_args_set 2 "$1" "$2" && _dset="$1" _mnt="$2" || return $(THROW $?)
     _dev=/dev/zvol/$_dset
 
     mount | grep -qs "^$_dev " && return 0   # Already mounted. Release must be repeatable
@@ -347,8 +347,8 @@ op_mount_vm_persist() {
 
 # zvol device nodes appear asynchronously (after a clone, or a volmode change). bhyve fails
 # without them, and it cant tell us why. Verify at the last moment before launch
-op_wait_vm_disks() {
-    local _fn="op_wait_vm_disks" _dev _count=0
+OP_wait_vm_disks() {
+    local _fn="OP_wait_vm_disks" _dev _count=0
 
     for _dev in "$@" ; do
         until [ -c "$_dev" ] ; do
@@ -367,13 +367,13 @@ op_wait_vm_disks() {
 # disp persist is a clone of its template: rename the template user/home to the disp cell.
 # $4 is the overlay dir under P_MNT: `rw` for jails, `overlay` for VMs. Quietly does nothing
 # if the paths arent there (a VM persist that host couldnt mount)
-op_rename_user() {
-    local _fn="op_rename_user" _cell _templ _p_mnt _etc
-    assert_args_set 4 "$1" "$2" "$3" "$4" && _cell="$1" _templ="$2" _p_mnt="$3" || return $(THROW $?)
+OP_rename_user() {
+    local _fn="OP_rename_user" _cell _templ _p_mnt _etc
+    A_args_set 4 "$1" "$2" "$3" "$4" && _cell="$1" _templ="$2" _p_mnt="$3" || return $(THROW $?)
     _etc=$_p_mnt/$4/etc
     # Drop the flags, then rename the home directory from template to disp name
-    op_chflags_cell $_p_mnt home noschg   || return $(THROW $?)
-    op_chflags_cell $_p_mnt $4/etc noschg || return $(THROW $?)
+    OP_chflags_cell $_p_mnt home noschg   || return $(THROW $?)
+    OP_chflags_cell $_p_mnt $4/etc noschg || return $(THROW $?)
     hush mv $_p_mnt/home/$_templ $_p_mnt/home/$_cell
 
     # Change the local pwd and group from template name to disp name
@@ -390,9 +390,9 @@ op_rename_user() {
 # First we cd to the target, check that no link was followed, and only then commence with chflags.
 #   $1: mountpoint the cell cant replace (R_MNT|P_MNT)   $2: directory under it, or `.`
 #   $3: flags, as chflags takes them (schg|noschg)
-op_chflags_cell() {
-    local _fn="op_chflags_cell" _root="$1" _dir="$2" _flags="$3"
-    assert_args_set 3 "$_root" "$_dir" "$_flags" || return $(THROW $?)
+OP_chflags_cell() {
+    local _fn="OP_chflags_cell" _root="$1" _dir="$2" _flags="$3"
+    A_args_set 3 "$_root" "$_dir" "$_flags" || return $(THROW $?)
 
     # Physical path of the root. Host owns it, so resolving it is trusted
     _root=$(cd -P "$_root" 2>/dev/null && pwd -P) \

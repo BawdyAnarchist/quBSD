@@ -2,11 +2,11 @@
 DEVEL: Mismatch between $1 vs _pfx value: < %s > vs < %s >. They should be identical.
 /END/
 
-:ctx_bootstrap_cell:
+:CX_bootstrap_cell:
 Cell < %s > is invalid - basic configuration problem
 /END/
 
-:ctx_load_params:
+:CX_load_params:
 Failed to acquire valid TYPE for cell < %s >
 /END/
 
@@ -14,7 +14,7 @@ Failed to acquire valid TYPE for cell < %s >
 Cell < %s > missing dataset at < %s >
 /END/
 
-:ctx_validate_params:
+:CX_validate_params:
 internal error: < %s > does not have a corresponding validation function < %s >
 /END/
 

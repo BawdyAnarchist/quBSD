@@ -16,11 +16,11 @@ compose_commands() {
     [ "$_mounts" ] && append _CMDS "TRY umount -f $_mounts"  # Dont pollute stdout with umount fail
 
     # Reclone root if not a roorjail; reclone persist only if dispjail.
-    [ "$_0_CLASS" = "rootjail" ]   || compose_reclone_root_cmds $_CELL _0_    || return $(THROW $?)
-    [ ! "$_0_CLASS" = "dispjail" ] || compose_reclone_persist_cmds $_CELL _0_ || return $(THROW $?)
+    [ "$_0_CLASS" = "rootjail" ]   || CM_reclone_root_cmds $_CELL _0_    || return $(THROW $?)
+    [ ! "$_0_CLASS" = "dispjail" ] || CM_reclone_persist_cmds $_CELL _0_ || return $(THROW $?)
 
     # Chflags should come before umount, or the target might appear empty
-    [ -d "$_0_P_MNT" ] && append _CMDS "TRY quiet op_chflags_cell $_0_P_MNT . noschg"
+    [ -d "$_0_P_MNT" ] && append _CMDS "TRY quiet OP_chflags_cell $_0_P_MNT . noschg"
 
     # Determine the mount status of the persistence
     if [ "$_0_P_MNT" ] ; then
@@ -34,16 +34,16 @@ main() {
     local _fn="main"
 
     trap_init  # Must come before possibility of writing to $ERR, to guarantee cleanup
-    append TRAP "lock_release $(query_ppid)"  # Release lock only if `jail` controlled
+    append TRAP "OP_lock_release $(Q_ppid)"  # Release lock only if `jail` controlled
 
     # Entry validation/setup
     _CELL=$1
     _0_RT_CTX=$D_RUNTM/$_CELL/ctx.conf
-    assert_cellname "$_CELL" || return $(THROW $?)
+    A_cellname "$_CELL" || return $(THROW $?)
     append TRAP "rm -rf $D_RUNTM/$_CELL"
 
     # Business. Level 2 bootstrap to avoid validation conflicts with current runtime (level 3)
-    mute ctx_load_file $_0_RT_CTX _0_ || ctx_bootstrap_cell -l 2 -r $_CELL _0_ || return $(THROW $?)
+    mute CX_load_file $_0_RT_CTX _0_ || CX_bootstrap_cell -l 2 -r $_CELL _0_ || return $(THROW $?)
     compose_commands           || return $(THROW $?)
     execute_commands "$_CMDS"  || return $(THROW $?)
     return 0

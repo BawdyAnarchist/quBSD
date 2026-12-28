@@ -1,7 +1,15 @@
 #!/bin/sh
 
+# Why this file is named builtin.sh:
+#   1. These functions are not optional. Every function in every library and script is written
+#      with them: `|| return $(THROW $?)`, `append _CMDS`, the trap. Take a convenience function
+#      away and a script still has its shape. Take these away and nothing in the tree works.
+#   2. They do the job of a builtin. They act on commands and return codes, the way `return`,
+#      `trap` and `eval` do, and never on a thing on the system.
+#   3. They are the only functions with no library tag, by rule. The file name is the
+#      explanation for that exception.
 
-# core.sh REQUIRES GLOBAL VARIABLES:
+# builtin.sh REQUIRES GLOBAL VARIABLES:
 #     $ERR - File to store accumulated error messages. Recommend:
 #         "/path/$(basename $0).$$.err"
 #     $MSGS - File(s) to search for messages. Recommend
@@ -16,7 +24,8 @@
 # Optional env variables:
 #     QB_DRY_RUN, QB_VERBOSE, QB_TRACE, QB_QUIET
 
-# Scripts must call trap_init, to initialize trap stack functionality, and for make_tmp/fifo cleanup
+# Scripts must call trap_init, to initialize trap stack functionality,
+# and for OP_make_tmp/fifo cleanup
 #     `trap_init`
 #     `append TRAP "<commands>"
 #     `pop TRAP`
@@ -83,8 +92,18 @@ pop() {
 }
 
 # Run the command, but ignore failure and continue script execution. Use with append:
-# `append _CMDS "TRY <command+args>"`. This prevents exec_cmd from THROWing during stack execution
+# `append _CMDS "TRY <command+args>"`. This prevents _execute_command from THROWing during
+# stack execution
 TRY() { "$@" ; return 0 ;}
+
+# Keeps main script execution syntax clean while allowing for global debug tools
+_execute_command() {
+    case $QB_DRY_RUN:$QB_VERBOSE in
+        true:*) printf "  # %s\n" "$_xc_cmd" ;;
+        *:true) printf "  # %s\n" "$_xc_cmd" ; eval "$_xc_cmd" ;;
+        *) eval "$_xc_cmd" ;;
+    esac
+}
 
 # _CMDS are constructed to separate commands by lines, not semicolons. Thus, each line can be
 # read with some combo of: printed/executed; while preserving and printing any failure lines.
@@ -96,18 +115,9 @@ execute_commands() {
     _xc_lines=$(printf '%s\n' "$_xc_commands" | wc -l)
     while [ "$_xc_line" -le "$_xc_lines" ] ; do
         _xc_cmd=$(printf '%s\n' "$_xc_commands" | sed -n "${_xc_line}p")
-        exec_cmd || return $(THROW 10 _text "Failed command (exit $?): $_xc_cmd")
+        _execute_command || return $(THROW 10 _text "Failed command (exit $?): $_xc_cmd")
         _xc_line=$(( _xc_line + 1 ))
     done
-}
-
-# Keeps main script execution syntax clean while allowing for global debug tools
-exec_cmd() {
-    case $QB_DRY_RUN:$QB_VERBOSE in
-        true:*) printf "  # %s\n" "$_xc_cmd" ;;
-        *:true) printf "  # %s\n" "$_xc_cmd" ; eval "$_xc_cmd" ;;
-        *) eval "$_xc_cmd" ;;
-    esac
 }
 
 ##############################################  TRAP  ##############################################

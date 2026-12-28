@@ -6,20 +6,20 @@ compose_commands() {
     # Remove interfaces and handle files modification for those interfaces
     _intfs=$(ifconfig -j $_CELL -g tap ; ifconfig -j $_CELL -g epair)
 
-    compose_remove_interface_cmds "$_intfs" "$_CELL"
+    CM_remove_interface_cmds "$_intfs" "$_CELL"
 
     # /rw system files might be schg, but needed by rc.shutdown.
-    [ "$_0_P_MNT" ] && append _CMDS "op_chflags_cell $_0_P_MNT rw noschg"
+    [ "$_0_P_MNT" ] && append _CMDS "OP_chflags_cell $_0_P_MNT rw noschg"
 }
 
 # trap_init must come before THROW can write to $ERR (guarantee cleanup).
-# Lock either stays with qb* owner, or `jail` becomes owner. lock_release onl   y if `jail` is owner
+# Lock either stays with qb* owner, or `jail` becomes owner. OP_lock_release only if `jail` is owner
 main_init() {
     local _fn="main_init" _ppid
-    _ppid=$(query_ppid)
+    _ppid=$(Q_ppid)
     trap_init
-    lock_init $_ppid || return $(THROW $?)
-    append TRAP "lock_release $_ppid"
+    OP_lock_init $_ppid || return $(THROW $?)
+    append TRAP "OP_lock_release $_ppid"
 }
 
 main() {
@@ -30,14 +30,14 @@ main() {
     # Entry validation/setup
     _CELL=$1
     _0_RT_CTX=$D_RUNTM/$_CELL/ctx.conf
-    assert_cellname "$_CELL" || return $(THROW $?)
+    A_cellname "$_CELL" || return $(THROW $?)
 
     # Business. Level 2 bootstrap to avoid validation conflicts with current runtime (level 3)
-    mute ctx_load_file $_0_RT_CTX _0_ || ctx_bootstrap_cell -l 2 -r $_CELL _0_ || return $(THROW $?)
+    mute CX_load_file $_0_RT_CTX _0_ || CX_bootstrap_cell -l 2 -r $_CELL _0_ || return $(THROW $?)
     compose_commands
     execute_commands "$_CMDS"  || return $(THROW $?)
 
-    # Success. Remove the lock_release trap, and let exec.release conduct trap_release
+    # Success. Remove the OP_lock_release trap, and let exec.release conduct trap_release
     pop TRAP
     return 0
 }

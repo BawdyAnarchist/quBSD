@@ -27,7 +27,7 @@ compose_flags_commands() {
     for _dir in $_dirs ; do
         _d=$_0_R_MNT/$_dir
         [ -e "$_d" ] || continue ;
-        append _cmds_chflags "TRY op_chflags_cell $_0_R_MNT $_dir schg"
+        append _cmds_chflags "TRY OP_chflags_cell $_0_R_MNT $_dir schg"
     done
 
     # Do not allow a symlink at compat. Otherwise chflags accordingly
@@ -40,7 +40,7 @@ compose_flags_commands() {
         for _dir in $_dirs ; do
             _d=$_0_R_MNT/compat/$_c/$_dir
             [ -e "$_d" ] || continue
-            append _cmds_chflags "TRY op_chflags_cell $_0_R_MNT /compat/$_c$_dir schg"
+            append _cmds_chflags "TRY OP_chflags_cell $_0_R_MNT /compat/$_c$_dir schg"
         done
     done
 
@@ -57,10 +57,10 @@ main() {
     _CELL=$1
     _0_RT_CTX=$D_RUNTM/$_CELL/ctx.conf
     trap_init  # Must come before possibility of writing to $ERR, to guarantee cleanup
-    assert_cellname "$_CELL" || return $(THROW $?)
+    A_cellname "$_CELL" || return $(THROW $?)
 
     # Business. Level 2 bootstrap to avoid validation conflicts with current runtime (level 3)
-    mute ctx_load_file $_0_RT_CTX _0_ || ctx_bootstrap_cell -l 2 -r $_CELL _0_ || return $(THROW $?)
+    mute CX_load_file $_0_RT_CTX _0_ || CX_bootstrap_cell -l 2 -r $_CELL _0_ || return $(THROW $?)
     compose_rctl_commands
     compose_flags_commands
     execute_commands "$_CMDS"  || return $(THROW $?)

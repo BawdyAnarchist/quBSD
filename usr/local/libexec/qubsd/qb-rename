@@ -11,9 +11,9 @@ parse_args() {
 
     _CELL="$1"
     _NEWNAME="$2"
-    assert_cellname "$_CELL" || return $(THROW $?) # Necessary sanitization for getopts weirdness
+    A_cellname "$_CELL" || return $(THROW $?) # Necessary sanitization for getopts weirdness
 
-    ctx_bootstrap_cell -l 2 $_CELL _0_ || _return=$?
+    CX_bootstrap_cell -l 2 $_CELL _0_ || _return=$?
     if [ "$_return" -ne 0 ] ; then
         [ "$_return" -lt 100 ] && return $(THROW $_return)  # Only a validate code (100+) is forceable
         [ -z "$_FORCE" ] && return $(THROW $_return invalid "$_CELL")
@@ -24,20 +24,20 @@ parse_args() {
     [ "$_0_P_MNT" ] && _P_MNT_NEW=${_0_P_MNT%/$_CELL}/$_NEWNAME
     _JCONF_NEW=$D_JAILS/$_NEWNAME
 
-    validate_cellname_new $_NEWNAME $_R_DSET_NEW $_P_DSET_NEW || return $(THROW $?)
+    V_cellname_new $_NEWNAME $_R_DSET_NEW $_P_DSET_NEW || return $(THROW $?)
 }
 
 retreive_data() {
     local _fn="retreive_data" _cell
 
     # Finds jails dependent on the jail to be renamed
-    _CLIENTS=$(query_gw_clients $_CELL)
-    _ROOT_FOR=$(query_rootenv_children $_CELL)
-    _TMPL_FOR=$(query_template_children $_CELL)
+    _CLIENTS=$(Q_gw_clients $_CELL)
+    _ROOT_FOR=$(Q_rootenv_children $_CELL)
+    _TMPL_FOR=$(Q_template_children $_CELL)
 
     # Figure out which jails should be restarted
     for _cell in $_CELL $_CLIENTS $_ROOT_FOR $_TMPL_FOR ; do
-        if is_cell_running "$_cell" ; then
+        if Q_is_cell_running "$_cell" ; then
             [ "$_cell" = "$_CELL" ] && append _RESTARTS "$_cell" && continue
             [ "$_NO_RESTART" ] || append _RESTARTS "$_cell"
         fi
@@ -46,7 +46,7 @@ retreive_data() {
     if [ "$_RESTARTS" ] ; then
         _RESTARTS="$(printf '%s\n' "$_RESTARTS" | sort -u)"
         MSG onjails $_CELL "$_RESTARTS"
-        op_user_continue || return $(THROW 1 exiting)
+        OP_user_continue || return $(THROW 1 exiting)
     fi
 }
 
@@ -55,25 +55,25 @@ compose_primary_commands() {
 
     # Primary cell always gets stopped. With [-n] don't restart _CLIENTS/children
     for _cell in $_RESTARTS ; do
-        compose_stop_cell_cmds $_cell
+        CM_stop_cell_cmds $_cell
     done
 
-    append _CMDS "sleep 1"  # Wait a moment for life_bhyve_release reclone operations to complete
+    append _CMDS "sleep 1"  # Wait a moment for L_bhyve_release reclone operations to complete
 
     # A VM at rest has its persist zvol mounted on host, right on top of P_MNT
-    [ "$_0_TYPE" = "VM" ] && _ov=$OV_VM && is_zfs_exist $_0_P_DSET/persist && _persist=true
+    [ "$_0_TYPE" = "VM" ] && _ov=$OV_VM && Q_is_zfs_exist $_0_P_DSET/persist && _persist=true
 
     # Modify the datasets first, in case of zfs failure (only copy files after zfs success)
-    is_zfs_exist $_0_R_DSET && append _CMDS "zfs rename -f $_0_R_DSET $_R_DSET_NEW"
+    Q_is_zfs_exist $_0_R_DSET && append _CMDS "zfs rename -f $_0_R_DSET $_R_DSET_NEW"
 
-    if is_zfs_exist $_0_P_DSET ; then
-        [ "$_persist" ] && append _CMDS "op_umount_vm_persist $_0_P_DSET/persist"
+    if Q_is_zfs_exist $_0_P_DSET ; then
+        [ "$_persist" ] && append _CMDS "OP_umount_vm_persist $_0_P_DSET/persist"
         append _CMDS "zfs rename -f $_0_P_DSET $_P_DSET_NEW"
         [ "$_0_TYPE" = "VM" ] && append _CMDS "zfs inherit mountpoint $_P_DSET_NEW"
-        [ "$_persist" ] && append _CMDS "op_mount_vm_persist $_P_DSET_NEW/persist $_P_MNT_NEW"
+        [ "$_persist" ] && append _CMDS "OP_mount_vm_persist $_P_DSET_NEW/persist $_P_MNT_NEW"
 
         # Fix username. Fails silently if the directory (mount) doesnt exist or is unavailable
-        append _CMDS "op_rename_user $_NEWNAME $_CELL $_P_MNT_NEW $_ov"
+        append _CMDS "OP_rename_user $_NEWNAME $_CELL $_P_MNT_NEW $_ov"
     fi
 
     # Modify qconf. Rootenvs use self for their own ROOTENV entry
@@ -115,8 +115,8 @@ main() {
 
     # Initiaization
     trap_init
-    lock_init $$ || return $(THROW $?)
-    append TRAP "lock_release $$"
+    OP_lock_init $$ || return $(THROW $?)
+    append TRAP "OP_lock_release $$"
     parse_args "$@" || return $(THROW $?)
 
     # A number of variables are needed. Integrate this into checks
@@ -129,7 +129,7 @@ main() {
     execute_commands "$_CMDS" || return $(THROW $?)
 
     # Inform rename is complete
-    is_dry_run || MSG complete
+    Q_is_dry_run || MSG complete
     return 0
 }
 

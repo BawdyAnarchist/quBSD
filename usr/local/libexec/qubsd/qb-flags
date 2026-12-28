@@ -13,28 +13,28 @@ parse_args() {
     case $_ACTION in down|up|revert) : ;; *) return $(THROW 1 _opt_missing '-d|-u|-r') ;; esac
 
     _CELL="$1"
-    assert_cellname "$_CELL"      || return $(THROW $?)
-    ctx_bootstrap_cell $_CELL _0_ || return $(THROW $?)  # Bootstrap populates ZFS mountpoints
+    A_cellname "$_CELL"          || return $(THROW $?)
+    CX_bootstrap_cell $_CELL _0_ || return $(THROW $?)  # Bootstrap populates ZFS mountpoints
 }
 
 compose_commands() {
     local _fn="compose_commands" _dir
     case $_ACTION in
         down)
-            [ -e "$_0_R_MNT" ] && append _CMDS "op_chflags_cell $_0_R_MNT . noschg"
-            [ -e "$_0_P_MNT" ] && append _CMDS "op_chflags_cell $_0_P_MNT . noschg"
+            [ -e "$_0_R_MNT" ] && append _CMDS "OP_chflags_cell $_0_R_MNT . noschg"
+            [ -e "$_0_P_MNT" ] && append _CMDS "OP_chflags_cell $_0_P_MNT . noschg"
         ;;
         up) # Bring flags up for all available directories, not just what's indicated in QCONF
-            [ -e "$_0_P_MNT" ] && append _CMDS "op_chflags_cell $_0_P_MNT . schg"
+            [ -e "$_0_P_MNT" ] && append _CMDS "OP_chflags_cell $_0_P_MNT . schg"
             [ -e "$_0_R_MNT" ] || return 0  # Root mountpoint might not exist if jail is off
             for _dir in /bin /sbin /boot /etc /home /lib /libexec /root /rw /usr ; do
-                append _CMDS "op_chflags_cell $_0_R_MNT $_dir schg"
+                append _CMDS "OP_chflags_cell $_0_R_MNT $_dir schg"
             done
         ;;
         revert) # First bring flags down (normal jail release), then if jail is on, run poststart
-            [ -e "$_0_R_MNT" ] && append _CMDS "op_chflags_cell $_0_R_MNT . noschg"
-            [ -e "$_0_P_MNT" ] && append _CMDS "op_chflags_cell $_0_P_MNT . noschg"
-            is_cell_running $_CELL && append _CMDS "${QLEXEC}/exec.poststart $_CELL $QCOMMON"
+            [ -e "$_0_R_MNT" ] && append _CMDS "OP_chflags_cell $_0_R_MNT . noschg"
+            [ -e "$_0_P_MNT" ] && append _CMDS "OP_chflags_cell $_0_P_MNT . noschg"
+            Q_is_cell_running $_CELL && append _CMDS "${QLEXEC}/exec.poststart $_CELL $QCOMMON"
         ;;
     esac
 }

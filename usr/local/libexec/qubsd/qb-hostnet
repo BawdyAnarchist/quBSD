@@ -5,7 +5,7 @@ parse_args() {
 	while getopts dht:u _opt ; do case $_opt in
         d) _ACTION=down ;;
         h) MSG usage ; exit 0 ;;
-        t) _TIMEOUT="$OPTARG" ; assert_optarg || return $(THROW $?) ;;
+        t) _TIMEOUT="$OPTARG" ; A_optarg || return $(THROW $?) ;;
         u) [ -z "$_ACTION" ] && _ACTION="up" || return $(THROW 1 _mutex '[-d|-u]') ;;
         *) exit 1 ;;  # getopts handles the warning
     esac  ;  done  ;  shift $(( OPTIND - 1 ))
@@ -16,7 +16,7 @@ parse_args() {
 
 	# Sanitize options/inputs
     case "$_ACTION" in up|down) : ;; *) return $(THROW 1 _opt_missing '-u|-d') ;; esac
-    assert_int_comparison -g 0 -v $_TIMEOUT || return $(THROW $?)
+    A_int_comparison -g 0 -v $_TIMEOUT || return $(THROW $?)
 
     return 0
 }
@@ -42,8 +42,8 @@ compose_commands() {
     case $_ACTION in
         up)
             # Make sure the GATEWAY is running (bootstrap loads dset & mounts, but is harmless here)
-            ctx_bootstrap_cell -P GATEWAY -l 3 host _0_
-            is_cell_running "$_0_GATEWAY" || compose_start_cell_cmds "$_0_GATEWAY" || return $(THROW $? gateway)
+            CX_bootstrap_cell -P GATEWAY -l 3 host _0_
+            Q_is_cell_running "$_0_GATEWAY" || CM_start_cell_cmds "$_0_GATEWAY" || return $(THROW $? gateway)
 
             # Ports 21 22 53 80 123 443 (FTP SSH DNS HTTP NTP HTTPS)
 		    append _CMDS "pfctl -f $_PF_PASS"

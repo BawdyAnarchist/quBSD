@@ -4,13 +4,13 @@ resolve_runtime_context() {
     local _fn="resolve_runtime_context"
 
     # Load runtime context. 'exec' caller shouldn't exist, if it does, it's stale
-    mute ctx_load_file $_0_RT_CTX _0_   # Dont care if it fails, and dont want an $ERR if it fails
+    mute CX_load_file $_0_RT_CTX _0_   # Dont care if it fails, and dont want an $ERR if it fails
     [ "$_0_OWNER" = "exec" ] && rm -f $_0_RT_CTX && unset _0_OWNER
 
     # If OWNER is empty, then qb isnt coordinating, and `jail` must initialize the runtime context
     if [ -z "$_0_OWNER" ] ; then
         # p_dsets are cloned from rootenv, disps from their template. They might not yet exist
-        ctx_bootstrap_cell -l 3 -p 176,180 -r $_CELL _0_ || return $(THROW $?)
+        CX_bootstrap_cell -l 3 -p 176,180 -r $_CELL _0_ || return $(THROW $?)
     fi
     return 0
 }
@@ -24,13 +24,13 @@ compose_prepare_cmds() {
 
     # If the persist dataset was found (has P_MNT), then make sure its mounted
     if [ "$_0_P_MNT" ] ; then
-        query_cache C_DATASETS "$_0_P_DSET"  # Returns fast if bootstrap already cached it
-        _mounted=$(u_echo_grep "$C_DATASETS" "$_0_P_DSET" | awk '{print $3}')
+        Q_cache C_DATASETS "$_0_P_DSET"  # Returns fast if bootstrap already cached it
+        _mounted=$(U_echo_grep "$C_DATASETS" "$_0_P_DSET" | awk '{print $3}')
 
         # Handles both mount and encryption password
         if [ ! "$_mounted" = "yes" ] ; then
-            is_needpop \
-                && append _CMDS "op_create_popup -c \"zfs mount -l $_0_P_DSET\"" \
+            Q_is_needpop \
+                && append _CMDS "OP_create_popup -c \"zfs mount -l $_0_P_DSET\"" \
                 || append _CMDS "zfs mount -l $_0_P_DSET"
         fi
     fi
@@ -46,23 +46,23 @@ compose_commands() {
 
     # Only clone/reclone for non-rootjails. Otherwise we'll destroy the rootjail
     if [ ! "$_0_CLASS" = "rootjail" ] ; then
-        compose_reclone_root_cmds $_CELL _0_ || return $(THROW $?)
+        CM_reclone_root_cmds $_CELL _0_ || return $(THROW $?)
     fi
 
     # Only clone/reclone for dispjails. Otherwise we'll destroy the appjail persistent data
     if [ "$_0_CLASS" = "dispjail" ] ; then
-        compose_reclone_persist_cmds $_CELL _0_ || return $(THROW $?)
+        CM_reclone_persist_cmds $_CELL _0_ || return $(THROW $?)
     fi
 }
 
 # trap_init must come before THROW can write to $ERR (guarantee cleanup).
-# Lock either stays with qb* owner, or `jail` becomes owner. lock_release only if `jail` is owner
+# Lock either stays with qb* owner, or `jail` becomes owner. OP_lock_release only if `jail` is owner
 main_init() {
     local _fn="main_init" _ppid
-    _ppid=$(query_ppid)
+    _ppid=$(Q_ppid)
     trap_init
-    lock_init $_ppid || return $(THROW $?)
-    append TRAP "lock_release $_ppid"
+    OP_lock_init $_ppid || return $(THROW $?)
+    append TRAP "OP_lock_release $_ppid"
 }
 
 main() {
@@ -73,7 +73,7 @@ main() {
     # Entry validation/setup
     _CELL=$1
     _0_RT_CTX=$D_RUNTM/$_CELL/ctx.conf
-    assert_cellname "$_CELL" || return $(THROW $?)
+    A_cellname "$_CELL" || return $(THROW $?)
     append TRAP "rm -rf $_0_RT_CTX"   # RT_CTX might already exist. Remove on failure
 
     # Business
@@ -82,7 +82,7 @@ main() {
     execute_commands "$_CMDS" || return $(THROW $?)
 
     # Success. Keep the lock (until exec.created success), and keep RT_CTX for next exec script
-    is_dry_run || { pop TRAP ; pop TRAP ;}
+    Q_is_dry_run || { pop TRAP ; pop TRAP ;}
 
     return 0
 }
