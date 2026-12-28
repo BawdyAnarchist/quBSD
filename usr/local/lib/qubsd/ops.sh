@@ -1,9 +1,9 @@
 #!/bin/sh
 
-# The ops library fills a diverse set of needs. Typically the system state is being modified or
-# managed, even if briefly. This could be a complex file modification that eludes execution by the
-# normal exec_cmd machinery, or is more safely served by a central management point. It could be
-# simply creating a popup window to solicit user interaction.
+# The ops library is for system changes that occur the moment they're invoked, often involving
+# a mid-script gate/wait, and/or procedures/commands too complex for the execute_commands() engine.
+# These functions should generally be pure operations; that is, they dont resolve configs/context,
+# and avoid system queries except for their narrow band of concern.
 
 #     $D_QTMP - tmp or tmpfs directory/mountpoint to use for mktemp and mkfifo
 #     $D_LOCK - Directory that will act as the primary lock, and pidfile of lock owner. It must
