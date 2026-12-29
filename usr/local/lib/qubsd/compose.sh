@@ -323,8 +323,9 @@ CM_dataset_reclone_cmds() {
     A_pfx "$_pfx" || return $(THROW $?)
 
     # The source cell. _k is also the first letter of every context variable that's needed here
+    # Set $_live now, not in the subshell helper, because Q_is_cell_running might run Q_cache
     case $_k in
-        R) _from=$(CX_get ${_pfx}ROOTENV) ;;
+        R) _from=$(CX_get ${_pfx}ROOTENV) ; Q_is_cell_running $_from && _live=true ;;
         P) _from=$(CX_get ${_pfx}TEMPLATE) ;;
         *) return $(THROW 7 _dev_arg_bad "$_k") ;;
     esac
@@ -346,16 +347,9 @@ CM_dataset_reclone_cmds() {
     [ "$_tree" ] || return $(THROW 1 $_fn "$_cell" "$_from" "$_src")
     Q_cache -m recursive C_SNAPSHOTS "$_src" || return $(THROW $?)
 
-    # A running rootenv must never be snapshotted (inconsistent state). Persist can tolerate that
-    [ "$_k" = "R" ] && Q_is_cell_running $_from && _live=true
-
-    # Use exit code to determine if a new snapshot is needed, for the most recent source state
-    _snap=$(_cm_dataset_resolve_snapname)
-    case $? in
-        0)   : ;;
-        254) append _CMDS "zfs snapshot -r -o qb:ttl=1m $_src@$_snap" ;;
-        *)   return $(THROW $?) ;;
-    esac
+    # Either use the returned snapname, or create a new name at now, with unix date
+    _snap=$(_cm_dataset_resolve_snapname) || return $(THROW $?)
+    [ -z "$_snap" ] && _snap=$(date +%s) && append _CMDS "zfs snapshot -r -o qb:ttl=1m $_src@$_snap"
 
     if [ "$_mnt" ] ; then
         # Existence of R_MNT|P_MNT is definitive that the dataset exists (and thus needs recloned)
