@@ -106,6 +106,44 @@ CM_remove_interface_cmds() {
     done
 }
 
+# Full composition of the network stack commands for a single cell, and between its gw and clients.
+# Dynamically scoped variables are used with _cm_net_resolve_cl/gw_context() to avoid drilling.
+CM_network_construction_cmds() {
+    local _fn="CM_network_construction_cmds" _cell="$1" _pfx="$2" _clients _client
+
+    # Dynamically scoped variables defined in `_cm_net_resolve_gw/cl_context`,
+    # for local sibling functions
+    local __cl __cl_cut __cl_type __cl_ipv4 __cl_mtu __cl_gw __cl_extif __cl_isgw
+    local __gw __gw_cut __gw_type __gw_mtu __gw_intif
+
+    A_args_set 1 "$_cell" || return $(THROW $?)
+    A_pfx "$_pfx" || return $(THROW $?)
+
+    # Set all necessary context elements
+    _cm_net_resolve_cl_context $_cell $_pfx  # Downward scoped client variables
+    _clients=$(Q_gw_clients "$_cell")        # List of clients that rely on cell as gateway
+    CX_unset "gw_"                           # Clean prefix. Ensures no stale values creep through
+
+    # Commands that connect cell to its gateway. GW must be running && ctx.conf must be available
+    if Q_is_cell_running $__cl_gw && CX_load_runtime $__cl_gw "gw_" ; then
+        _cm_net_resolve_gw_context $__cl_gw "gw_"  # Downward scoped gateway variables
+        _cm_net_vif_cmds || PASS 254 || return $(THROW $?)   # 254: VM-to-VM, skipped
+    fi
+
+    # Commands that connect cell to its clients
+    CX_unset "gw_"                   # Clean prefix. Ensures no stale values creep through
+    for _client in $_clients ; do
+        # Necessary context elements. Clean the prefix, file must load, downward scope cl variables
+        Q_is_cell_running $_client || continue
+        CX_unset "cl_"
+        CX_load_runtime $_client "cl_" || continue
+        _cm_net_resolve_cl_context "$_client" "cl_"
+        # gw_context must come after cl_, because a gw-VM resolves which INT_IF taps belongs to cl
+        _cm_net_resolve_gw_context $_cell $_pfx
+        _cm_net_vif_cmds || PASS 254 || return $(THROW $?)   # 254: VM-to-VM, skipped
+    done
+}
+
 # These helpers are needed so that the primary cmd functions can used downward-scoped variables
 # and for clean designation of when the cell is a gateway, vs when it is a client.
 _cm_net_resolve_cl_context() {
@@ -121,6 +159,7 @@ _cm_net_resolve_cl_context() {
     __cl_extif=$(CX_get ${_pfx}EXT_IF)
     quiet Q_gw_clients "$__cl" && __cl_isgw=true  # Needed for vif IP resolution conventions
 }
+
 _cm_net_resolve_gw_context() {
     local _fn="_cm_net_resolve_gw_context" _pfx="$2"
     unset __gw __gw_cut __gw_type __gw_mtu __gw_intif
@@ -131,31 +170,6 @@ _cm_net_resolve_gw_context() {
     __gw_mtu=$(CX_get ${_pfx}MTU)
     # A gw-VM should have RT_CTX with INTIF="cell1_tapX,cell2_tapY,..."
     __gw_intif=$(CX_get ${_pfx}INT_IF | sed -nE "s/(^|.*,)${__cl}_(tap[0-9]+)(,.*|\$)/\2/p")
-}
-
-# Assigns upward scoped $__net -> a single tap, epair, or IPv4. Required $1: C_TAPS|C_EPAIRS|C_IPS
-# Required $2: Place to start the search [tap0|epai0|IPv4addr]. Optional $3: The RT_CTX context
-# assignment. If no/blank $3, a free tap|epair|IPv4 is assigned to __net, and added to the cache
-_cm_net_resolve_assignment() {
-    local _fn="_cm_net_resolve_assignment" _cache="$1" _start="$2" _assigned="$3"
-    unset __net  # A single variable serves every call. The previous result must never linger
-
-    # Already populated. Nothing to search for
-    case $_cache:$_assigned in
-        C_TAPS:tap[0-9]*|C_EPAIRS:epair[0-9]*) __net="$_assigned" ; return 0 ;;
-    esac
-
-    # Query (returns fast if already cached), search, and then append the result
-    Q_cache $_cache || return $(THROW $?)
-    case $_cache in
-        C_TAPS)   __net=$(U_free_ifaces $_start 1 "$C_TAPS")   ;;
-        C_EPAIRS) __net=$(U_free_ifaces $_start 1 "$C_EPAIRS") ;;
-        C_IPS)    __net=$(U_free_ips    $_start 1 "$C_IPS")    ;;
-        *) return $(THROW 7 _dev_arg_bad "$_cache") ;;
-    esac
-    [ "$__net" ] || return $(THROW 1 _text "Nothing free in $_cache (searched upward from $_start)")
-    Q_cache -a $_cache "$__net" || return $(THROW $?)
-    return 0
 }
 
 # Disposition all taps and epairs: vnet to jail, apply ifconfig groups, bring up ip/mtu.
@@ -267,42 +281,29 @@ _cm_net_vif_cmds() {
     fi
 }
 
-# Full composition of the network stack commands for a single cell, and between its gw and clients.
-# Dynamically scoped variables are used with _cm_net_resolve_cl/gw_context() to avoid drilling.
-CM_network_construction_cmds() {
-    local _fn="CM_network_construction_cmds" _cell="$1" _pfx="$2" _clients _client
+# Assigns upward scoped $__net -> a single tap, epair, or IPv4. Required $1: C_TAPS|C_EPAIRS|C_IPS
+# Required $2: Place to start the search [tap0|epai0|IPv4addr]. Optional $3: The RT_CTX context
+# assignment. If no/blank $3, a free tap|epair|IPv4 is assigned to __net, and added to the cache
+_cm_net_resolve_assignment() {
+    local _fn="_cm_net_resolve_assignment" _cache="$1" _start="$2" _assigned="$3"
+    unset __net  # A single variable serves every call. The previous result must never linger
 
-    # Dynamically scoped variables defined in `_cm_net_resolve_gw/cl_context`,
-    # for local sibling functions
-    local __cl __cl_cut __cl_type __cl_ipv4 __cl_mtu __cl_gw __cl_extif __cl_isgw
-    local __gw __gw_cut __gw_type __gw_mtu __gw_intif
+    # Already populated. Nothing to search for
+    case $_cache:$_assigned in
+        C_TAPS:tap[0-9]*|C_EPAIRS:epair[0-9]*) __net="$_assigned" ; return 0 ;;
+    esac
 
-    A_args_set 1 "$_cell" || return $(THROW $?)
-    A_pfx "$_pfx" || return $(THROW $?)
-
-    # Set all necessary context elements
-    _cm_net_resolve_cl_context $_cell $_pfx  # Downward scoped client variables
-    _clients=$(Q_gw_clients "$_cell")        # List of clients that rely on cell as gateway
-    CX_unset "gw_"                           # Clean prefix. Ensures no stale values creep through
-
-    # Commands that connect cell to its gateway. GW must be running && ctx.conf must be available
-    if Q_is_cell_running $__cl_gw && CX_load_runtime $__cl_gw "gw_" ; then
-        _cm_net_resolve_gw_context $__cl_gw "gw_"  # Downward scoped gateway variables
-        _cm_net_vif_cmds || PASS 254 || return $(THROW $?)   # 254: VM-to-VM, skipped
-    fi
-
-    # Commands that connect cell to its clients
-    CX_unset "gw_"                   # Clean prefix. Ensures no stale values creep through
-    for _client in $_clients ; do
-        # Necessary context elements. Clean the prefix, file must load, downward scope cl variables
-        Q_is_cell_running $_client || continue
-        CX_unset "cl_"
-        CX_load_runtime $_client "cl_" || continue
-        _cm_net_resolve_cl_context "$_client" "cl_"
-        # gw_context must come after cl_, because a gw-VM resolves which INT_IF taps belongs to cl
-        _cm_net_resolve_gw_context $_cell $_pfx
-        _cm_net_vif_cmds || PASS 254 || return $(THROW $?)   # 254: VM-to-VM, skipped
-    done
+    # Query (returns fast if already cached), search, and then append the result
+    Q_cache $_cache || return $(THROW $?)
+    case $_cache in
+        C_TAPS)   __net=$(U_free_ifaces $_start 1 "$C_TAPS")   ;;
+        C_EPAIRS) __net=$(U_free_ifaces $_start 1 "$C_EPAIRS") ;;
+        C_IPS)    __net=$(U_free_ips    $_start 1 "$C_IPS")    ;;
+        *) return $(THROW 7 _dev_arg_bad "$_cache") ;;
+    esac
+    [ "$__net" ] || return $(THROW 1 _text "Nothing free in $_cache (searched upward from $_start)")
+    Q_cache -a $_cache "$__net" || return $(THROW $?)
+    return 0
 }
 
 
@@ -415,9 +416,12 @@ _cm_dataset_resolve_snapname() {
 
 ####################################################################################################
 #############################################  BHYVE  ##############################################
+####################################################################################################
 
 # bhyve launches from a single (long) command. These helpers resolve its line options, piece by
 # piece, without mutating anything. Dynamically scoped variables are used to avoid drilling.
+
+####################################################################################################
 
 # PCI slots are a shared counter. 0 is the hostbridge, and 29-31 are reserved: fbuf, xhci, lpc
 _cm_bhyve_resolve_slot() {
