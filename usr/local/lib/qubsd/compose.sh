@@ -335,8 +335,8 @@ CM_dataset_reclone_cmds() {
     _dst=$(CX_get ${_pfx}${_k}_DSET)
     _mnt=$(CX_get ${_pfx}${_k}_MNT)
 
-    # Bootstrap source for ZFS context. Guard against ROOTENV destruction (cell is its own source)
-    CX_bootstrap_cell $_from $_pfxloc || return $(THROW $? _text "< $_from > bootstrap failed")
+    # Source params, for its dataset name (no zfs call). Guard against a cell that's its own source
+    CX_load_params $_from $_pfxloc || return $(THROW $? _text "< $_from > params failed to load")
     _src=$(CX_get ${_pfxloc}${_k}_DSET)
     [ "$_src" = "$_dst" ] && return $(THROW 1 _text "< $_cell > Config error. Check CLASS & ROOTENV")
 
@@ -369,12 +369,12 @@ CM_dataset_reclone_cmds() {
     return 0
 }
 
-# Prints the snapshot name (without the dataset) that the whole source tree is cloned from.
-#   0: an existing snapshot    254: a new name. The caller must take that snapshot, recursively
+# Prints the snapshot name (without the dataset) that the whole source tree is cloned from. If
+# nothing is printed, no snapshot can be reused: the caller must take a new one, recursively.
 # It only reads the caches (it's called inside of $(..), where a query would be lost).
-# Downward-scoped from CM_dataset_reclone_cmds: _from _src _tree _live
+# Downward-scoped from CM_dataset_reclone_cmds: _from _tree _live
 _cm_dataset_resolve_snapname() {
-    local _fn="_cm_dataset_resolve_snapname" _newest _snap _dset _stale=
+    local _fn="_cm_dataset_resolve_snapname" _snap
 
     if [ "$_live" ] ; then
         # PROVENANCE. quBSD never snapshots a running rootenv, and every snapshot it takes has a
@@ -389,21 +389,17 @@ _cm_dataset_resolve_snapname() {
         printf '%s\n' "$_snap" ; return 0
     fi
 
-    # The newest snapshot of every dataset: `<dataset> <snapname>`. The last line of each one wins
-    _newest=$(printf '%s\n' "$C_SNAPSHOTS" | awk '
-        { split($1, d, "@") ; last[d[1]] = d[2] }
-        END { for (i in last) print i, last[i] }')
-    _snap=$(U_find_in_list "$_src" "$_newest" 2)
-
-    # It's only reused if it's the newest of every dataset, and none was written to since (col 7)
-    for _dset in $_tree ; do
-        [ "$_snap" ] && [ "$(U_find_in_list "$_dset" "$_newest" 2)" = "$_snap" ] \
-            && [ "$(U_find_in_list "$_dset" "$C_DATASETS" 7)" = "0" ] || _stale=true
-    done
-    [ "$_stale" ] || { printf '%s\n' "$_snap" ; return 0 ;}
-
-    # The source is ahead of its snapshots (or it has none). The caller must take a new one
-    date +%s ; return 254
+    # The newest snapshot of the source (t[1]) is reused, but only if it's also the newest of every
+    # child, and no dataset was written to since (col 7). A line without `@` is a dataset line
+    printf '%s\n' "$C_DATASETS" "$C_SNAPSHOTS" | awk -v tree="$(echo $_tree)" '
+        BEGIN { split(tree, t, " ") ; for (i in t) want[t[i]] = 1 }
+        { split($1, d, "@") }
+        !(d[1] in want) { next }
+        $1 == d[1] { if ($7 != 0) stale = 1 ; next }
+        { last[d[1]] = d[2] }
+        END { for (i in t) if (last[t[i]] == "" || last[t[i]] != last[t[1]]) stale = 1
+              if (!stale) print last[t[1]] }'
+    return 0
 }
 
 
