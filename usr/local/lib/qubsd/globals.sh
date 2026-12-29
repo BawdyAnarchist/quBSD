@@ -84,11 +84,12 @@ readonly CTX_VALIDATE="JCONF,P_DSET,R_DSET"     # Necessary validations in addit
 # Cached query globals for rapid stacked/looped information retreival
 readonly CACHE="C_CELLS,C_DATASETS,C_EPAIRS,C_IPS,C_JAILS,C_NCPU,C_QCONFS,C_SNAPSHOTS,C_SYSMEM,C_TAPS,C_VMS"
 
-# zfs props relevant to qubsd operations. Used in `zfs list` queries
+# zfs props relevant to qubsd operations. Used in `zfs list -p` queries: numbers are exact, and
+# `creation` is unix time (one column).
 # DO NOT REORDER. Append only for new zfsprops, because awk uses this column ordering for parsing
-# zfsprop creation takes up 5 cols ($3-$7)
-readonly DSET_PROPS="name,mountpoint,mounted,origin,encryption"
-readonly SNAP_PROPS="name,written,creation,qb:ttl,clones"
+# `createtxg` must stay at col 6 of both lists. The caches are always sorted on it (see Q_cache)
+readonly DSET_PROPS="name,mountpoint,mounted,origin,encryption,createtxg,written"
+readonly SNAP_PROPS="name,written,creation,qb:ttl,clones,createtxg"
 
 # User env switches, [true|false] in any case. Not readonly: these are only the defaults.
 # common.sh sanitizes the values once the libraries are loaded

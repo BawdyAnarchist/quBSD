@@ -16,6 +16,11 @@ A tmux session named < %s > already exists, and the VM console needs that name.
 PPT device < %s > was not found on this machine. See:  pciconf -l
 /END/
 
-:CM_reclone_persist_vm_cmds:
-Template < %s > has no persist dataset at < %s > for a dispVM to clone
+:CM_dataset_reclone_cmds:
+Cell < %s > is cloned from < %s >, which has no dataset at < %s >
+/END/
+
+:_cm_dataset_resolve_snapname:
+Rootenv < %s > is running, and has no quBSD snapshot (qb:ttl) which covers all of its datasets.
+  A running rootenv is never snapshotted. Stop it, and a new one is taken at the next cell start
 /END/

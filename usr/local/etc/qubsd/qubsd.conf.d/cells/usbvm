@@ -1,4 +1,3 @@
-AUTOSNAP="true"
 CLASS="appVM"
 GATEWAY="none"
 MEMSIZE="4G"

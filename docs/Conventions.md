@@ -46,7 +46,7 @@ With the exception of various functions in builtin.sh, ALL functions whether in 
 The eval-based context.sh system can bootstrap multiple cells in the same script without clobber. It's also convenient to avoid prop-drilling.
 1. Lib functions may directly use PARAMETERS, but they should always come included with `_pfx=$1`
 2. Define local-vars at the top with example:  `_rootenv=$(CX_get ${_pfx}ROOTENV)`
-3. If you must bootstrap new params, use a unique lowercase prefix: `CX_bootstrap_cell $_rootenv rrc_`
+3. If you must bootstrap new params, use a unique lowercase prefix: `CX_bootstrap_cell $_rootenv drc_`
 4. These bootstrapped contexts are considered dispensable and clobber-able
 5. Even so best practice is to unset that prefix at the end of the function (not always necessary)
 6. Be very careful of calling these functions to the background in parallel, unless strong prefix deconfliction is implemented.
@@ -55,19 +55,29 @@ The eval-based context.sh system can bootstrap multiple cells in the same script
 Context is never loaded bare. A blank `_pfx` is a DEVEL error in `A_pfx`, so every function that reads PARAMETERS needs one. A prefix ends with an underscore, so that the PARAM name stays whole.
 1. `_0_` is the primary cell of a script: `CX_bootstrap_cell $_CELL _0_`, then read `$_0_CLASS`, `$_0_P_MNT`, etc. After a bootstrap, `$_0_` itself holds the cell name.
 2. If a script handles more cells, continue the count: `_1_`, `_2_`, ...
-3. Lib functions which load a context of their own, keep using a role prefix as above (`gw_`, `cl_`, `rrc_`).
+3. Lib functions which load a context of their own, keep using a role prefix as above (`gw_`, `cl_`, `drc_`).
 4. The only exceptions are `CM_start_cell_cmds` and `CM_stop_cell_cmds`. Their callers often have no context for that cell, so `_pfx` is optional there (it only saves a TYPE lookup).
 5. Only the names in memory get the prefix. Files on disk (QCONF, RT\_CTX) keep their bare `KEY="value"` lines.
 
 ### The global cache
 `Q_cache` is the only function that assigns a `C_*` global. The names are listed in `$CACHE`.
 1. `Q_cache C_NAME` queries the whole cache once. Loaded means set, even if empty. `unset C_NAME` forgets it.
-2. `Q_cache C_NAME item1 item2` queries only the items that have no line yet. Only the zfs caches (`C_DATASETS`, `C_SNAPSHOTS`) take items.
+2. `Q_cache C_NAME item1 item2` queries only the items that have no line yet. Only the zfs caches (`C_DATASETS`, `C_SNAPSHOTS`) take items. An item is one dataset and its snapshots, but not its children.
 3. `[-r]` queries again (the whole cache, or just the items). `[-a]` appends lines without a query. `[-ra]` does both.
 4. Never call it inside `$(..)`. The cache would be lost with the subshell.
 5. A cache that was queried by items is only complete for what was asked. Read only the items you asked for. If you need the full set, query it yourself with `[-r]`, and read it right there.
 6. Finding a free tap/epair/IP is not the job of the cache: query the cache, search it with `U_free_*`, then `[-a]` what you took.
 7. Items that were queried are remembered in `C_NAME_QUERIED`, even the ones that don't exist, so they aren't queried again. After you create or destroy a dataset or snapshot in the same process, query it again with `[-r]`, or `unset` the cache.
+8. `[-m <mode>]` queries the items in a special way, which only their fetcher defines. It always queries, and it replaces the lines of each item, along with everything under that item. A mode needs items. `Q_cache` never looks at what a mode means: the fetcher owns that, and an unknown mode is a DEVEL error there. The only mode so far is `recursive`, for the zfs caches: each item comes with its children.
+9. The zfs caches are always in `createtxg` order (oldest first), even after items are merged in. It's col 6 of both `DSET_PROPS` and `SNAP_PROPS`. If you filter the lines into another order, `sort -n -k 6,6` recovers it. A `createtxg` only compares to others from the same pool.
+
+### Which clock to trust
+The system clock can be stepped at any time (ntp after boot, another OS rewriting the RTC). So avoid comparing two timestamps, unless there is no other way.
+1. Order of datasets and snapshots: `createtxg`. It's the pool's own counter. It survives a reboot, and never steps. But it's only an order, not a duration.
+2. Has a dataset changed since its newest snapshot: the `written` prop (col 7 of `C_DATASETS`).
+3. Age of a process, or of anything else that dies at poweroff: `ps -o etime`. POSIX, and monotonic since boot (see the lock in ops.sh).
+4. Age of something that outlives a boot, like a snapshot: `creation`. With `zfs -p` it's unix time. There is no alternative to it, and it does follow the system clock. Never parse a human date.
+5. Was a snapshot taken before a cell was started: that cant be measured, because the two sides share no clock. Go by provenance instead. quBSD never snapshots a running rootenv, and every snapshot it takes has a `qb:ttl`.
 
 ---
 

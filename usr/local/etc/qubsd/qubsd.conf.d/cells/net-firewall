@@ -1,4 +1,3 @@
-AUTOSNAP="true"
 CLASS="appjail"
 GATEWAY="nicvm"
 IPV4="DHCP"

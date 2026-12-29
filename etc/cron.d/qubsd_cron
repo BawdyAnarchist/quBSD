@@ -1,11 +1,9 @@
-# quBSD supplemental cron for automatic snapshot tool and keeping host offline.
 #
 SHELL=/bin/sh
 PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin
 #
+# Cell AUTOSNAP and/or qb-autosnap.conf determine snapshot frequency:time-to-live
+# Configs derived from: /usr/local/etc/qubsd/
+#
 #minute  hour  mday  month  wday  who   command
-20,40    *     *     *      *     root  qb autosnap -ds 60m
-0        *     *     *      *     root  qb autosnap -ds 11H
-2        4     *     *      *     root  qb autosnap -s 7D
-2        16    *     *      *     root  qb autosnap -s 2D
-5        4     *     *      1     root  qb autosnap -s 6W
+*/20     *     *     *      *     root  qb autosnap

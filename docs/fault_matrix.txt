@@ -74,11 +74,12 @@ CODE  TYPE      FUNCTION / DESCRIPTION
 66    assert    A_time_format
 67    assert    A_varname
 68    assert    A_vcpus
-69-99 assert    <UNUSED>
+69    assert    A_autosnap          (appended after the last used code)
+70-99 assert    <UNUSED>
 
 100   validate  V_cellname            (level 2)
 101   validate  V_cellname_new        (level 2)
-102   validate  V_param_autosnap      (level 2)  <UNUSED: level 1 only>
+102   validate  V_param_autosnap      (level 2)  <UNUSED: MSG only>
 103   validate  V_param_autostart     (level 2)  <UNUSED: level 1 only>
 104   validate  V_param_backup        (level 2)  <UNUSED: level 1 only>
 105   validate  V_param_bhyve_custm   (level 2)  <UNUSED: level 1 only>

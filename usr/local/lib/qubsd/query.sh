@@ -364,13 +364,17 @@ Q_xwin_cellname() {
 #   [-r]   Requery: the whole cache, or with <items>, only those items
 #   [-a]   No query. Append the lines in $2 to a cache which is already loaded
 #   [-ra]  Requery the whole cache, and then append the lines in $2
+#   [-m <mode>]  Query the <items> in a special way, which only their fetcher defines. It always
+#          queries, and replaces the lines of each item, along with everything under that item
 # Items which were queried are remembered in C_NAME_QUERIED, even the ones that dont exist. They
 # arent queried again, unless [-r]. After creating or destroying one, [-r] it (or unset the cache)
+# The zfs caches are always in createtxg order (oldest first), even after items are merged in
 Q_cache() {
-    local _fn="Q_cache" _opt OPTIND OPTARG _name _fetcher _new _line _requery= _append=
+    local _fn="Q_cache" _opt OPTIND OPTARG _name _fetcher _new _line _requery= _append= _mode=
 
-    while getopts :ar _opt ; do case $_opt in
+    while getopts :am:r _opt ; do case $_opt in
         a)  _append="true" ;;
+        m)  _mode="$OPTARG" ;;
         r)  _requery="true" ;;
         *)  return $(THROW 7 _dev_opt_bad $OPTARG) ;;
     esac ; done ; shift $(( OPTIND - 1 ))
@@ -380,6 +384,11 @@ Q_cache() {
     case $_name in ''|*[!A-Z_]*) return $(THROW 7 _dev_arg_bad "$_name") ;; esac
     U_is_in_list "$_name" "$CACHE" , || return $(THROW 7 _dev_arg_bad "$_name")
     shift
+
+    # A mode only applies to an item query. The whole cache must stay what a plain query returns
+    if [ "$_mode" ] ; then
+        [ -z "$_append" ] && [ $# -gt 0 ] || return $(THROW 7 _dev_arg_missing items)
+    fi
 
     if [ "$_append" ] && [ -z "$_requery" ] ; then
         # [-a] by itself. If the cache was never loaded, it would now look loaded while holding
@@ -405,9 +414,11 @@ Q_cache() {
 
 # The item side of Q_cache. A line belongs to an item when it starts with that name, as a
 # whole name. That covers a dataset's own line and its snapshots (name@snap), but not its
-# children (name/child). _name and _requery are downward-scoped from Q_cache
+# children (name/child). A mode is the exception: its query is free to return more than the item
+# itself, so the children belong to the item as well, and their lines are replaced along with it.
+# _name, _requery and _mode are downward-scoped from Q_cache
 _q_cache_handle_items() {
-    local _fn="_q_cache_handle_items" _items="$*" _item _cache _queried _fetcher _new _pull=
+    local _fn="_q_cache_handle_items" _items="$*" _item _cache _queried _fetcher _new _more _pull=
 
     U_is_blank "$_items" && return 0  # Nothing was actually asked for
     eval _cache=\$$_name
@@ -415,16 +426,18 @@ _q_cache_handle_items() {
     # The items which were queried before. If the cache was forgotten (unset), then so are they
     eval "[ \"\${$_name+x}\" ]" && eval _queried=\$${_name}_QUERIED || _queried=
 
-    if [ "$_requery" ] ; then
-        # All items are queried again. But first, drop the lines that the cache has for them
+    if [ "$_requery" ] || [ "$_mode" ] ; then
+        # All items are queried again. But first, drop the lines that the cache has for them.
+        # _more: when one of these follows the item, the line is a longer name, and it's kept
         _pull="$_items"
-        _cache=$(printf '%s\n' "$_cache" | awk -v _items="$_items" '
+        _more='[A-Za-z0-9_./:-]'
+        [ "$_mode" ] && _more='[A-Za-z0-9_.:-]'  # Without the `/`, children are dropped too
+        _cache=$(printf '%s\n' "$_cache" | awk -v _items="$_items" -v _more="$_more" '
             BEGIN { n = split(_items, item, " ") }
             {
                 for (i = 1; i <= n; i++) {
                     len = length(item[i])
-                    if (substr($0, 1, len) == item[i] &&
-                        substr($0, len + 1, 1) !~ "[A-Za-z0-9_./:-]") next
+                    if (substr($0, 1, len) == item[i] && substr($0, len + 1, 1) !~ _more) next
                 }
                 print
             }')
@@ -450,8 +463,10 @@ _q_cache_handle_items() {
     done
     eval ${_name}_QUERIED=\$_queried
 
-    # The cache is now loaded, even if nothing was found for the items
+    # The cache is now loaded, even if nothing was found for the items. New lines were appended,
+    # so restore the createtxg order (col 6 of both zfs caches, the only ones which take items)
     append _cache "$_new"
+    _cache=$(printf '%s\n' "$_cache" | sort -n -k 6,6)
     eval $_name=\$_cache
     return 0
 }
@@ -460,6 +475,8 @@ _q_cache_handle_items() {
 # They print the raw result and never touch a global. A fetcher must not call Q_cache: it runs
 # in a subshell. If it needs what another cache holds, it calls that fetcher for a fresh result.
 # Only the zfs fetchers accept items. The rest are always the full state, so items are a DEVEL err
+# MODES: _mode is downward-scoped from Q_cache [-m], and only comes with items. The fetcher alone
+# defines what a mode means (the options it adds to the item query). An unknown one is a DEVEL err
 
 # All cells in the qconf, except for host. One name per line
 _q_cache_cells() {
@@ -478,11 +495,18 @@ _q_cache_qconfs() {
 }
 
 # zfs list of the datasets passed. Without any: one zfs call, recursive from the defaults parents
+# Lines are in createtxg order. MODES: `recursive` includes the children of each item
 _q_cache_datasets() {
-    local _fn="_q_cache_datasets" _dsets
+    local _fn="_q_cache_datasets" _dsets _opts=
+
+    case $_mode in
+        '') : ;;
+        recursive) _opts="-r" ;;
+        *)  return $(THROW 7 _dev_arg_bad "$_mode") ;;
+    esac
 
     # Cant THROW on zfs failure, because the datasets it successfully found would be lost
-    [ $# -gt 0 ] && { hush zfs list -Ho $DSET_PROPS "$@" ; return 0 ;}
+    [ $# -gt 0 ] && { hush zfs list -Hp $_opts -s createtxg -o $DSET_PROPS "$@" ; return 0 ;}
 
     _dsets=$(Q_file_keyval R_ZFS $DEF_BASE \
             ;Q_file_keyval P_ZFS $DEF_BASE \
@@ -491,17 +515,26 @@ _q_cache_datasets() {
             ;Q_file_keyval R_ZFS $DEF_VM   \
             ;Q_file_keyval P_ZFS $DEF_VM)
     _dsets=$(echo "$_dsets" | sort -u)
-    hush zfs list -Hro $DSET_PROPS $_dsets || return $(THROW 1)
+    hush zfs list -Hrp -s createtxg -o $DSET_PROPS $_dsets || return $(THROW 1)
     return 0
 }
 
-# The snapshots of the datasets passed, in zfs list chronology. Without any: one zfs call,
-# recursive from the defaults parents. Lines are never sorted, as that would break the chronology
+# The snapshots of the datasets passed. Without any: one zfs call, recursive from the defaults
+# parents. MODES: `recursive` includes the snapshots of each item's children.
+# Lines are in createtxg order (oldest first), which is the only true chronology: it's the pool's
+# own counter, where `creation` follows the system clock. If lines are filtered into another
+# order, `sort -n -k 6,6` recovers it. A createtxg only compares to others from the same pool
 _q_cache_snapshots() {
-    local _fn="_q_cache_snapshots" _dsets
+    local _fn="_q_cache_snapshots" _dsets _opts=
+
+    case $_mode in
+        '') : ;;
+        recursive) _opts="-r" ;;
+        *)  return $(THROW 7 _dev_arg_bad "$_mode") ;;
+    esac
 
     # Cant THROW on zfs failure, because the snapshots it successfully found would be lost
-    [ $# -gt 0 ] && { zfs list -Ht snapshot -o $SNAP_PROPS "$@" ; return 0 ;}
+    [ $# -gt 0 ] && { zfs list -Hp $_opts -s createtxg -t snapshot -o $SNAP_PROPS "$@" ; return 0 ;}
 
     _dsets=$(Q_file_keyval R_ZFS $DEF_BASE \
             ;Q_file_keyval P_ZFS $DEF_BASE \
@@ -510,7 +543,7 @@ _q_cache_snapshots() {
             ;Q_file_keyval R_ZFS $DEF_VM   \
             ;Q_file_keyval P_ZFS $DEF_VM)
     _dsets=$(echo "$_dsets" | sort -u)
-    hush zfs list -t snapshot -Hro $SNAP_PROPS $_dsets || return $(THROW 1)
+    hush zfs list -Hrp -s createtxg -t snapshot -o $SNAP_PROPS $_dsets || return $(THROW 1)
     return 0
 }
 

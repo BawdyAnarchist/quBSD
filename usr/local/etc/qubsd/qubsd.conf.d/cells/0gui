@@ -1,4 +1,3 @@
-AUTOSNAP="true"
 CLASS="rootjail"
 GATEWAY="net-ivpn-dal"
 ROOTENV="0gui"

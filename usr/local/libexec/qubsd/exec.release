@@ -15,9 +15,12 @@ compose_commands() {
     [ "$_0_R_MNT" ] && _mounts=$(mount | grep -Eo "$_0_R_MNT/[^[:blank:]]+" | tr '\n' ' ')
     [ "$_mounts" ] && append _CMDS "TRY umount -f $_mounts"  # Dont pollute stdout with umount fail
 
-    # Reclone root if not a roorjail; reclone persist only if dispjail.
-    [ "$_0_CLASS" = "rootjail" ]   || CM_reclone_root_cmds $_CELL _0_    || return $(THROW $?)
-    [ ! "$_0_CLASS" = "dispjail" ] || CM_reclone_persist_cmds $_CELL _0_ || return $(THROW $?)
+    # Reclone root if not a rootjail. Reclone persist only if dispjail, and rename its user
+    [ "$_0_CLASS" = "rootjail" ] || CM_dataset_reclone_cmds $_CELL _0_ R || return $(THROW $?)
+    if [ "$_0_CLASS" = "dispjail" ] ; then
+        CM_dataset_reclone_cmds $_CELL _0_ P || return $(THROW $?)
+        append _CMDS "OP_rename_user $_CELL $_0_TEMPLATE $_0_P_MNT $OV"
+    fi
 
     # Chflags should come before umount, or the target might appear empty
     [ -d "$_0_P_MNT" ] && append _CMDS "TRY quiet OP_chflags_cell $_0_P_MNT . noschg"

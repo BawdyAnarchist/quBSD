@@ -46,12 +46,14 @@ compose_commands() {
 
     # Only clone/reclone for non-rootjails. Otherwise we'll destroy the rootjail
     if [ ! "$_0_CLASS" = "rootjail" ] ; then
-        CM_reclone_root_cmds $_CELL _0_ || return $(THROW $?)
+        CM_dataset_reclone_cmds $_CELL _0_ R || return $(THROW $?)
     fi
 
-    # Only clone/reclone for dispjails. Otherwise we'll destroy the appjail persistent data
+    # Only clone/reclone for dispjails. Otherwise we'll destroy the appjail persistent data.
+    # The clone still has the template's user. P_MNT is known by now, even if it's a first clone
     if [ "$_0_CLASS" = "dispjail" ] ; then
-        CM_reclone_persist_cmds $_CELL _0_ || return $(THROW $?)
+        CM_dataset_reclone_cmds $_CELL _0_ P || return $(THROW $?)
+        append _CMDS "OP_rename_user $_CELL $_0_TEMPLATE $_0_P_MNT $OV"
     fi
 }
 

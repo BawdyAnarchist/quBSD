@@ -1,4 +1,4 @@
-AUTOSNAP="true"
+AUTOSNAP="false"
 CLASS="dispjail"
 GATEWAY="net-ivpn-bra"
 ROOTENV="0gui"

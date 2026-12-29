@@ -311,136 +311,104 @@ CM_network_construction_cmds() {
 #######################################  DATASET MANAGEMENT  #######################################
 ####################################################################################################
 
-# Return the least-stale snapshot possible. This could be an existing snapshot with no changes,
-# or it might be necessary to create a temporary snapshot. But dont snap a running rootenv.
-_cm_snapname_resolve_rootenv() {
-    local _fn="_cm_snapname_resolve_rootenv" _dset="$1" _rootenv="${1##*/}"
-    local _rootsnaps _psmod _lstart _line _snap _creation _crea_unix _written
-
-    # Try existing C_SNAPSHOTS. If unavail, grab _dset snaps. Then rev order for while/read loop
-    Q_cache C_SNAPSHOTS "$_dset" || return $(THROW $?)
-    _rootsnaps=$(echo "$C_SNAPSHOTS" | grep -E "^$_dset@")
-    _rootsnaps=$(echo "$_rootsnaps" | awk '{a[NR]=$0} END{for(i=NR;i>=1;i--) print a[i]}')
-
-    # For safety, running ROOTENV snapshot should be taken from before it was started
-    if _psmod="-p $(hush pgrep -f "bhyve: $_rootenv")" || _psmod="-J $(hush jls -j $_rootenv jid)" ; then
-        _lstart=$(ps -o lstart $_psmod | tail -1 | xargs -I@ date -j -f "%a %b %d %T %Y" @ +"%s")
-
-        while IFS= read -r _line ; do
-            # Extract snapshot, date string, and covert the timestamp
-            _snap=$(echo "$_line" | awk '{print $1}')
-            _creation=$(echo "$_line" | awk '{print $3, $4, $5, $6, $7}')
-            _crea_unix=$(date -j -f "%a %b %d %H:%M %Y" "$_creation" +"%s")
-
-            # Compare data, continue or break
-            [ "$_lstart" -gt "$_crea_unix" ] && echo $_snap && return 0
-        done << EOF
-$_rootsnaps
-EOF
-    else
-        # Ensure against stale rootenv snapshot by checking 'written@'
-        _snap=$(echo "$_rootsnaps" | head -1 | awk '{print $1}')
-        _written=$(zfs get -Hpo value written@${_snap##*@} $_dset)  # Most recent snap vs HEAD
-        [ "$_written" = "0" ] && echo $_snap && return 0
-
-        # Last avail rootenv snap is in fact stale (or non-existent). Prepare a new one.
-        echo "$_dset@$(date +%s)" && return 254   # '2' tells caller to perform a new snapshot
-    fi
-}
-
-# Return the least-stale snapshot possible. This could be an existing snapshot with no changes,
-# or it might be necessary to create a temporary snapshot.
-_cm_snapname_resolve_persist() {
-    local _fn="_cm_snapname_resolve_persist" _dset="$1" _persistsnaps _snap _written
-
-    # Try existing C_SNAPSHOTS. If unavail, grab _dset snaps
-    Q_cache C_SNAPSHOTS "$_dset" || return $(THROW $?)
-    _persistsnaps=$(echo "$C_SNAPSHOTS" | grep -E "^$_dset@")
-
-    # Persist dataset can tolerate running ROOTENV. But ensure it's not stale, via 'written@'
-    _snap=$(echo "$_persistsnaps" | tail -1 | awk '{print $1}')
-    _written=$(zfs get -Hpo value written@${_snap##*@} $_dset)  # Most recent snap vs HEAD
-    [ "$_written" = "0" ] && echo $_snap && return 0
-
-    # Last avail rootenv snap is in fact stale (or non-existent). Prepare a new one.
-    echo "$_dset@$(date +%s)" && return 254   # '2' tells caller to perform a new snapshot
-}
-
-# Makes a full composition of the commands required to re/clone the rootenv dataset for appjail/VM
-CM_reclone_root_cmds() {
-    local _fn="CM_reclone_root_cmds" _cell="$1" _pfx="$2" _pfxloc="rrc_"
-    local  _rt_ctx _rootenv _snap _die _r_zfs _r_mnt _r_dset
-    A_args_set 1 "$1" || return $(THROW $?)
-    A_pfx "$_pfx" || return $(THROW $?)
-
-    # Dereference the required context variables
-    _rt_ctx=$(CX_get ${_pfx}RT_CTX)
-    _rootenv=$(CX_get ${_pfx}ROOTENV)
-    _r_zfs=$(CX_get ${_pfx}R_ZFS)
-    _r_dset=$(CX_get ${_pfx}R_DSET)
-    _r_mnt=$(CX_get ${_pfx}R_MNT)
-
-    # Need the root dataset of the rootenv, to choose the snapshot
-    CX_bootstrap_cell $_rootenv $_pfxloc || return $(THROW $? _text "< $_rootenv > bootstrap failed")
-
-    # Use exit code to determine if a new snapshot is needed/possible, for most recent rootenv state
-    _snap=$(_cm_snapname_resolve_rootenv $(CX_get ${_pfxloc}R_DSET))
-    case $? in
-        0)  : ;;
-        254) append _CMDS "zfs snapshot -o qb:ttl=1m $_snap" ;;
-        *)  return $(THROW $? _text "failed to get root snapshot name") ;;
-    esac
-
-    if [ "$_r_mnt" ] ; then
-        # Existence of R_MNT is definitive that the dataset exists (and thus needs to be recloned)
-        append _CMDS "zfs destroy -rRf $_r_dset"
-    else
-        # Dataset does not exist, thus doesnt need a destroy _cmd. But the RT_CTX does need updated
-        Q_cache C_DATASETS "$_r_zfs"
-        _r_mnt="$(Q_zfs_mountpoint $_r_zfs)/$_cell"
-        append _CMDS "CX_runtime_upsert $_cell R_MNT $_r_mnt"
-    fi
-
-    append _CMDS "zfs clone $_snap $_r_dset"  # Final clone op can now be added to the cmd stack
-}
-
-# Makes a full composition of the commands required to re/clone the persist dataset for dispjail/VM
-CM_reclone_persist_cmds() {
-    local _fn="CM_reclone_persist_cmds" _cell="$1" _pfx="$2" _pfxloc="prc_"
-    local _rt_ctx _snap _p_mnt _p_dset _template _p_zfs
+# A cell's dataset is cloned from the same dataset of its source cell: root (R) from ROOTENV, and
+# the persist (P) of a disp from its TEMPLATE. Children are part of a cell, so the source is cloned
+# as a whole tree, from one snapshot name that all of its datasets share.
+# $3: R|P. Callers own whatever must follow the clone (mounting, OP_rename_user)
+CM_dataset_reclone_cmds() {
+    local _fn="CM_dataset_reclone_cmds" _cell="$1" _pfx="$2" _k="$3" _pfxloc="drc_"
+    local _from _zfs _dst _mnt _src _tree _dset _snap _live=
     A_args_set 1 "$_cell" || return $(THROW $?)
     A_pfx "$_pfx" || return $(THROW $?)
 
-    # Dereference the required context variables
-    _rt_ctx=$(CX_get ${_pfx}RT_CTX)
-    _template=$(CX_get ${_pfx}TEMPLATE)
-    _p_zfs=$(CX_get ${_pfx}P_ZFS)
-    _p_dset=$(CX_get ${_pfx}P_DSET)
-    _p_mnt=$(CX_get ${_pfx}P_MNT)
-
-    # Need the persist dataset of the template, to choose the snapshot
-    CX_bootstrap_cell $_template $_pfxloc || return $(THROW $? _text "< $_template > bootstrap failed")
-
-    # Use exit code to determine if a new snapshot is needed/possible, for most recent persist state
-    _snap=$(_cm_snapname_resolve_persist $(CX_get ${_pfxloc}P_DSET))
-    case $? in
-        0) : ;;
-        254) append _CMDS "zfs snapshot -o qb:ttl=1m $_snap" ;;
-        *)  return $(THROW $? _text "failed to get persistent snapshot name")  ;;
+    # The source cell. _k is also the first letter of every context variable that's needed here
+    case $_k in
+        R) _from=$(CX_get ${_pfx}ROOTENV) ;;
+        P) _from=$(CX_get ${_pfx}TEMPLATE) ;;
+        *) return $(THROW 7 _dev_arg_bad "$_k") ;;
     esac
 
-    if [ "$_p_mnt" ] ; then
-        # Existence of P_MNT is definitive that the dataset exists (and thus needs to be recloned)
-        append _CMDS "zfs destroy -rRf $_p_dset"
+    # Dereference the required context variables
+    _zfs=$(CX_get ${_pfx}${_k}_ZFS)
+    _dst=$(CX_get ${_pfx}${_k}_DSET)
+    _mnt=$(CX_get ${_pfx}${_k}_MNT)
+
+    # Bootstrap source for ZFS context. Guard against ROOTENV destruction (cell is its own source)
+    CX_bootstrap_cell $_from $_pfxloc || return $(THROW $? _text "< $_from > bootstrap failed")
+    _src=$(CX_get ${_pfxloc}${_k}_DSET)
+    [ "$_src" = "$_dst" ] && return $(THROW 1 _text "< $_cell > Config error. Check CLASS & ROOTENV")
+
+    # Query the source zfs data (recursive). Sort by name guarantees parent comes before children
+    Q_cache -m recursive C_DATASETS "$_src" || return $(THROW $?)
+    _tree=$(printf '%s\n' "$C_DATASETS" \
+        | awk -v s="$_src" '$1 == s || index($1, s "/") == 1 { print $1 }' | sort)
+    [ "$_tree" ] || return $(THROW 1 $_fn "$_cell" "$_from" "$_src")
+    Q_cache -m recursive C_SNAPSHOTS "$_src" || return $(THROW $?)
+
+    # A running rootenv must never be snapshotted (inconsistent state). Persist can tolerate that
+    [ "$_k" = "R" ] && Q_is_cell_running $_from && _live=true
+
+    # Use exit code to determine if a new snapshot is needed, for the most recent source state
+    _snap=$(_cm_dataset_resolve_snapname)
+    case $? in
+        0)   : ;;
+        254) append _CMDS "zfs snapshot -r -o qb:ttl=1m $_src@$_snap" ;;
+        *)   return $(THROW $?) ;;
+    esac
+
+    if [ "$_mnt" ] ; then
+        # Existence of R_MNT|P_MNT is definitive that the dataset exists (and thus needs recloned)
+        append _CMDS "zfs destroy -rRf $_dst"
     else
         # Dataset does not exist, thus doesnt need a destroy _cmd. But the RT_CTX does need updated
-        Q_cache C_DATASETS "$_p_zfs"
-        _p_mnt="$(Q_zfs_mountpoint $_p_zfs)/$_cell"
-        append _CMDS "CX_runtime_upsert $_cell P_MNT $_p_mnt"
-        eval ${_pfx}P_MNT=$_p_mnt   # Update the globals with P_MNT since it will be created in _CMDS
+        Q_cache C_DATASETS "$_zfs"
+        _mnt="$(Q_zfs_mountpoint $_zfs)/$_cell"
+        append _CMDS "CX_runtime_upsert $_cell ${_k}_MNT $_mnt"
+        eval ${_pfx}${_k}_MNT=$_mnt   # Update the globals too, since it will be created in _CMDS
     fi
-    append _CMDS "zfs clone $_snap $_p_dset"  # Final clone op can now be added to the cmd stack
-    append _CMDS "OP_rename_user $_cell $_template $_p_mnt $OV"
+
+    # Clone ops can now be added to the cmd stack. Each child lands on a parent that already exists
+    for _dset in $_tree ; do
+        append _CMDS "zfs clone $_dset@$_snap $_dst${_dset#$_src}"
+    done
+    return 0
+}
+
+# Prints the snapshot name (without the dataset) that the whole source tree is cloned from.
+#   0: an existing snapshot    254: a new name. The caller must take that snapshot, recursively
+# It only reads the caches (it's called inside of $(..), where a query would be lost).
+# Downward-scoped from CM_dataset_reclone_cmds: _from _src _tree _live
+_cm_dataset_resolve_snapname() {
+    local _fn="_cm_dataset_resolve_snapname" _newest _snap _dset _stale=
+
+    if [ "$_live" ] ; then
+        # PROVENANCE. quBSD never snapshots a running rootenv, and every snapshot it takes has a
+        # qb:ttl (col 4). Thus, a snapshot with a qb:ttl was taken while the rootenv was off. Use
+        # the newest one that all datasets have. C_SNAPSHOTS is in createtxg order: last match wins
+        # No clock is involved. Neither the start time of the rootenv, nor zfs `creation`
+        _snap=$(printf '%s\n' "$C_SNAPSHOTS" | awk -v tree="$(echo $_tree)" '
+            BEGIN { n = split(tree, t, " ") ; for (i in t) want[t[i]] = 1 }
+            $4 != "-" { split($1, d, "@") ; if ((d[1] in want) && ++has[d[2]] == n) snap = d[2] }
+            END { print snap }')
+        [ "$_snap" ] || return $(THROW 1 $_fn "$_from")
+        printf '%s\n' "$_snap" ; return 0
+    fi
+
+    # The newest snapshot of every dataset: `<dataset> <snapname>`. The last line of each one wins
+    _newest=$(printf '%s\n' "$C_SNAPSHOTS" | awk '
+        { split($1, d, "@") ; last[d[1]] = d[2] }
+        END { for (i in last) print i, last[i] }')
+    _snap=$(U_find_in_list "$_src" "$_newest" 2)
+
+    # It's only reused if it's the newest of every dataset, and none was written to since (col 7)
+    for _dset in $_tree ; do
+        [ "$_snap" ] && [ "$(U_find_in_list "$_dset" "$_newest" 2)" = "$_snap" ] \
+            && [ "$(U_find_in_list "$_dset" "$C_DATASETS" 7)" = "0" ] || _stale=true
+    done
+    [ "$_stale" ] || { printf '%s\n' "$_snap" ; return 0 ;}
+
+    # The source is ahead of its snapshots (or it has none). The caller must take a new one
+    date +%s ; return 254
 }
 
 
@@ -754,56 +722,6 @@ CM_bhyve_teardown_cmds() {
     return 0
 }
 
-# dispVM persistence is a parent dataset, with child zvols. But `zfs clone` isnt recursive, so
-# every template dataset gets cloned from one shared (recursive) snapshot name, parent first
-CM_reclone_persist_vm_cmds() {
-    local _fn="CM_reclone_persist_vm_cmds" _cell="$1" _pfx="$2" _pfxloc="rpv_"
-    local _template _p_zfs _p_dset _p_mnt _t_dset _dsets _dset _snap _written _stale=""
-    A_args_set 1 "$_cell" || return $(THROW $?)
-    A_pfx "$_pfx" || return $(THROW $?)
-
-    # Dereference the required context variables
-    _template=$(CX_get ${_pfx}TEMPLATE)
-    _p_zfs=$(CX_get ${_pfx}P_ZFS)
-    _p_dset=$(CX_get ${_pfx}P_DSET)
-    _p_mnt=$(CX_get ${_pfx}P_MNT)
-
-    # Need the persist dataset of the template, and all of its children
-    CX_bootstrap_cell $_template $_pfxloc \
-        || return $(THROW $? _text "< $_template > bootstrap failed")
-    _t_dset=$(CX_get ${_pfxloc}P_DSET)
-    _dsets=$(hush zfs list -Hro name $_t_dset)
-    [ "$_dsets" ] || return $(THROW 1 $_fn $_template $_t_dset)
-
-    # The newest snapshot is reused, but only if every dataset has it, and none changed since
-    _snap=$(hush zfs list -Ht snapshot -o name -s creation $_t_dset | tail -1)
-    _snap=${_snap##*@}
-    for _dset in $_dsets ; do
-        _written=$(hush zfs get -Hpo value written@$_snap $_dset)
-        [ "$_written" = "0" ] || _stale=true
-    done
-    if [ -z "$_snap" ] || [ "$_stale" ] ; then
-        _snap=$(date +%s)
-        append _CMDS "zfs snapshot -r -o qb:ttl=1m $_t_dset@$_snap"
-    fi
-
-    if [ "$_p_mnt" ] ; then
-        # Existence of P_MNT is definitive that the dataset exists (and thus needs to be recloned)
-        append _CMDS "zfs destroy -rRf $_p_dset"
-    else
-        # Dataset does not exist, thus doesnt need a destroy _cmd. But the RT_CTX does need updated
-        Q_cache C_DATASETS "$_p_zfs"
-        _p_mnt="$(Q_zfs_mountpoint $_p_zfs)/$_cell"
-        append _CMDS "CX_runtime_upsert $_cell P_MNT $_p_mnt"
-        eval ${_pfx}P_MNT=$_p_mnt   # Update the globals too, since P_MNT is created in _CMDS
-    fi
-
-    # `zfs list -r` puts the parent first, so each child lands on a parent that already exists
-    for _dset in $_dsets ; do
-        append _CMDS "zfs clone $_dset@$_snap $_p_dset${_dset#$_t_dset}"
-    done
-}
-
 # VM datasets rest in two states. Offline: VM is off, persist zvol is mounted on host (overlay
 # reachable at P_MNT). Online: zvol belongs to bhyve. Root is recloned on the way to either one
 CM_bhyve_dataset_cmds() {
@@ -835,13 +753,13 @@ CM_bhyve_dataset_cmds() {
 
     # Only clone/reclone for non-rootVMs. Otherwise we'll destroy the rootVM
     if [ ! "$_class" = "rootVM" ] ; then
-        CM_reclone_root_cmds $_cell $_pfx || return $(THROW $?)
+        CM_dataset_reclone_cmds $_cell $_pfx R || return $(THROW $?)
     fi
 
     # A dispVM gets a fresh clone of its template, and the template user is renamed to its own.
     # That needs the new persist mounted. For online, it's only mounted long enough for the fix
     if [ "$_class" = "dispVM" ] ; then
-        CM_reclone_persist_vm_cmds $_cell $_pfx || return $(THROW $?)
+        CM_dataset_reclone_cmds $_cell $_pfx P || return $(THROW $?)
         if [ "$_has" ] ; then
             append _CMDS "OP_mount_vm_persist $_persist $(CX_get ${_pfx}P_MNT)"
             append _CMDS "OP_rename_user $_cell $_template $(CX_get ${_pfx}P_MNT) $OV_VM"
