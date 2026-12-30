@@ -1,3 +1,4 @@
+AUTOSNAP="false"
 CLASS="dispjail"
 GATEWAY="net-firewall"
 ROOTENV="0gui"
