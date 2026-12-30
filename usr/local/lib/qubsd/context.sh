@@ -47,7 +47,7 @@ CX_load_params() {
     eval ${_pfx}OWNER=${BASENAME%%[.-]*}        # (qb|exec) owns the runtime context
     eval ${_pfx}PARAMS_TYPE=\"$PARAMS_BASE,\${PARAMS_${_type}}\"
     [ "$_type" = "HOST" ] && eval ${_pfx}PARAMS_TYPE=\"$PARAMS_HOST\" # Prevent duplicate PARAMS_TYPE
-    eval ${_pfx}QCONF=$D_CELLS/$_cell            # qubsd.conf.d/cells
+    eval ${_pfx}QCONF=$D_CELLS/$_cell            # cell.conf.d/cells
     eval ${_pfx}JCONF=$D_JAILS/$_cell            # jail.conf.d/jails
     eval ${_pfx}RT_CTX=$D_RUNTM/$_cell/ctx.conf  # /var/run/qubsd/cells/  # Runtime context
 

@@ -16,7 +16,7 @@ readonly DEVFS="/etc/devfs.rules"
 
 # Supporting directories
 readonly D_QMSG="$QLIB/messages"
-readonly D_QCONF="$QETC/qubsd.conf.d"
+readonly D_QCONF="$QETC/cell.conf.d"
 readonly D_CELLS="$D_QCONF/cells"
 readonly D_JCONF="$QETC/jail.conf.d"
 readonly D_JAILS="$D_JCONF/jails"
