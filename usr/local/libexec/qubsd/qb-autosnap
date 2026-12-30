@@ -2,141 +2,241 @@
 
 parse_args() {
     local _fn="parse_args" _opt OPTIND OPTARG
-    while getopts dhs: _opt ; do case $_opt in
+    while getopts dhp:t: _opt ; do case $_opt in
         d) _DESTROY=true ;;
         h) MSG usage ; exit 0 ;;
-        s) _TTL="$OPTARG" ; A_optarg || return $(THROW $?) ;;
+        p) _PREFIX="$OPTARG" ; A_optarg || return $(THROW $?) ;;
+        t) _TTL="$OPTARG"    ; A_optarg || return $(THROW $?) ;;
         *) exit 1 ;;  # getopts handles the warning
     esac ; done ; shift $(( OPTIND - 1 ))
 
-    # Must provide [-d] and/or [-t]
-    [ -z "$_DESTROY" ] && [ -z "$_TTL" ] && return $(THROW 1 $_fn)
+    [ $# -gt 0 ] && return $(THROW 1 extra_args)
+    [ "$_PREFIX" ] && [ -z "$_TTL" ] && return $(THROW 1 prefix_ttl)
+    [ "$_TTL" ] && { A_time_format "$_TTL" || return $(THROW $? ttl) ;}
+    case $_PREFIX in *[!A-Za-z0-9_.:-]*) return $(THROW 1 prefix "$_PREFIX") ;; esac
 
-    # Sanitize _TTL
-    [ "$_TTL" ] && { A_time_format "$_TTL" || return $(THROW $? $_fn,ttl) ;}
+    # No options: snapshot by cadence, then thin. [-d] alone only thins. [-t] alone only snapshots
+    [ "$_TTL" ]     || [ -z "$_DESTROY" ] && _SNAP=true
+    [ "$_DESTROY" ] || [ -z "$_TTL" ]     && _THIN=true
 
     # Convenience globals
-    _DATE=$(date +%s)
+    _CONF="$QETC/qb-autosnap.conf"
+    return 0
 }
 
-calculate_snap_suffix() {
-    local _fn="calculate_snap_suffix" _date
+# THE RULES. One line per top dataset, saying how often it gets a snapshot:
+#     = <dataset> <cell|tree|single> <frequencies>
+#   cell    The root or persist dataset of a cell, and everything under it
+#   tree    A [-r] line of the conf: the dataset, and everything under it
+#   single  A line of the conf without [-r]: that dataset alone
+# <frequencies> is an AUTOSNAP list, or `-` for no snapshots. A dataset name cant begin with `=`,
+# which is how compose_zfs_commands tells a rule from a line of the zfs caches
 
-    # Use the _TTL timeframe for modifying the snapname
-    case ${_TTL##*[0-9]} in
-        s) _date='+%b%d_%H%M' ;;
-        m) _date='+%b%d_%H%M' ;;
-        H) _date='+%b%d_%H_H' ;;
-        D) _date='+%b%d_%H_D' ;;
-        W) _date='+%b%d_%H_W' ;;
-        M) _date='+%Y_%b%d_M' ;;
-        Y) _date='+%Y_%b%d_Y' ;;
-    esac
-    date $_date  # Snap will have this @name
+# Rules of the conf. A bad line is skipped with a warning. Sets the datasets which must be
+# queried: _TREES (with everything under them) and _SINGLES (alone)
+resolve_conf_rules() {
+    local _fn="resolve_conf_rules" _default _dset _w1 _w2 _more _word _scope _freqs _bad
+
+    Q_is_path_exist -f $_CONF || return 0
+    _default=$(Q_file_keyval AUTOSNAP $DEF_BASE)  # For a line that has no frequencies of its own
+
+    while read -r _dset _w1 _w2 _more ; do
+        case $_dset in ''|'#'*) continue ;; esac
+        _scope=single _freqs= _bad=
+        for _word in "$_w1" "$_w2" "$_more" ; do
+            case $_word in
+                '')   : ;;
+                '#'*) break ;;  # The rest of the line is a comment
+                -r)   _scope=tree ;;
+                *)    [ "$_freqs" ] && _bad=true ; _freqs="$_word" ;;
+            esac
+        done
+        [ "$_freqs" ] || _freqs="$_default"
+
+        if [ "$_bad" ] || ! mute A_dataset_name "$_dset" || ! mute A_autosnap "$_freqs" ; then
+            MSG conf_line $_CONF "$_dset $_w1 $_w2 $_more"
+            continue
+        fi
+        case $_freqs in *:*) : ;; *) _freqs=- ;; esac  # none|false
+        append _RULES "= $_dset $_scope $_freqs"
+        [ "$_scope" = "tree" ] && _TREES="$_TREES $_dset" || _SINGLES="$_SINGLES $_dset"
+    done < $_CONF
+    return 0
 }
 
-calculate_destroy_date() {
-    local _fn="calculate_destroy_date" _mult
+# Rules of the cells. They come after the conf, because a later rule replaces an earlier one for
+# the same dataset. Sets _PARENTS: every R_ZFS and P_ZFS, to be queried with all that's under them
+resolve_cell_rules() {
+    local _fn="resolve_cell_rules" _auto _class _rzfs _pzfs _val _cell _bad=
 
-    case ${_ttl##*[0-9]} in
-        s) _mult="1" ;;
-        m) _mult="60" ;;
-        H) _mult="3600" ;;
-        D) _mult="3600*24" ;;
-        W) _mult="3600*24*7" ;;
-        M) _mult="3600*24*31" ;;
-        Y) _mult="3600*24*365" ;;
-        *) return 1 ;;
-    esac
-    echo "(${_ttl%?} * $_mult) + $_crea_unix" | bc  # Final destroy date in unix time
-}
+    Q_cache C_QCONFS ; Q_cache C_JAILS ; Q_cache C_VMS
+    _auto=$(Q_param_values AUTOSNAP | grep -v "^host ")  # host has no datasets of its own
+    _class=$(Q_param_values CLASS)
+    _rzfs=$(Q_param_values R_ZFS)
+    _pzfs=$(Q_param_values P_ZFS)
+    _PARENTS=$(printf '%s\n' "$_rzfs" "$_pzfs" | awk 'NF { print $3 }' | sort -u)
 
-compose_thin_old_snaps_cmds() {
-    local _fn="compose_thin_old_snaps_cmds" _line
-    local _rsnaps _psnaps _snapshots _snap _clones _ttl _integer _creation _crea_unix _destroy
+    # Assert each distinct AUTOSNAP once (there are few), and warn about the cells with a bad one
+    for _val in $(printf '%s\n' "$_auto" | awk '{ print $3 }' | sort -u) ; do
+        [ "$_val" = "#NULL" ] && continue  # Not set, and there's no default. The same as none
+        mute A_autosnap "$_val" && continue
+        _bad="$_bad $_val"
+        for _cell in $(printf '%s\n' "$_auto" | awk -v val="$_val" '$3 == val { print $1 }') ; do
+            MSG cell_freqs $_cell "$_val" $_cell
+        done
+    done
 
-    # Only rootenvs will have root-dataset snapshots
-    if [ "$_r_dset" ] && [ "$_class" ] && [ -z ${_class##root*} ] ; then
-        Q_cache C_SNAPSHOTS "$_r_dset"
-        _rsnaps=$(echo "$C_SNAPSHOTS" | grep -E "^$_r_dset@" | sort -u) # Duplicates cause zfs error
-    fi
-    # Even rootenvs typically have a persistent dataset. However, skip disp cells.
-    if [ "$_p_dset" ] && [ "$_class" ] && [ -n "${_class#disp*}" ] ; then
-        Q_cache C_SNAPSHOTS "$_p_dset"
-        _psnaps=$(echo "$C_SNAPSHOTS" | grep -E "^$_p_dset@" | sort -u) # Duplicates cause zfs error
-    fi
-    _snapshots="$_rsnaps" ; append _snapshots "$_psnaps"
-
-    # Resolve each line's destroy date, and add to the list if old
-    while IFS= read -r _line ; do
-        [ -z "$_line" ] && continue   # Some lines are blank. Ignore/continue
-        _snap=$(echo $_line | awk '{print $1}')
-        _clones=$(echo $_line | awk '{print $9}')
-        _ttl=$(echo $_line | awk '{print $8}')
-        _creation=$(echo "$_line" | awk '{print $3, $4, $5, $6, $7}')
-        _crea_unix=$(date -j -f "%a %b %d %H:%M %Y" "$_creation" +"%s")
-        _destroy=$(calculate_destroy_date)
-
-        # Final command addition. Mute the comparison to not pollute $ERR
-        mute A_int_comparison -G $_destroy -v $_DATE && [ "$_clones" = "-" ] \
-            && append _CMDS "hush zfs destroy $_snap"
-    done << EOF
-$_snapshots
-EOF
-
-    # Guarantee there are no duplicate destroy commands
-    _CMDS="$(echo "$_CMDS" | sort -u)"
+    # Two rules per cell. No snapshots (`-`) for a value without `:` (none|false), or a bad one.
+    # ROOT: only for a rootenv (every other root is recloned), and only while it isnt running (it
+    # could be caught halfway through an update). PERSIST: not for a disp cell (its recloned too)
+    append _RULES "$(printf '%s\n' "$_auto" "$_class" "$_rzfs" "$_pzfs" \
+        | awk -v running="$(echo $C_JAILS $C_VMS)" -v bad="$_bad" '
+            BEGIN { split(running, r, " ") ; for (i in r) on[r[i]] = 1
+                    split(bad, b, " ")     ; for (i in b) invalid[b[i]] = 1 }
+            $2 == "AUTOSNAP" { freqs[$1] = ($3 ~ /:/ && !($3 in invalid)) ? $3 : "-" ; next }
+            !($1 in freqs)   { next }
+            $2 == "CLASS"    { class[$1] = $3 }
+            $2 == "R_ZFS"    { f = (class[$1] ~ /^root/ && !($1 in on)) ? freqs[$1] : "-" }
+            $2 == "P_ZFS"    { f = (class[$1] ~ /^disp/) ? "-" : freqs[$1] }
+            $2 ~ /_ZFS$/     { print "=", $3 "/" $1, "cell", f }')"
+    return 0
 }
 
 compose_zfs_commands() {
-    local _fn="compose_zfs_commands"
-    local _suffix= _autosnaps= _r_dset= _p_dset= _class= _r_snaps= _p_snaps= _cell= _pfx="t_"
+    local _fn="compose_zfs_commands" _dset _recursive="$_PARENTS $_TREES"
 
-    Q_cache C_CELLS ; Q_cache C_QCONFS   # Populate globals: $C_CELLS and $C_QCONFS
-    Q_cache -r C_DATASETS       # Recursive from defaults. Prevents repeat zfs calls
+    U_is_blank "$_recursive$_SINGLES" && return 0  # No cells, and nothing in the conf
 
-    # Common/aggragated data necessary for efficient resolution of snapshot names/commands
-    if [ "$_TTL" ] ; then
-        Q_cache C_JAILS                   # Sets global C_JAILS
-        Q_cache C_VMS                     # Sets global C_VMS
-        _suffix=$(calculate_snap_suffix)  # "@<name>" to append to the snapshot
-        _autosnaps=$(Q_param_values AUTOSNAP | awk 'tolower($3) == "true" {print $1}')
-    fi
-    if [ "$_DESTROY" ] ; then
-        Q_cache -r C_SNAPSHOTS        # Recursive from defaults. Prevents repeat zfs calls
-        Q_cache C_CELLS ; Q_cache C_QCONFS   # Make sure globals are set
-    fi
-
-    # More efficient to run a single loop, than two separate loops for _TTL vs _DESTROY.
-    # We can't trust that all dsets/snaps were queried with the recursive `Q_cache`.
-    # Must loop over all cells. Will grep cached globals, and fallback to zfs when necessary.
-    for _cell in $C_CELLS host ; do
-        unset _r_dset _p_dset _class  # Keep the variables clean
-
-        # Acquire the dataset data for each cell.
-        CX_bootstrap_cell $_cell $_pfx || continue
-        [ "$(CX_get ${_pfx}R_MNT)" ] && _r_dset=$(CX_get ${_pfx}R_DSET)
-        [ "$(CX_get ${_pfx}P_MNT)" ] && _p_dset=$(CX_get ${_pfx}P_DSET)
-        _class=$(CX_get ${_pfx}CLASS)
-
-        # Compose the destroy commands
-        [ "$_DESTROY" ] && compose_thin_old_snaps_cmds
-
-        # Cell should be autosnap; and not a running rootenv (could cause partial/inconsistent state
-        U_is_in_list "$_cell" "$_autosnaps" || continue
-        [ -z "${_class##root*}" ] && Q_is_cell_running $_cell && continue
-
-        # If root/persist (_r/_p) dataset was found, then add it to the snaps list
-        if [ "$_TTL" ] ; then
-            # Dont snapshot cells that arent a rootenv
-            [ "$_r_dset" ] && [ -z "${_class##root*}" ] && _r_snaps="${_r_snaps} $_r_dset@$_suffix"
-            [ "$_p_dset" ] && _p_snaps="${_p_snaps} $_p_dset@$_suffix"
-        fi
+    # Two zfs calls at most: everything recursive in one, and the singles in the other
+    U_is_blank "$_recursive" || Q_cache -m recursive C_DATASETS $_recursive || return $(THROW $?)
+    [ -z "$_SINGLES" ]       || Q_cache C_DATASETS $_SINGLES                || return $(THROW $?)
+    for _dset in $_TREES $_SINGLES ; do
+        Q_is_zfs_exist $_dset || MSG conf_dataset $_dset $_CONF
     done
 
-    # Spaces in the snaps assignment loop, even if there are no snaps could be non-zero but blank
-    U_is_blank "$_r_snaps" || append _CMDS "zfs snapshot -o qb:ttl=${_TTL} $_r_snaps"
-    U_is_blank "$_p_snaps" || append _CMDS "zfs snapshot -o qb:ttl=${_TTL} $_p_snaps"
+    # The snapshots are read for thinning, and for the cadence. [-t] by itself needs neither
+    if [ "$_THIN" ] ; then
+        U_is_blank "$_recursive" || hush Q_cache -m recursive C_SNAPSHOTS $_recursive \
+            || return $(THROW $?)
+        [ -z "$_SINGLES" ] || hush Q_cache C_SNAPSHOTS $_SINGLES || return $(THROW $?)
+    fi
+
+    # THE PLAN. One pass over the rules, then the datasets, then the snapshots. It prints the
+    # commands: a `snapshot_group` for each pool and TTL, and then the destroys
+    _CMDS=$(printf '%s\n' "$_RULES" "$C_DATASETS" "$C_SNAPSHOTS" | awk \
+        -v now="$(date +%s)" -v stems="$(date '+%b%d_%H%M %b%d_%H %Y_%b%d')" \
+        -v ttl="$_TTL" -v pfx="${_PREFIX:+${_PREFIX}_}" -v snap="$_SNAP" -v thin="$_THIN" '
+
+        # Seconds in a time value like 20m, or zero if it isnt one
+        function secs(t,   n) {
+            n = substr(t, 1, length(t) - 1)
+            return (n ~ /^[0-9]+$/) ? n * unit[substr(t, length(t))] : 0
+        }
+
+        # The dataset whose rule decides for d. A cell always decides for what is under it. Then
+        # its the closest rule: the one of d itself, or of a parent that is a tree. Empty: no rule
+        function top(d,   t, near) {
+            t = d
+            do {
+                if (t in scope) {
+                    if (scope[t] == "cell") return t
+                    if (near == "" && (t == d || scope[t] == "tree")) near = t
+                }
+            } while (sub("/[^/]*$", "", t))
+            return near
+        }
+
+        # The <frequency>:<TTL> for a new snapshot of top dataset t. Empty when nothing is due.
+        # One is due when t has no snapshot younger than the frequency, with a TTL at least as
+        # long. If several are due, its still one snapshot: of the one with the longest TTL
+        function due(t,   p, ft, n, i, best, win) {
+            n = split(freqs[t], p, ",")
+            for (i = 1; i <= n; i++) {
+                split(p[i], ft, ":")
+                if (now - young[t, i] < secs(ft[1]) - slack || secs(ft[2]) <= best) continue
+                best = secs(ft[2]) ; win = p[i]
+            }
+            return win
+        }
+
+        # Snapshot name, by the unit of the frequency f:  m -> Dec29_2240  ;  H D W -> Dec29_22_H
+        # M Y -> 2026_Dec29_M.  A name is as fine as its frequency, so it cant repeat
+        function name(f,   u) {
+            u = substr(f, length(f))
+            if (u ~ /[sm]/)  return stem[1]
+            if (u ~ /[HDW]/) return stem[2] "_" u
+            return stem[3] "_" u
+        }
+
+        # SLACK, on both tests (is one due ; has one expired). Cron starts on the minute, but a
+        # snapshot is created some seconds into its run. Without slack it always looks a few
+        # seconds too young: every other run would be skipped, and it would outlive its TTL by one
+        BEGIN {
+            slack = 60
+            split("s 1 m 60 H 3600 D 86400 W 604800 M 2592000 Y 31536000", tab, " ")  # M: 30 days
+            for (i = 1; i < 14; i += 2) unit[tab[i]] = tab[i + 1]
+            split(stems, stem, " ")
+        }
+
+        !NF { next }
+        $1 == "=" { scope[$2] = $3 ; freqs[$2] = $4 ; next }
+
+        # A dataset line has no `@`
+        $1 !~ /@/ { dset[++nd] = $1 ; next }
+
+        # A snapshot line. Col 3 is its creation, col 4 its qb:ttl, col 5 its clones. Without a
+        # qb:ttl it isnt a snapshot of this tool: its never counted, and never destroyed
+        { split($1, s, "@") ; d = s[1] ; life = secs($4) }
+        !life { next }
+
+        # young[d, i]: creation of the newest snapshot which counts for the i-th pair of d
+        d in freqs {
+            n = split(freqs[d], p, ",")
+            for (i = 1; i <= n; i++) {
+                split(p[i], ft, ":")
+                if (life >= secs(ft[2]) && $3 > young[d, i]) young[d, i] = $3 + 0
+            }
+        }
+
+        # THINNING. The lines of a dataset are oldest first, and a snapshot is only judged once a
+        # newer one follows it. So the newest of every dataset is kept, even after it expires:
+        # a running rootenv gets no new snapshots, and its cells still need the last one
+        thin {
+            if (d in last && expiry[d] - slack <= now && unused[d]) kill[++nk] = last[d]
+            last[d] = $1 ; expiry[d] = $3 + life ; unused[d] = ($5 == "-")
+        }
+
+        END {
+            if (snap) for (j = 1; j <= nd; j++) {
+                d = dset[j] ; t = top(d)
+
+                # No rule for it, or its rule says no snapshots
+                if (t == "" || freqs[t] == "-") continue
+
+                # Decided once, for the top dataset. Everything under it gets the same TTL and
+                # name (CM_dataset_reclone_cmds depends on the shared name). [-t] has no
+                # frequency, so its TTL stands in for one
+                if (!(t in pair)) pair[t] = (ttl != "") ? ttl ":" ttl : due(t)
+                if (pair[t] == "") continue
+                split(pair[t], ft, ":")
+
+                # One group per pool and TTL. A zfs snapshot command cant span two pools
+                pool = d ; sub("/.*", "", pool)
+                g = ft[2] " " pool
+                group[g] = group[g] " " d "@" pfx name(ft[1])
+            }
+            for (g in group) print "snapshot_group", substr(g, 1, index(g, " ") - 1) group[g]
+            for (j = 1; j <= nk; j++) print "TRY zfs destroy", kill[j]
+        }')
+    return 0
+}
+
+# Snapshot a whole group with one command (same pool, same TTL). zfs creates all of them or none,
+# so if that fails, take them one at a time: a single bad dataset must not cost the others
+snapshot_group() {
+    local _fn="snapshot_group" _ttl="$1" _snap ; shift
+    hush zfs snapshot -o qb:ttl=$_ttl "$@" && return 0
+    for _snap in "$@" ; do TRY zfs snapshot -o qb:ttl=$_ttl $_snap ; done
 }
 
 # qb-autosnap has potential for long run times. UX demands that we dont lock the script.
@@ -157,7 +257,9 @@ main() {
 
     main_init                 || return $(THROW $?)
     parse_args "$@"           || return $(THROW $?)
-    compose_zfs_commands
+    resolve_conf_rules
+    resolve_cell_rules
+    compose_zfs_commands      || return $(THROW $?)
     execute_commands "$_CMDS" || return $(THROW $?)
     return 0
 }

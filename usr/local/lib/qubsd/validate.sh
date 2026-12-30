@@ -9,7 +9,7 @@ V_param_autostart() {
 V_param_autosnap() {
     local _fn="V_param_autosnap"
     [ -z "$_value" ] && return 0  # Not critical
-    A_bool_tf $_value || return $(THROW $? _invalid "$_param" "$_value")
+    A_autosnap "$_value" || return $(THROW $? _invalid "$_param" "$_value")
 }
 
 V_param_backup() {

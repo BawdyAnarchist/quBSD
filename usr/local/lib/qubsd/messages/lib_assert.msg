@@ -3,6 +3,11 @@
 Argument missing or blank
 /END/
 
+:A_autosnap:
+< %s > is an invalid AUTOSNAP. Must be: none|false, or a comma separated list of
+  <frequency>:<TTL>. eg: '20m:60m,1D:7D'. Time format is <integer><m|H|D|W|M|Y>
+/END/
+
 :A_bareword:
 Require bareword, containing only <a-zA-Z/._->, and must not start with a dash
 /END/
@@ -118,7 +123,7 @@ Require: Integer greater than 0
 /END/
 
 :A_time_format:
-< %s > is an invalid time format. Must be: <integer><s|m|H|D|W|Y>. eg: '30m or 6H or 30D'
+< %s > is an invalid time format. Must be: <integer><s|m|H|D|W|M|Y>. eg: '30m or 6H or 30D'
 /END/
 
 :A_varname:

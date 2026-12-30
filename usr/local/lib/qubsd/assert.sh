@@ -18,6 +18,28 @@ A_args_set() {
     return 0
 }
 
+# none|false, or a comma separated list of <frequency>:<TTL>. Both are a time format (see
+# A_time_format), except that a frequency cant be in seconds. It's on the path of every cell
+# start, so it's `case` only: no processes
+A_autosnap() {
+    local _fn="A_autosnap" _val="$1" _pair IFS=,
+    case $_val in
+        none|[Ff][Aa][Ll][Ss][Ee]) return 0 ;;
+        ''|*,|*[!0-9smHDWMY:,]*) return $(THROW 69 $_fn "$_val") ;;  # Blank, trailing comma, bad char
+    esac
+
+    # IFS splits the list at its commas. A pair may have one colon and two unit letters, so each
+    # `*` of the last pattern can only be digits
+    for _pair in $_val ; do
+        case $_pair in
+            *:*:*|*[smHDWMY]*[smHDWMY]*[smHDWMY]*) ;;
+            [1-9]*[mHDWMY]:[1-9]*[smHDWMY]) continue ;;
+        esac
+        return $(THROW 69 $_fn "$_val")
+    done
+    return 0
+}
+
 A_bareword() {
     local _fn="A_bareword"
     case "$1" in    # alnum, dash, underscore, period, slash; no leading dash
@@ -245,7 +267,7 @@ A_taps() {
 
 A_time_format() {
     local _fn="A_time_format" _val="$1"
-    U_is_match "$_val" "^[1-9]+[0-9]*(s|m|H|D|W|Y)\$" || return $(THROW 66 $_fn "$_val")
+    U_is_match "$_val" "^[1-9]+[0-9]*(s|m|H|D|W|M|Y)\$" || return $(THROW 66 $_fn "$_val")
 }
 
 A_varname() {
