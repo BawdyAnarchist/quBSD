@@ -253,13 +253,18 @@ V_param_p_zfs() {
 }
 
 V_param_rootenv() {
-    local _fn="V_param_rootenv"
+    local _fn="V_param_rootenv" _zfs
 
     A_cellname "$_value" || return $(THROW $? _invalid "$_p_up" "$_value")
     [ "$_level" -le 1 ] && return 0
 
-    # Check the rootenv
-    CX_bootstrap_cell $_value "val_" || return $(THROW 182 _invalid "$_p_up" "$_value")
+    # A rootenv is its own ROOTENV. Its root dataset is already checked by V_param_r_dset
+    [ "$_value" = "$_cell" ] && return 0
+
+    # Root dataset must exist, since it's what the cell gets cloned from
+    V_cellname "$_value" || return $(THROW 182 _invalid "$_p_up" "$_value")
+    _zfs=$(Q_cell_param "$_value" R_ZFS) || return $(THROW 182 _invalid "$_p_up" "$_value")
+    Q_is_zfs_exist "$_zfs/$_value" || return $(THROW 182 _missing_zfs "$_zfs/$_value")
 }
 
 V_param_r_dset() {
@@ -299,7 +304,7 @@ V_param_taps() {
 }
 
 V_param_template() {
-    local _fn="V_param_template" _class
+    local _fn="V_param_template" _class _zfs
 
     # A blank TEMPLATE is only a problem for a disp CLASS, which is a level 2 (context) check
     case $_value in
@@ -311,7 +316,11 @@ V_param_template() {
     _class=$(CX_get ${_pfx}CLASS)
     case $_class in disp*)
         case $_value in ''|none) return $(THROW 186 _invalid "$_p_up" "$_value") ;; esac
-        CX_bootstrap_cell $_value "val_" || return $(THROW 186 _invalid "$_p_up" "$_value") ;;
+
+        # Persist dataset of the template must exist, as it's what a disp gets cloned from
+        V_cellname "$_value"                 || return $(THROW 186 _invalid "$_p_up" "$_value")
+        _zfs=$(Q_cell_param "$_value" P_ZFS) || return $(THROW 186 _invalid "$_p_up" "$_value")
+        Q_is_zfs_exist "$_zfs/$_value"       || return $(THROW 186 _missing_zfs "$_zfs/$_value") ;;
     esac
     return 0
 }

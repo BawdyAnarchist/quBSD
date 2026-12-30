@@ -110,7 +110,10 @@ CX_load_mountpoints() {
 
     _r_dset=$(CX_get ${_pfx}R_DSET)
     _p_dset=$(CX_get ${_pfx}P_DSET)
-    Q_cache C_DATASETS "$_r_dset $_p_dset"
+
+    # The same zfs call also brings R_ZFS and P_ZFS (the dataset names without the cellname), so
+    # that V_param_r_zfs and V_param_p_zfs find them in the cache, instead of one zfs call each
+    Q_cache C_DATASETS "$_r_dset $_p_dset ${_r_dset%/*} ${_p_dset%/*}"
     eval ${_pfx}R_MNT=$(Q_zfs_mountpoint $_r_dset)
     eval ${_pfx}P_MNT=$(Q_zfs_mountpoint $_p_dset)
     return 0
@@ -141,7 +144,7 @@ CX_validate_params() {
 
     # Convert PARAM1,PARAM2,... to "PARAM1,param1 PARAM2,param2 ..." Need both for validation loop
     _params=$(printf '%s\n' "$_params" \
-        | awk -F, '{ for (i = 1; i <= NF; i++) printf "%s,%s ", $i, tolower($i) }')
+        | awk -F, '{ for (i = 1; i <= NF; i++) if ($i != "") printf "%s,%s ", $i, tolower($i) }')
 
     for _param in $_params ; do
         _p_lo=${_param##*,}
@@ -151,7 +154,7 @@ CX_validate_params() {
 
         _validation_function="V_param_$_p_lo"
         quiet type $_validation_function || return $(THROW 127 $_fn "$_p_up" "$_validation_function")
-        # _level _value _cell _pfx are downward-scoped to avoid 'param drilling' in validation
+        # _level _value _cell _pfx _p_up are downward-scoped to avoid argv drilling in validation
         eval $_validation_function || PASS -c $_pass || return $(THROW $?)
     done
 }
