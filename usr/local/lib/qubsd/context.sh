@@ -235,8 +235,9 @@ CX_runtime_upsert() {
 # Return codes combined with PASS() allow for versatile load/validation turning by main callers.
 # If running multiple cells use: `Q_cache C_DATASETS` (no items) to preload it recursively.
 # Execution times:
-    # Pure read (no validation/write):  ~19ms.     ~17ms with $C_DATASETS
-    # Full validation + write_runtime:  ~60-100ms. ~50-75ms with $C_DATASETS (validation is long)
+    # Pure read (no validation/write):  ~14ms
+    # Read, then level 2 validation:    ~35ms
+    # Full validation + write_runtime:  ~40-60ms
 
 # [-l] validation level (default 0: none) ; [-p] error codes to PASS ;
 # [-P] PARAMS to validate (and write) ; [-r] write RT_CTX after validation
