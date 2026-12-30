@@ -79,7 +79,7 @@ CODE  TYPE      FUNCTION / DESCRIPTION
 
 100   validate  V_cellname            (level 2)
 101   validate  V_cellname_new        (level 2)
-102   validate  V_param_autosnap      (level 2)  <UNUSED: MSG only>
+102   validate  V_param_autosnap      (level 2)  <UNUSED>
 103   validate  V_param_autostart     (level 2)  <UNUSED: level 1 only>
 104   validate  V_param_backup        (level 2)  <UNUSED: level 1 only>
 105   validate  V_param_bhyve_custm   (level 2)  <UNUSED: level 1 only>

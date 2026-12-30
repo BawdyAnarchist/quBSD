@@ -77,7 +77,7 @@ The system clock can be stepped at any time (ntp after boot, another OS rewritin
 2. Has a dataset changed since its newest snapshot: the `written` prop (col 7 of `C_DATASETS`).
 3. Age of a process, or of anything else that dies at poweroff: `ps -o etime`. POSIX, and monotonic since boot (see the lock in ops.sh).
 4. Age of something that outlives a boot, like a snapshot: `creation`. With `zfs -p` it's unix time. There is no alternative to it, and it does follow the system clock. Never parse a human date.
-5. Was a snapshot taken before a cell was started: that cant be measured, because the two sides share no clock. Go by provenance instead. quBSD never snapshots a running rootenv, and every snapshot it takes has a `qb:ttl`.
+5. Was a snapshot taken before a cell was started: that cant be measured, because the two sides share no clock. Go by provenance instead. quBSD never snapshots a running rootenv, and every snapshot it takes has a `qb:ttl`. qb-autosnap never destroys the newest `qb:ttl` snapshot of a dataset (even an expired one), so there is always one to go by.
 
 ---
 

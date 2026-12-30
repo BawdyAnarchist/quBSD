@@ -110,4 +110,6 @@ Usage:
       However, basic correctness errors are still enforced.
   -h: (h)elp: Outputs this help message
   -p: (p)aram: Parameter to operate on
+
+  # To return a cell back to defaults, [-D] (delete) parameter for the cell
 /END/

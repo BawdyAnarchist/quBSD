@@ -1,9 +1,9 @@
 #
 SHELL=/bin/sh
 PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin
+MAILTO=""
 #
 # Cell AUTOSNAP and/or qb-autosnap.conf determine snapshot frequency:time-to-live
-# Configs derived from: /usr/local/etc/qubsd/
 #
 #minute  hour  mday  month  wday  who   command
 */20     *     *     *      *     root  qb autosnap
