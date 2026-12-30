@@ -37,8 +37,6 @@ QB\_DRY\_RUN, QB\_VERBOSE, QB\_TRACE, QB\_QUIET are the variables a user sets fr
 
 **Names built at run time** - `_q_cache_<name>` is built by `Q_cache()` from the `C_NAME` itself, and `V_param_<param>` is built by context.sh from the PARAM. Renaming either family means changing the string that builds it.
 
-**Order inside a subsystem** - The primary function first, then the rest in descending weight. A helper goes under its last caller.
-
 With the exception of various functions in builtin.sh, ALL functions whether in main scripts or libraries, must begin with the following line: `local _fn="funct_name"`. This isnt always strictly important for functionality, as not all functions have THROW, but linting and consistency make it worth strict adherence. Message keys are looked up by `$_fn` (see messages), so the string must match the function name.
 
 
