@@ -121,7 +121,7 @@ CX_load_mountpoints() {
 # Even _cell ($1) is optional, as most validations do not require _cell
 CX_validate_params() {
     local _fn="CX_validate_params" _opt OPTIND OPTARG
-    local _cell _pfx _level= _pass= _params= _value _param _validation_function
+    local _cell _pfx _level= _pass= _params= _value _param _validation_function _p_lo _p_up
 
     while getopts :l:p:P: _opt ; do case $_opt in
         l) _level="$OPTARG"  ;;
@@ -139,12 +139,18 @@ CX_validate_params() {
     # If no PARAMS were passed, use the appropriate TYPE set and supplemental context globals
     : ${_params:="$(CX_get ${_pfx}PARAMS_TYPE),$CTX_VALIDATE"}
 
-    for _param in $(U_comma_to_space "$_params") ; do
-        unset _value  # Unset to prevent stale values from polluting the validation
-        eval  _value="\${${_pfx}$_param}"
+    # Convert PARAM1,PARAM2,... to "PARAM1,param1 PARAM2,param2 ..." Need both for validation loop
+    _params=$(printf '%s\n' "$_params" \
+        | awk -F, '{ for (i = 1; i <= NF; i++) printf "%s,%s ", $i, tolower($i) }')
 
-        _validation_function="V_param_$(U_to_lower $_param)"
-        quiet type $_validation_function || return $(THROW 127 $_fn "$_param" "$_validation_function")
+    for _param in $_params ; do
+        _p_lo=${_param##*,}
+        _p_up=${_param%%,*}
+        unset _value  # Unset to prevent stale values from polluting the validation
+        eval  _value="\${${_pfx}$_p_up}"
+
+        _validation_function="V_param_$_p_lo"
+        quiet type $_validation_function || return $(THROW 127 $_fn "$_p_up" "$_validation_function")
         # _level _value _cell _pfx are downward-scoped to avoid 'param drilling' in validation
         eval $_validation_function || PASS -c $_pass || return $(THROW $?)
     done

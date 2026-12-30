@@ -2,6 +2,8 @@
 
 # Pure syntax. Context unaware. Primary concern is to guarantee safety. For some params, the
 # basic syntax check might not cover all possibilities. Use validate.sh to close those gaps.
+# NO PROCESSES. These run dozens of times in every cell start, so a check is a `case` pattern
+# (and a list is split with IFS), never a pipe to grep or tr.
 
 A_args_set() {
     local _fn="A_args_set"
@@ -48,14 +50,16 @@ A_bareword() {
 }
 
 A_bhyveopts() {
-    local _fn="A_bhyveopts" _val="$1"
+    local _fn="A_bhyveopts" _val="$1" _opt
     _val=${_val#-}   # Remove the leading dash
 
     # Only includes bhyve opts with no argument
-    U_is_match "$_val" '^[AaCDeHhPSuWwxY]+$' || return $(THROW 43 $_fn,chars)
+    case $_val in ''|*[!AaCDeHhPSuWwxY]*) return $(THROW 43 $_fn,chars) ;; esac
 
     # No duplicate characters
-    [ "$(echo "$_val" | fold -w1 | sort | uniq -d | wc -l)" -gt 0 ] && return $(THROW 43 $_fn,duplicate)
+    for _opt in A a C D e H h P S u W w x Y ; do
+        case $_val in *$_opt*$_opt*) return $(THROW 43 $_fn,duplicate) ;; esac
+    done
 
     return 0
 }
@@ -63,7 +67,7 @@ A_bhyveopts() {
 # Impossible to fully assert bhyve_custm parameter user inputs. But some guarantees can be provided
 A_bhyve_custm() {
     local _fn="A_bhyve_custm" _val="$1"
-    U_is_match "$_val" '^[a-zA-Z0-9 #/_:,.=+-]*$' || return $(THROW 42 $_fn)
+    case $_val in *[!a-zA-Z0-9\ #/_:,.=+-]*) return $(THROW 42 $_fn) ;; esac
 }
 
 A_bool_tf() {
@@ -74,14 +78,17 @@ A_bool_tf() {
 
 A_bytesize() {
     local _fn="A_bytesize"
-    U_is_match "$1" "^[[:digit:]]+(T|t|G|g|M|m|K|k)\$" || return $(THROW 45 $_fn)
+    # Digits, then one unit letter. `*[!0-9]?*` is a non-digit anywhere before the last character
+    case $1 in ''|?|*[!0-9]?*|*[!TtGgMmKk]) return $(THROW 45 $_fn) ;; esac
 }
 
 A_cellname() {
     local _fn="A_cellname" _val="$1"
     # Jail must start with :alnum: and afterwards, have only _ or - as special chars
-    U_is_match "$_val" '^[[:alnum:]]([-_[:alnum:]])*[[:alnum:]]$' \
-        && ! U_is_match "$_val" '(--|-_|_-|__)' || return $(THROW 46 $_fn "$_val")
+    # Two characters at least, :alnum: at both ends, and never two of `-` `_` side by side
+    case $_val in ''|?|[_-]*|*[_-]|*[!_[:alnum:]-]*|*--*|*-_*|*_-*|*__*)
+        return $(THROW 46 $_fn "$_val") ;;
+    esac
 
     case $_val in
         none|qubsd) return $(THROW 46 $_fn,reserved) ;;
@@ -97,8 +104,9 @@ A_cellname_new() {
     esac
 
     # Jail must start with :alnum: and afterwards, have only _ or - as special chars
-    U_is_match "$_val" '^[[:alnum:]]([-_[:alnum:]])*[[:alnum:]]$' \
-        && ! U_is_match "$_val" '(--|-_|_-|__)' || return $(THROW 47 A_cellname "$_val")
+    case $_val in ''|?|[_-]*|*[_-]|*[!_[:alnum:]-]*|*--*|*-_*|*_-*|*__*)
+        return $(THROW 47 A_cellname "$_val") ;;
+    esac
 }
 
 A_class() {
@@ -110,11 +118,11 @@ A_class() {
 }
 
 A_cpupin() {
-    local _fn="A_cpupin" _cpu _seen=
-    U_is_match "$1" '^,?[0-9]+(,[0-9]+)*,?$' || return $(THROW 49 $_fn)
+    local _fn="A_cpupin" _cpu _seen= IFS=,
+    case $1 in ''|,|*[!0-9,]*|*,,*) return $(THROW 49 $_fn) ;; esac
 
     # No CPU can be listed twice
-    for _cpu in $(U_comma_to_space "$1") ; do
+    for _cpu in $1 ; do
         U_is_in_list "$_cpu" "$_seen" && return $(THROW 49 $_fn,duplicate "$1")
         _seen="$_seen $_cpu"
     done
@@ -122,17 +130,20 @@ A_cpupin() {
 }
 
 A_cpuset() {
-    local _fn="A_cpuset"
-    # Test for negative numbers and dashes in the wrong place
-    U_is_match "$1" '^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$' || return $(THROW 50 $_fn)
+    local _fn="A_cpuset" _item IFS=,
+    # Test for negative numbers and dashes in the wrong place. Each item is <number>[-<number>]
+    case $1 in ''|,*|*,|*,,*|*[!0-9,-]*) return $(THROW 50 $_fn) ;; esac
+    for _item in $1 ; do
+        case $_item in -*|*-|*-*-*) return $(THROW 50 $_fn) ;; esac
+    done
     return 0
 }
 
 A_dataset_name() {
     local _fn="A_dataset_name" _val="$1"
 
-    U_is_match "$_val" "^[a-zA-Z][a-zA-Z0-9_.:-]*(/[a-zA-Z0-9_.:-]+)*$" \
-        || return $(THROW 51 $_fn)
+    # Starts with a letter. No empty component (`//`, or a `/` at the end)
+    case $_val in ''|[!a-zA-Z]*|*[!a-zA-Z0-9_.:/-]*|*//*|*/) return $(THROW 51 $_fn) ;; esac
     return 0
 }
 
@@ -143,7 +154,7 @@ A_devfs_rule() {
 
 A_integer() {
     local _fn="A_integer"
-    U_is_match "$1" '^(-[0-9]+|[0-9]+)$' || return $(THROW 54 $_fn)
+    case ${1#-} in ''|*[!0-9]*) return $(THROW 54 $_fn) ;; esac  # One leading dash is allowed
 }
 
 # Checks that $1 is integer, and comparison boundaries are valid
@@ -184,10 +195,13 @@ A_ipv4() {
                 _b3=${_val%/*}
                 _a3=${_b3##*.*.*.}
 
-    # Ensures that each number is in the proper range
-    U_is_match "$_val" \
-        "^[[:digit:]]+\.[[:digit:]]+\.[[:digit:]]+\.[[:digit:]]+/[[:digit:]]+\$" \
-        || return $(THROW 55 $_fn)
+    # The shape. First what it cant have: another character, an empty number, a second slash,
+    # a dot after the slash, a fifth number. Then what it must have: three dots and the slash
+    case $_val in
+        *[!0-9./]*|.*|*..*|*./*|*/|*/*/*|*/*.*|*.*.*.*.*) return $(THROW 55 $_fn) ;;
+        *.*.*.*/*) : ;;
+        *) return $(THROW 55 $_fn) ;;
+    esac
 
     # Ensures that each digit is within the proper range
     { [ "$_a0" -ge 0 ] && [ "$_a0" -le 255 ] && [ "$_a1" -ge 0 ] && [ "$_a1" -le 255 ] \
@@ -211,32 +225,37 @@ A_optarg() {
 # Ensures that $1 is part of the static PARAMS_ALL list
 A_param() {
     local _fn="A_param"
-    U_is_match "$1" '^[A-Z0-9_]+$' || return $(THROW 57 $_fn "$1")
+    case $1 in ''|*[!A-Z0-9_]*) return $(THROW 57 $_fn "$1") ;; esac
     U_is_in_list "$1" "$PARAMS_ALL" , || return $(THROW 57 $_fn "$1")
 }
 
 A_params() {
-    local _fn="A_params" _param=
+    local _fn="A_params" _param= IFS=,
 
-    for _param in $(U_comma_to_space "$1") ; do
+    set -- $1 ; unset IFS  # Split at the commas, and after that at the whitespace as usual
+    for _param in $* ; do
         A_param $_param || return $(THROW $?)
     done
 }
 
 A_pass() {
     local _fn="A_pass" _val="$1"
-    U_is_match "$_val" '^[0-9][0-9,]*$' || return $(THROW 59 $_fn)
+    case $_val in ''|[!0-9]*|*[!0-9,]*) return $(THROW 59 $_fn) ;; esac
 }
 
 A_pfx() {
     local _fn="A_pfx" _val="$1"
     [ -z "$_val" ] && return $(THROW 7 _dev_arg_missing _pfx)  # _pfx is always required
-    U_is_match "$_val" "^[a-zA-Z_][a-zA-Z0-9_]*\$" || return $(THROW 60 $_fn)
+    case $_val in [!a-zA-Z_]*|*[!a-zA-Z0-9_]*) return $(THROW 60 $_fn) ;; esac
 }
 
 A_ppt() {
     local _fn="A_ppt"
-    U_is_match "$1" '^[0-9]+/[0-9]+/[0-9]+$' || return $(THROW 61 $_fn)
+    case $1 in
+        *[!0-9/]*|/*|*/|*//*|*/*/*/*) return $(THROW 61 $_fn) ;;  # Empty number, or a fourth one
+        */*/*) : ;;
+        *) return $(THROW 61 $_fn) ;;
+    esac
 }
 
 A_ptype() {
@@ -267,13 +286,14 @@ A_taps() {
 
 A_time_format() {
     local _fn="A_time_format" _val="$1"
-    U_is_match "$_val" "^[1-9]+[0-9]*(s|m|H|D|W|M|Y)\$" || return $(THROW 66 $_fn "$_val")
+    # An integer that doesnt start with 0, then one unit letter
+    case $_val in ''|?|0*|*[!0-9]?*|*[!smHDWMY]) return $(THROW 66 $_fn "$_val") ;; esac
 }
 
 A_varname() {
     local _fn="A_varname" _varname="$1"
     A_args_set 1 "$1" || return $(THROW $?)
-    U_is_match "$_varname" '^[a-zA-Z_][a-zA-Z0-9_]*$' || return $(THROW 67 _var_bad "$_varname")
+    case $_varname in [!a-zA-Z_]*|*[!a-zA-Z0-9_]*) return $(THROW 67 _var_bad "$_varname") ;; esac
     return 0
 }
 
