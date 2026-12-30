@@ -73,14 +73,19 @@ Q_file_keyval() {
     return 254
 }
 
-# Return [JAIL|VM] based on $1 CLASS. Bootstraps parameter sourcing
+# Return [JAIL|VM|HOST] based on $1 CLASS. Bootstraps parameter sourcing
+# The way that CLASS is obtained is slightly arcane, but it's a faster lookup than grep or sed
 Q_cell_type() {
-    local _fn="Q_cell_type" _cell _type
+    local _fn="Q_cell_type" _cell _key _val _type=
     A_args_set 1 "$1" && _cell="$1" || return $(THROW $?)
     Q_is_path_exist -f $D_CELLS/$_cell || return $(THROW 1 $_fn "$_cell" "$D_CELLS")
 
-    # This function is used for bootstrap. Do not rely on external functions, direct `sed`
-    _type=$(sed -En "s/CLASS=\"(.*)\"/\1/p" $D_CELLS/$_cell)
+    # This function is used for bootstrap. Do not rely on external functions. CLASS is read
+    # straight from the file by the shell itself: no process, and nothing gets sourced
+    while IFS='=' read -r _key _val || [ "$_key" ] ; do
+        [ "$_key" = "CLASS" ] && _type=${_val#\"} && _type=${_type%\"}
+    done < $D_CELLS/$_cell
+
     case $_type in
         *jail) echo "JAIL" ;;
         *VM)   echo "VM"   ;;
