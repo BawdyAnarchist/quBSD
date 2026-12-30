@@ -116,6 +116,7 @@ V_param_envsync() { ##########  STUB  FOR  NOW  #############
     # [some test] || return $(THROW 114 $_fn)
 }
 
+# Gateways do not need to gate cell starts. Level 1 validation only, to ensure syntax
 V_param_gateway() {
     local _fn="V_param_gateway"
 
@@ -123,9 +124,7 @@ V_param_gateway() {
     [ "$_value" = "none" ] && return 0
 
     A_cellname "$_value" || return $(THROW $? _invalid "$_p_up" "$_value")
-    [ "$_level" -le 1 ] && return 0
-
-    CX_bootstrap_cell $_value "val_" || MSG -e _invalid "$_p_up" "$_value"
+    return 0
 }
 
 V_param_ipv4() {
