@@ -294,7 +294,7 @@ ELAPSED() {
     "$@"
     _return=$?
     # Subtract .0008 to account for (appx) delay of the command itself. Close enough for this tool
-    PROBE echo "$_fn: Elapsed: $(echo "scale=3 ; (($(date +%s.%N) - $_date - .0008) * 1000) / 1" | bc) ms"
+    ECHO "$_fn: Elapsed: $(echo "scale=3 ; (($(date +%s.%N) - $_date - .0008) * 1000) / 1" | bc) ms"
     return $_return
 }
 
