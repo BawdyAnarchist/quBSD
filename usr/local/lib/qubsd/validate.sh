@@ -261,7 +261,8 @@ V_param_rootenv() {
     # A rootenv is its own ROOTENV. Its root dataset is already checked by V_param_r_dset
     [ "$_value" = "$_cell" ] && return 0
 
-    # Root dataset must exist, since it's what the cell gets cloned from
+    # The root dataset of the rootenv must exist: it's what this cell gets cloned from. It's
+    # found under the R_ZFS of the rootenv, which isnt necessarily the R_ZFS of this cell
     V_cellname "$_value" || return $(THROW 182 _invalid "$_p_up" "$_value")
     _zfs=$(Q_cell_param "$_value" R_ZFS) || return $(THROW 182 _invalid "$_p_up" "$_value")
     Q_is_zfs_exist "$_zfs/$_value" || return $(THROW 182 _missing_zfs "$_zfs/$_value")
@@ -317,10 +318,11 @@ V_param_template() {
     case $_class in disp*)
         case $_value in ''|none) return $(THROW 186 _invalid "$_p_up" "$_value") ;; esac
 
-        # Persist dataset of the template must exist, as it's what a disp gets cloned from
-        V_cellname "$_value"                 || return $(THROW 186 _invalid "$_p_up" "$_value")
+        # The persist dataset of the template must exist: it's what a disp gets cloned from.
+        # It's found under the P_ZFS of the template, which isnt necessarily the P_ZFS of the disp
+        V_cellname "$_value" || return $(THROW 186 _invalid "$_p_up" "$_value")
         _zfs=$(Q_cell_param "$_value" P_ZFS) || return $(THROW 186 _invalid "$_p_up" "$_value")
-        Q_is_zfs_exist "$_zfs/$_value"       || return $(THROW 186 _missing_zfs "$_zfs/$_value") ;;
+        Q_is_zfs_exist "$_zfs/$_value" || return $(THROW 186 _missing_zfs "$_zfs/$_value") ;;
     esac
     return 0
 }

@@ -202,7 +202,7 @@ CX_write_runtime() {
     : ${_params:="$(CX_get ${_pfx}PARAMS_TYPE),$CONTEXT"}
 
     for _param in $(U_comma_to_space "$_params") ; do
-        _val=$(CX_get ${_pfx}$_param)
+        eval _val=\"\$${_pfx}$_param\"  # Direct eval is faster in the loop than CX_get subshell
         eval _line='$_param=\"$_val\"'
         append _ctx "$_line"
     done
@@ -236,8 +236,8 @@ CX_runtime_upsert() {
 # If running multiple cells use: `Q_cache C_DATASETS` (no items) to preload it recursively.
 # Execution times:
     # Pure read (no validation/write):  ~14ms
-    # Read, then level 2 validation:    ~35ms
-    # Full validation + write_runtime:  ~40-60ms
+    # Read, then level 2 validation:    ~32ms
+    # Full validation + write_runtime:  ~34ms
 
 # [-l] validation level (default 0: none) ; [-p] error codes to PASS ;
 # [-P] PARAMS to validate (and write) ; [-r] write RT_CTX after validation
