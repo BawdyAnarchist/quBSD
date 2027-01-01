@@ -27,10 +27,10 @@ get_options() {
 	trap "cleanup_trapped ; rm_errfiles" INT HUP TERM QUIT EXIT
 
 	# Temp files for locking, timeouts, and IP resolution
-	_TMP_LOCK="${QRUN}/.qb-startstop_lock"
-	_TMP_TIME="${QRUN}/.qb-startstop_timeout"
-	_TMP_IP="${QRUN}/.qb-start_temp_ip"
-	_TMP_SNAPS="${QRUN}/.tmpsnaps"
+	_TMP_LOCK="${D_QRUN}/.qb-startstop_lock"
+	_TMP_TIME="${D_QRUN}/.qb-startstop_timeout"
+	_TMP_IP="${D_QRUN}/.qb-start_temp_ip"
+	_TMP_SNAPS="${D_QRUN}/.tmpsnaps"
 }
 
 checks() {
@@ -96,7 +96,7 @@ ips_and_xpra() {
 			&& printf "%b" "$_jail NET $(discover_open_ipv4 -t EXT_IF $_jail)\n" >> $_TMP_IP
 
 		# Check if operating on jail, and check if it has xpra installed 
-		! chk_isvm "$_jail" && [ -e "${M_QROOT}/${_rootenv}$QLEXEC/xpra" ] \
+		! chk_isvm "$_jail" && [ -e "${M_QROOT}/${_rootenv}$D_QLEXEC/xpra" ] \
 			&& printf "%b" "$_jail XPRA $(discover_xpra_socket "$_jail")\n" >> $_TMP_IP
 	fi
 }

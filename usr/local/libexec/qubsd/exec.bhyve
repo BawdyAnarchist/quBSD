@@ -18,8 +18,8 @@ unset TMUX
 _CELL=$1
 _OPT=$2
 _0_RT_CTX=$D_RUNTM/$_CELL/ctx.conf
-_RT_CMD=$D_RUNTM/$_CELL/bhyve.cmd          # The launch line, handed from start to the trapdoor
-_EXEC="/bin/sh $QLEXEC/exec.bhyve $_CELL"  # Self invocation: trapdoor, cleanup trap, and reboot
+_RT_CMD=$D_RUNTM/$_CELL/bhyve.cmd            # The launch line, handed from start to the trapdoor
+_EXEC="/bin/sh $D_QLEXEC/exec.bhyve $_CELL"  # Self invocation: trapdoor, cleanup trap, and reboot
 OP_trap_init
 
 # The trapdoor is found by its own argv, which exists from the very instant that it's spawned.

@@ -78,7 +78,7 @@ compose_primary_commands() {
 
     # Modify qconf. Rootenvs use self for their own ROOTENV entry
     [ -e "$_0_QCONF" ] && append _CMDS "mv $_0_QCONF $D_CELLS/$_NEWNAME"
-    [ "$_0_ROOTENV" = "$_CELL" ] && append _CMDS "quiet $QLEXEC/qb-edit -F -c $_NEWNAME -p ROOTENV $_NEWNAME"
+    [ "$_0_ROOTENV" = "$_CELL" ] && append _CMDS "quiet $D_QLEXEC/qb-edit -F -c $_NEWNAME -p ROOTENV $_NEWNAME"
 
     # Modify jail.conf
     if [ -e "$_0_JCONF" ] ; then
@@ -92,13 +92,13 @@ compose_update_dependency_commands() {
     local _fn="compose_update_dependency_commands" _cell
 
     for _cell in $_ROOT_FOR ; do
-        append _CMDS "quiet $QLEXEC/qb-edit -F -c $_cell -p ROOTENV $_NEWNAME"
+        append _CMDS "quiet $D_QLEXEC/qb-edit -F -c $_cell -p ROOTENV $_NEWNAME"
     done
     for _cell in $_TMPL_FOR ; do
-        append _CMDS "quiet $QLEXEC/qb-edit -F -c $_cell -p TEMPLATE $_NEWNAME"
+        append _CMDS "quiet $D_QLEXEC/qb-edit -F -c $_cell -p TEMPLATE $_NEWNAME"
     done
     for _cell in $_CLIENTS ; do
-        append _CMDS "quiet $QLEXEC/qb-edit -F -c $_cell -p GATEWAY $_NEWNAME"
+        append _CMDS "quiet $D_QLEXEC/qb-edit -F -c $_cell -p GATEWAY $_NEWNAME"
     done
 }
 

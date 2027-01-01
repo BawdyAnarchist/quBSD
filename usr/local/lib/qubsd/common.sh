@@ -5,15 +5,15 @@
 . /usr/local/lib/qubsd/globals.sh
 
 # Library Components
-. $QLIB/builtin.sh
-. $QLIB/util.sh
-. $QLIB/assert.sh
-. $QLIB/query.sh
-. $QLIB/context.sh
-. $QLIB/validate.sh
-. $QLIB/compose.sh
-. $QLIB/ops.sh
-. $QLIB/lifecycle.sh
+. $D_QLIB/builtin.sh
+. $D_QLIB/util.sh
+. $D_QLIB/assert.sh
+. $D_QLIB/query.sh
+. $D_QLIB/context.sh
+. $D_QLIB/validate.sh
+. $D_QLIB/compose.sh
+. $D_QLIB/ops.sh
+. $D_QLIB/lifecycle.sh
 
 # Guarantee Environment
 [ -f "$LOG_FILE" ]   && rm -f $LOG_FILE

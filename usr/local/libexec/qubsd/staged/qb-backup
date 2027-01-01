@@ -36,12 +36,12 @@ check_zbackup() {
 determine_datasets() {
 	case $MODE in
 		auto) # Backup datasets selected as "auto" in QCONF
-			_JAILS=$($QLEXEC/qb-list -Hp BACKUP | grep -Ev "^#" | awk '/.*true$/{print $1}')
+			_JAILS=$($D_QLEXEC/qb-list -Hp BACKUP | grep -Ev "^#" | awk '/.*true$/{print $1}')
 			for _jail in $_JAILS ; do
 				[ -z "$DATASETS" ] \
-					&& DATASETS=$($QLEXEC/qb-list -HZ $_jail | awk '{print $1}') \
+					&& DATASETS=$($D_QLEXEC/qb-list -HZ $_jail | awk '{print $1}') \
 					|| DATASETS=$(echo "$DATASETS" \
-						; $QLEXEC/qb-list -HZ $_jail | awk '{print $1}')
+						; $D_QLEXEC/qb-list -HZ $_jail | awk '{print $1}')
 			done
 			;;
 		all)  # Backup all zroot/qubsd and zusr datasets. Default is [-r] (recurse not Replicate)

@@ -11,8 +11,8 @@ parse_args() {
     esac  ;  done  ;  shift $(( OPTIND - 1 ))
 
     _TIMEOUT="${_TIMEOUT:=300}"
-    _PF_PASS="$QETC/pf_pass.conf"
-    _PF_BLOCK="$QETC/pf.conf"
+    _PF_PASS="$D_QETC/pf_pass.conf"
+    _PF_BLOCK="$D_QETC/pf.conf"
 
 	# Sanitize options/inputs
     case "$_ACTION" in up|down) : ;; *) return $(THROW 1 _opt_missing '-u|-d') ;; esac

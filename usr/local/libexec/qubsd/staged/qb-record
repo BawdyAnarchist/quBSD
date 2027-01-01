@@ -73,7 +73,7 @@ toggle_service() {
 				# Must bring down flags to make changes to pwdb, then bring flags up again
 				chflags -R noschg ${M_QROOT}/${JAIL}/etc
 				jexec -l -U root $JAIL pw groupmod -n $_device -m 1001
-				$QLEXEC/qb-flags -r $JAIL
+				$D_QLEXEC/qb-flags -r $JAIL
 			;;
 		esac
 	fi

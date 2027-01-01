@@ -1,13 +1,13 @@
 #!/bin/sh
 
 # qb-cleanup is a severe script, intended to be run only at host startup and shutdown
-# It destroys all runtime data and locks, by removing $QRUN. It has no need for TRAP or LOCK.
+# It destroys all runtime data and locks, by removing $D_QRUN. It has no need for TRAP or LOCK.
 
 compose_cleanup_commands() {
     local _fn="compose_cleanup_commands" _r_zfs _p_zfs _mount _ephm
 
     # Remove and replace the runtime directory structure
-    append _CMDS "rm -rf $QRUN"
+    append _CMDS "rm -rf $D_QRUN"
     append _CMDS "mkdir -p $D_RUNTM $D_QERR $D_QX11 $D_XFER $D_QTMP"
 
     # Get the base default mountpoint where EPHM cells would be created

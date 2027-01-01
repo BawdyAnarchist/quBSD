@@ -174,7 +174,7 @@ create_ephmjail() {
     MSG ephm "$_CELL"
 
     # Create dispjail and disable the no_destroy protection
-    if ! $QLEXEC/qb-create -y -p GATEWAY=none -p IPV4=none -p NO_DESTROY=false \
+    if ! $D_QLEXEC/qb-create -y -p GATEWAY=none -p IPV4=none -p NO_DESTROY=false \
             -p AUTOSNAP=false -c dispjail -t $_TEMPLCELL $_CELL > /dev/null 2>&1 ; then
         return $(THROW 1 ephm_fail $_CELL)
     fi

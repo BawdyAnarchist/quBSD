@@ -34,7 +34,7 @@ compose_commands() {
         revert) # First bring flags down (normal jail release), then if jail is on, run poststart
             [ -e "$_0_R_MNT" ] && append _CMDS "OP_chflags_cell $_0_R_MNT . noschg"
             [ -e "$_0_P_MNT" ] && append _CMDS "OP_chflags_cell $_0_P_MNT . noschg"
-            Q_is_cell_running $_CELL && append _CMDS "${QLEXEC}/exec.poststart $_CELL $QCOMMON"
+            Q_is_cell_running $_CELL && append _CMDS "${D_QLEXEC}/exec.poststart $_CELL $QCOMMON"
         ;;
     esac
 }

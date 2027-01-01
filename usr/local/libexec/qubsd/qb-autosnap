@@ -20,7 +20,7 @@ parse_args() {
     [ "$_DESTROY" ] || [ -z "$_TTL" ]     && _THIN=true
 
     # Convenience globals
-    _CONF="$QETC/qb-autosnap.conf"
+    _CONF="$D_QETC/qb-autosnap.conf"
     return 0
 }
 

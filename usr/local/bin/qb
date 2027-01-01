@@ -11,9 +11,9 @@ main() {
         help|-h|-H|--h|--help) return $(THROW 1 usage) ;;
     esac
 
-    if [ -x "$QLEXEC/qb-$_SUBCMD" ] ; then
+    if [ -x "$D_QLEXEC/qb-$_SUBCMD" ] ; then
         shift
-        exec "$QLEXEC/qb-$_SUBCMD" "$@"
+        exec "$D_QLEXEC/qb-$_SUBCMD" "$@"
     else
         return $(THROW 1 _text "qb: ERROR: < $_SUBCMD > not found. Use [-h] for command list")
     fi

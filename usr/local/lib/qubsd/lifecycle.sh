@@ -22,7 +22,7 @@ L_start_cell() {
             U_is_true "$QB_DRY_RUN" && append _CMDS "jail -c $_cell" && return 0
             jail -c $_cell || return $(THROW $?)
         ;;
-        VM) /bin/sh $QLEXEC/exec.bhyve $_cell || return $(THROW $?) ;;  # already DRY_RUN aware
+        VM) /bin/sh $D_QLEXEC/exec.bhyve $_cell || return $(THROW $?) ;;  # already DRY_RUN aware
         HOST) return 0 ;;
     esac
     # The running state just changed, and so did the datasets and snapshots that a start/stop
@@ -48,7 +48,7 @@ L_stop_cell() {
             U_is_true "$QB_DRY_RUN" && append _CMDS "jail -r $_cell" && return 0
             jail -r $_cell || return $(THROW $?)
         ;;
-        VM) /bin/sh $QLEXEC/exec.bhyve $_cell stop || return $(THROW $?) ;;
+        VM) /bin/sh $D_QLEXEC/exec.bhyve $_cell stop || return $(THROW $?) ;;
         HOST) return 0 ;;
     esac
     # The running state just changed, and so did the datasets and snapshots that a start/stop

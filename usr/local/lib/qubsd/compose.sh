@@ -28,7 +28,7 @@ CM_start_cell_cmds() {
 
     case $_type in
         JAIL) append _CMDS "${_rt}jail -c $_cell" ;;
-        VM)   append _CMDS "${_rt}/bin/sh $QLEXEC/exec.bhyve $_cell" ;;
+        VM)   append _CMDS "${_rt}/bin/sh $D_QLEXEC/exec.bhyve $_cell" ;;
         HOST) return 0 ;;
     esac
     return 0
@@ -59,7 +59,7 @@ CM_stop_cell_cmds() {
 
     case $_type in
         JAIL) append _CMDS "${_rt}jail -r $_cell" ;;
-        VM)   append _CMDS "${_rt}/bin/sh $QLEXEC/exec.bhyve $_cell stop" ;;
+        VM)   append _CMDS "${_rt}/bin/sh $D_QLEXEC/exec.bhyve $_cell stop" ;;
         HOST) return 0 ;;
     esac
     return 0

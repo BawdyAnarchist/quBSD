@@ -30,8 +30,8 @@ trap_func() {
 
 parse_config() {
     # Set variable, and trap to remove it on exit
-    CONF=$(mktemp  ${QRUN}/i3-launch.conf.XXXX)
-    JAILS=$(mktemp ${QRUN}/i3-launch-jails.XXXX)
+    CONF=$(mktemp  ${D_QRUN}/i3-launch.conf.XXXX)
+    JAILS=$(mktemp ${D_QRUN}/i3-launch-jails.XXXX)
     trap "trap_func ; rm_errfiles" INT TERM HUP QUIT EXIT
 
     # Copy the launch config to tmp ($CONF), and remove comments and blank lines
@@ -39,21 +39,21 @@ parse_config() {
     sed -i '' -e "/^$/ d ; /^[[:blank:]]*#.*/ d" $CONF
 
     # Get all running windows. Adds "WORKSPACE" at bottom, to simplify sed command later on).
-    WINDS=$($QLEXEC/qb-i3-windows| sed "s/Jail://g" | sed "$ a\\
+    WINDS=$($D_QLEXEC/qb-i3-windows| sed "s/Jail://g" | sed "$ a\\
 WORKSPACE")
 }
 
 qb_start_jails() {
 
     # Create a popup so user can monitor jail starts, then remove it later
-    op_create_popup -h .9 -w .8 -c "$QLEXEC/qb-stat" &
+    op_create_popup -h .9 -w .8 -c "$D_QLEXEC/qb-stat" &
     _pid_stat="$!"
 
     # Remove host and NO_WINDOW lines, and save to tmp file
     grep -vE '(host|NO_WINDOW)' $CONF | awk '{print $2}' | uniq > $JAILS
 
     # Turn on any jails not started
-    #$QLEXEC/qb-start -f $JAILS $_TIMEOUT > /dev/null 2>&1 || get_msg2 -Em _e3
+    #$D_QLEXEC/qb-start -f $JAILS $_TIMEOUT > /dev/null 2>&1 || get_msg2 -Em _e3
 
     # Remove the temporary monitoring popup
     kill -15 $_pid_stat
@@ -116,7 +116,7 @@ execute_commands() {
         ;;
         *)
             # Execute the command provided
-            eval "$QLEXEC/qb-cmd $_LOC $_CMD"
+            eval "$D_QLEXEC/qb-cmd $_LOC $_CMD"
 
             # A bit dirty, but it eliminates interference with the eval above
             [ "$?" = "0" ] && wait_for_window

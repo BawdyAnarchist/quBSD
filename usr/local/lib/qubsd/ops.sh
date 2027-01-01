@@ -292,7 +292,7 @@ OP_create_popup() {
 		eval $_R0
 	else
 		# Need to collect a variable, and use a tmp file to pull it from the subshell, to a variable.
-		local _poptmp=$(mktemp ${QRUN}/popup.XXXX)
+		local _poptmp=$(mktemp ${D_QRUN}/popup.XXXX)
 		xterm -fa Monospace -fs $_fs -e /bin/sh -c \
 			"eval \"$_i3mod\"; printf \"%b\" \"$_popmsg\"; read _INPUT; echo \"\$_INPUT\" > $_poptmp"
 
@@ -440,10 +440,10 @@ rootstrap_bsdvm() {
 	# Interim variables
 	local vm_zroot="zroot/qubsd/$_VM"
 	local zvol="/dev/zvol/zroot/qubsd/$_VM"
-	local distdir="$QSHARE/freebsd-dist"
+	local distdir="$D_QSHARE/freebsd-dist"
 	local release=$(freebsd-version -u | cut -d- -f1)
 	local arch=$(uname -m)
-	local bsdvm="$QSHARE/templates/0bsdvm/rootstrap"
+	local bsdvm="$D_QSHARE/templates/0bsdvm/rootstrap"
 	local tmp_zpool="zrootvm"
 	local alt_mnt="/mnt/$tmp_zpool"
 	local timeout=5
@@ -567,8 +567,8 @@ configure_bsdvm_zusr() {
 	# Files and directories to prepare for a running system
 	if [ "$_dircopy" ] ; then            # Preference user specified directory
 		cp -a $_dircopy/ $mnt
-	elif [ -e "$QSHARE/templates/$_VM" ] ; then   # Fallback - If VM name matches a template, use it
-		cp -a $QSHARE/templates/$_VM/ $mnt
+	elif [ -e "$D_QSHARE/templates/$_VM" ] ; then   # Fallback - If VM name matches a template, use it
+		cp -a $D_QSHARE/templates/$_VM/ $mnt
 	fi
 
 	umount $mnt
