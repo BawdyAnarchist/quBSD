@@ -57,9 +57,10 @@ CM_stop_cell_cmds() {
         Q_is_cell_running $_cell || return 0
     fi
 
+    # [-r]: if the cell is already off at runtime, 254 would fail the line. PASS it
     case $_type in
-        JAIL) append _CMDS "${_rt}jail -r $_cell" ;;
-        VM)   append _CMDS "${_rt}/bin/sh $D_QLEXEC/exec.bhyve $_cell stop" ;;
+        JAIL) append _CMDS "${_rt}jail -r $_cell${_rt:+ || PASS 254}" ;;
+        VM)   append _CMDS "${_rt}/bin/sh $D_QLEXEC/exec.bhyve $_cell stop${_rt:+ || PASS 254}" ;;
         HOST) return 0 ;;
     esac
     return 0
