@@ -114,7 +114,7 @@ CM_network_construction_cmds() {
 
     # Dynamically scoped variables defined in `_cm_net_resolve_gw/cl_context`,
     # for local sibling functions
-    local __cl __cl_cut __cl_type __cl_ipv4 __cl_mtu __cl_gw __cl_extif __cl_isgw
+    local __cl __cl_pfx __cl_cut __cl_type __cl_ipv4 __cl_ipgrp __cl_mtu __cl_gw __cl_extif
     local __gw __gw_cut __gw_type __gw_mtu __gw_intif
 
     A_args_set 1 "$_cell" || return $(THROW $?)
@@ -149,16 +149,17 @@ CM_network_construction_cmds() {
 # and for clean designation of when the cell is a gateway, vs when it is a client.
 _cm_net_resolve_cl_context() {
     local _fn="_cm_net_resolve_cl_context" _pfx="$2"
-    unset __cl __cl_cut __cl_type __cl_ipv4 __cl_mtu __cl_gw __cl_extif __cl_isgw
+    unset __cl __cl_pfx __cl_cut __cl_type __cl_ipv4 __cl_ipgrp __cl_mtu __cl_gw __cl_extif
     __cl="$1"
+    __cl_pfx="$_pfx"                    # Where a newly resolved epair or IPV4 gets recorded
     # ifconfig group spec is < 15 chars, *and cannot end in a digit*. Thus the trailing underscore
     __cl_cut="$(echo $__cl | cut -c1-14)_"
     __cl_type=$(CX_get ${_pfx}TYPE)
-    __cl_ipv4=$(CX_get ${_pfx}IPV4)
+    __cl_ipv4=$(CX_get ${_pfx}IPV4)     # The address, once its known. Until then, same as IP_GRP
+    __cl_ipgrp=$(CX_get ${_pfx}IP_GRP)  # IPV4 as configured: none|auto|DHCP|<address>
     __cl_mtu=$(CX_get ${_pfx}MTU)
     __cl_gw=$(CX_get ${_pfx}GATEWAY)
     __cl_extif=$(CX_get ${_pfx}EXT_IF)
-    quiet Q_gw_clients "$__cl" && __cl_isgw=true  # Needed for vif IP resolution conventions
 }
 
 _cm_net_resolve_gw_context() {
@@ -178,15 +179,12 @@ _cm_net_resolve_gw_context() {
 # cl/gw TYPE ; cl ipv4 ; and account for host handling. The presence of certain varibles is the
 # indication that an associated _cmd should be constructed, which finalizes in loop at the end.
 _cm_net_vif_cmds() {
-    local _fn="_cm_net_vif_cmds" _cmds_network_vif _ip1= _mtu= _mtu_mod= __net=
+    local _fn="_cm_net_vif_cmds" _cmds_network_vif _ip= _mtu= _mtu_mod= __net=
     local _vif= _cl_vif= _cl_grp= _cl_j_mod= _cl_ip= _cl_rt=
     local _vif_mk= _gw_vif= _gw_grp= _gw_j_mod= _gw_ip= _vif=
 
     # With no gw, there are no vifs to configure
     { [ -z "$__gw" ] || [ "$__gw" = "none" ] || ! Q_is_cell_running "$__gw" ;} && return 0
-
-    # Grab the IP context and resolve the final IPs of cli/gw
-    [ "$__cl_isgw" ] && _ip1="99" || _ip1="1"
 
     # $cl_MTU context implies loading defaults (say 1500) which breaks connections where gw MTU is
     # lower (eg: wireguard). Thus _mtu should never exceed gw MTU, even if cl context is higher.
@@ -195,7 +193,8 @@ _cm_net_vif_cmds() {
     [ "$__cl_mtu" ] && [ "$_mtu" ] && [ $__cl_mtu -lt $_mtu ] && _mtu=$__cl_mtu
     [ "$_mtu" ] && _mtu_mod="mtu $_mtu"  # Final MTU decision
 
-    # Resolve gw and cl vifs depending on their type (tap vs epair)
+    # Both TYPE and IP_GRP determine the branch. RT_CTX is prioritized for network construction
+    # (coordinators can deconflict in advance), with fallback to ordinary query/resolution.
     case $__cl_type:$__gw_type in
         VM:VM) return 254  # No action. This is unsupported for now. This stanza must come first
         ;;
@@ -204,12 +203,11 @@ _cm_net_vif_cmds() {
             _cl_grp="group EXT_IF group $__gw_cut"        # Standard ifconfig group assignments
             [ ! "$__cl" = "host" ] && _cl_j_mod="-j $__cl"
 
-            # Resolve the IP. Assume "auto" implies DHCP (otherwise wouldnt make sense).
-            case $__cl_ipv4 in
+            # gw-VM gets no addr from host. Assume "auto" meant DHCP (otherwise wouldnt make sense)
+            case $__cl_ipgrp in
                 ''|none) : ;;  # Nothing to do
                 auto|DHCP) _cl_grp="group DHCLIENT $_cl_grp" ;;
-                *)  # Enforce the VM gateway IP convention of .1 at the most basic level
-                    _cl_ip=$__cl_ipv4
+                *)  _cl_ip=$__cl_ipv4
                     _cl_rt=${__cl_ipv4%.*/*}.1
                 ;;
             esac
@@ -219,14 +217,13 @@ _cm_net_vif_cmds() {
             _gw_grp="group CLIENTS group $__cl_cut"         # Standard ifconfig group assignments
             [ ! "$__gw" = "host" ] && _gw_j_mod="-j $__gw"  # Should never be host. Just being robust
 
-            # Resolve the IP. Assume "auto" implies DHCP (otherwise wouldnt make sense).
-            case $__cl_ipv4 in
+            # The VM configures its own side (DHCP or static). Only the gw side is set from here
+            case $__cl_ipgrp in
                 ''|none) : ;;  # Nothing to do
-                auto|DHCP)
-                    _cm_net_resolve_assignment C_IPS 10.$_ip1.1.1/30 || return $(THROW $?)
-                    _gw_ip=$__net
+                *)  _cm_net_resolve_ipv4 || return $(THROW $?)
+                    _ip=$__net
+                    _gw_ip=${_ip%.*/*}.1/${_ip#*/}
                 ;;
-                * ) _gw_ip=${__cl_ipv4%.*/*}.1/${__cl_ipv4#*/}  ;;
             esac
         ;;
         JAIL:JAIL|HOST:JAIL)
@@ -241,30 +238,43 @@ _cm_net_vif_cmds() {
             [ ! "$__gw" = "host" ] && _gw_j_mod="-j $__gw" # Should never be host. Just being robust
             [ ! "$__cl" = "host" ] && _cl_j_mod="-j $__cl"
 
-            # Resolve the IP
-            case $__cl_ipv4 in
-                none|'') : # Nothing to do
-                ;;
-                auto)  # resolve available IPs and assign
-                    _cm_net_resolve_assignment C_IPS 10.$_ip1.1.1/30 || return $(THROW $?)
-                    _gw_ip=$__net
-                    _cl_ip=${_gw_ip%.*/*}.2/${_gw_ip#*/}
-                    _cl_grp="group STATIC_IP $_cl_grp"
-                    _cl_rt=${_gw_ip%/*}  # Default gateway
-                ;;
-                DHCP)  # Resolve gw IP, tag cl with ifconfig group. (This isnt really recommended)
-                    _cm_net_resolve_assignment C_IPS 10.$_ip1.1.1/30 || return $(THROW $?)
-                    _gw_ip=$__net
-                    _cl_grp="group DHCLIENT $_cl_grp"
-                ;;
-                * ) # Enforce the gw .1 IP ending at the most basic level
-                    _gw_ip=${__cl_ipv4%.*/*}.1/${__cl_ipv4#*/}
-                    _cl_ip=$__cl_ipv4
-                    _cl_rt=${_gw_ip%/*}  # Default gateway
+            # The gw side always gets its address from here. The client side depends on IP_GRP
+            case $__cl_ipgrp in
+                ''|none) : ;;  # Nothing to do
+                *)  _cm_net_resolve_ipv4 || return $(THROW $?)
+                    _ip=$__net
+                    _gw_ip=${_ip%.*/*}.1/${_ip#*/}
+                    case $__cl_ipgrp in
+                        DHCP)  # Tag cl with ifconfig group. (This isnt really recommended)
+                            _cl_grp="group DHCLIENT $_cl_grp"
+                        ;;
+                        auto)  # Address was resolved. STATIC_IP tells the cl daemon to push DNS
+                            _cl_grp="group STATIC_IP $_cl_grp"
+                            _cl_ip=$_ip
+                            _cl_rt=${_gw_ip%/*}  # Default gateway
+                        ;;
+                        *)  # Address was configured
+                            _cl_ip=$_ip
+                            _cl_rt=${_gw_ip%/*}  # Default gateway
+                        ;;
+                    esac
                 ;;
             esac
         ;;
     esac
+
+    # Record what was newly resolved: in memory for this script, and in RT_CTX for other cells.
+    # Same as the taps, RT_CTX is written BEFORE creation. Host has no RT_CTX to record into
+    if [ ! "$__cl" = "host" ] ; then
+        if [ "$_vif_mk" ] && [ ! "$_vif" = "${__cl_extif%[ab]}" ] ; then
+            eval ${__cl_pfx}EXT_IF=$_vif
+            append _CMDS "CX_runtime_upsert $__cl EXT_IF $_vif"
+        fi
+        if [ "$_ip" ] && [ ! "$_ip" = "$__cl_ipv4" ] ; then
+            eval ${__cl_pfx}IPV4=$_ip
+            append _CMDS "CX_runtime_upsert $__cl IPV4 $_ip"
+        fi
+    fi
 
     # Construct the full set of commands that will need to be run, depending on what was resolved
     [ "$_vif_mk" ] && append _CMDS "quiet ifconfig ${_cl_vif%?} create"  # Noisy command. Quiet
@@ -282,24 +292,39 @@ _cm_net_vif_cmds() {
     fi
 }
 
-# Assigns upward scoped $__net -> a single tap, epair, or IPv4. Required $1: C_TAPS|C_EPAIRS|C_IPS
-# Required $2: Place to start the search [tap0|epai0|IPv4addr]. Optional $3: The RT_CTX context
-# assignment. If no/blank $3, a free tap|epair|IPv4 is assigned to __net, and added to the cache
+# This is an unfortunate placeholder function, but needs to be eliminated and rolled into the caller
+# Nothing happens here except for changing _ip1 for the start of the gateway search.
+_cm_net_resolve_ipv4() {
+    local _fn="_cm_net_resolve_ipv4" _ip1=1
+    case $__cl_ipv4 in
+        [0-9]*.[0-9]*.[0-9]*.[0-9]*/[0-9]*) : ;;     # Already given an exact IP addr
+        *) quiet Q_gw_clients "$__cl" && _ip1=99 ;;  # Gateways get different IP addr range
+    esac
+    _cm_net_resolve_assignment C_IPS 10.$_ip1.1.2/30 "$__cl_ipv4" || return $(THROW $?)
+}
+
+# Assigns upward scoped $__net -> a single tap, epair, IPv4, or VNC port. Required $1:
+# C_TAPS|C_EPAIRS|C_IPS|C_VNCPORTS. Required $2: Start of search [tap0|epair0|IPv4addr|port].
+# Optional $3: RT_CTX value (skip search). Else a value is searched, assigned, and appended to cache
 _cm_net_resolve_assignment() {
     local _fn="_cm_net_resolve_assignment" _cache="$1" _start="$2" _assigned="$3"
     unset __net  # A single variable serves every call. The previous result must never linger
 
     # Already populated. Nothing to search for
     case $_cache:$_assigned in
-        C_TAPS:tap[0-9]*|C_EPAIRS:epair[0-9]*) __net="$_assigned" ; return 0 ;;
+        C_TAPS:tap[0-9]*|C_EPAIRS:epair[0-9]*)     __net="$_assigned" ; return 0 ;;
+        C_IPS:[0-9]*.[0-9]*.[0-9]*.[0-9]*/[0-9]*)  __net="$_assigned" ; return 0 ;;
+        C_VNCPORTS:[0-9]*)                         __net="$_assigned" ; return 0 ;;
     esac
 
-    # Query (returns fast if already cached), search, and then append the result
+    # Query (returns fast if already cached), search, and then append the result.
+    # A VNC port is a display number on top of 5900, so its search space ends at 5999
     Q_cache $_cache || return $(THROW $?)
     case $_cache in
-        C_TAPS)   __net=$(U_free_ifaces $_start 1 "$C_TAPS")   ;;
-        C_EPAIRS) __net=$(U_free_ifaces $_start 1 "$C_EPAIRS") ;;
-        C_IPS)    __net=$(U_free_ips    $_start 1 "$C_IPS")    ;;
+        C_TAPS)     __net=$(U_free_ifaces $_start 1 "$C_TAPS")   ;;
+        C_EPAIRS)   __net=$(U_free_ifaces $_start 1 "$C_EPAIRS") ;;
+        C_IPS)      __net=$(U_free_ips    $_start 1 "$C_IPS")    ;;
+        C_VNCPORTS) __net=$(U_free_ints   $_start 5999 1 "$C_VNCPORTS") ;;
         *) return $(THROW 7 _dev_arg_bad "$_cache") ;;
     esac
     [ "$__net" ] || return $(THROW 1 _text "Nothing free in $_cache (searched upward from $_start)")
@@ -527,20 +552,24 @@ _cm_bhyve_resolve_vtnet() {
     done
 }
 
-# VNC is a framebuffer and tablet (accurate mouse), on the first unused localhost port from 5900
+# VNC is a framebuffer and tablet (accurate mouse), on a localhost port. A VNC_PORT which is
+# already in context (RT_CTX) is used as it is. Otherwise, the first unused port from 5900
 _cm_bhyve_resolve_fbuf() {
-    local _fn="_cm_bhyve_resolve_fbuf" _pfx="$2" _used _port=5900
+    local _fn="_cm_bhyve_resolve_fbuf" _cell="$1" _pfx="$2" _port
 
     U_is_true "$(CX_get ${_pfx}VNC)" || return 0
 
-    # Ports must be matched as whole words, or else 5900 hides inside of 59000
-    _used=$(hush sockstat -P tcp | awk '{print $6}' | sed -En "s/.*:([0-9]+)\$/\1/p")
-    while U_is_in_list "$_port" "$_used" ; do
-        _port=$(( _port + 1 ))
-        [ $_port -lt 6000 ] || return $(THROW 1 $_fn)
-    done
+    _port=$(CX_get ${_pfx}VNC_PORT)
+    _cm_net_resolve_assignment C_VNCPORTS 5900 "$_port" || return $(THROW $? $_fn)
 
-    __bhy_fbuf="-s 29,fbuf,tcp=127.0.0.1:$_port,w=1920,h=1080 -s 30,xhci,tablet"
+    # Record a new port, same as the taps: in memory for this script, and in RT_CTX for other
+    # cells. The port is taken from the moment it's recorded, not when bhyve starts to listen
+    if [ ! "$__net" = "$_port" ] ; then
+        eval ${_pfx}VNC_PORT=$__net
+        append _CMDS "CX_runtime_upsert $_cell VNC_PORT $__net"
+    fi
+
+    __bhy_fbuf="-s 29,fbuf,tcp=127.0.0.1:$__net,w=1920,h=1080 -s 30,xhci,tablet"
 }
 
 # tmux provides the terminal that `com1,stdio` needs, and a session for the user to attach to.
@@ -561,12 +590,14 @@ _cm_bhyve_resolve_console() {
 
 # Resolve the full launch line into _BHYVE (not _CMDS). It isnt run with the stack: exec.bhyve
 # hands it to the trapdoor. Only the prerequisites of the launch instant are appended to _CMDS
+# (and the record of a newly resolved VNC_PORT)
 CM_bhyve_launch_cmds() {
     local _fn="CM_bhyve_launch_cmds" _cell="$1" _pfx="$2" _bhopts _hostbrg _boot
 
     # Dynamically scoped variables defined in `_cm_bhyve_resolve_*`, for local sibling functions
     local __slot=0 __bhy_cpu= __bhy_pin= __bhy_mem= __bhy_wire= __bhy_blk= __bhy_devs= __bhy_9p=
     local __bhy_custm= __bhy_ppt= __bhy_net= __bhy_fbuf= __bhy_com= __bhy_tmux=
+    local __net=  # Upward scoped from _cm_net_resolve_assignment (the VNC port)
 
     A_args_set 1 "$_cell" || return $(THROW $?)
     A_pfx "$_pfx" || return $(THROW $?)

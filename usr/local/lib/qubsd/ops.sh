@@ -211,6 +211,15 @@ OP_lock_release() {
     return 0
 }
 
+# Is lock is owned by the passed PID (default $$)? Return 254 if not (or no lock). This indicates
+# whether a coordinator holds the lock (254), or there is no coordinator (return 0).
+OP_lock_is_owner() {
+    local _fn="OP_lock_is_owner" _pid="${1:-$$}" _ltok=
+    _ltok=$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')
+    [ "${_ltok%%.*}" = "$_pid" ] && return 0
+    return 254
+}
+
 
 
 ####################################################################################################

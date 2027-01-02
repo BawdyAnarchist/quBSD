@@ -94,10 +94,8 @@ U_comma_to_space() {
 #######################################  FREE SLOT SEARCHES  #######################################
 ####################################################################################################
 
-# Print $2 (count) interfaces that are not found in $3 (taken list), searching upward from $1,
-# which also names the kind (tap0, epair0). Epairs have no a/b designation, in or out: taken
-# epair5a|epair5b|epair5 are all epair5.
-# Text in, text out. If the full count cant be found, nothing is printed, and the return is 254
+# Print $2 (count of) interfaces not found in $3 (used). Search upward from $1 (tap0, epair0).
+# Epairs have no a/b designation for the search. Without full count, nothing is printed, return 254.
 U_free_ifaces() {
     local _fn="U_free_ifaces" _start="$1" _count="$2" _taken="$3" _kind
     U_is_match "$_start" '^[a-z]+[0-9]+$' || return $(THROW 7 _dev_arg_bad "$_start")
@@ -117,11 +115,10 @@ U_free_ifaces() {
     ' && return 0 || return 254
 }
 
-# Print $2 (count) addresses that are not found in $3 (taken list). $1 is the first address to
-# try, and the form of the results: 10.99.1.1/30 searches upward from 10.99.1, and every result
-# ends in .1/30. The rightmost octet is not part of the search space, so a taken 10.99.1.123
-# means that 10.99.1 is taken. Taken addresses can be with or without the /subnet.
-# Text in, text out. If the full count cant be found, nothing is printed, and the return is 254
+# Print $2 (count of) addr are not found in $3 (used). Search upward from $1, returning the form:
+# 10.99.1.1/30, starting from 10.99.1. Results always end in ends in .1/30. The rightmost octet
+# isn't part of the search, so a taken 10.99.1.123 means 10.99.1 is taken (with or without subnet).
+# If the full count cant be found, nothing is printed, return 254.
 U_free_ips() {
     local _fn="U_free_ips" _start="$1" _count="$2" _taken="$3"
     U_is_match "$_start" '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+$' \
@@ -139,6 +136,27 @@ U_free_ips() {
                 }
             }
             if (n < _count) exit 1                             # Exhausted the search space
+            for (i = 1; i <= n; i++) print free[i]
+        }
+    ' && return 0 || return 254
+}
+
+# Print $3 (count) integers that are not found in $4 (taken list), searching upward from $1,
+# and never beyond $2 (limit). Anything in the taken list that isnt a whole number is ignored.
+U_free_ints() {
+    local _fn="U_free_ints" _start="$1" _limit="$2" _count="$3" _taken="$4"
+    U_is_match "$_start" '^[0-9]+$'      || return $(THROW 7 _dev_arg_bad "$_start")
+    U_is_match "$_limit" '^[0-9]+$'      || return $(THROW 7 _dev_arg_bad "$_limit")
+    U_is_match "$_count" '^[1-9][0-9]*$' || return $(THROW 7 _dev_arg_bad "$_count")
+
+    # A bit of awk magic guarantees this runs fast instead of nested while-loops + echo|grep (slow)
+    printf '%s\n' $_taken | awk -v _int="$_start" -v _limit="$_limit" -v _count="$_count" '
+        /^[0-9]+$/ { used[$0+0] = 1 }                                  # Parse the input
+        END {
+            for (i = _int + 0; i <= _limit + 0 && n < _count; i++) {   # Search the space
+                if (!(i in used)) free[++n] = i
+            }
+            if (n < _count) exit 1                                     # Exhausted the search space
             for (i = 1; i <= n; i++) print free[i]
         }
     ' && return 0 || return 254

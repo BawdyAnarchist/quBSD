@@ -3,15 +3,15 @@
 resolve_runtime_context() {
     local _fn="resolve_runtime_context"
 
-    # Load runtime context. 'exec' caller shouldn't exist, if it does, it's stale
-    mute CX_load_file $_0_RT_CTX _0_   # Dont care if it fails, and dont want an $ERR if it fails
-    [ "$_0_OWNER" = "exec" ] && rm -f $_0_RT_CTX && unset _0_OWNER
-
-    # If OWNER is empty, then qb isnt coordinating, and `jail` must initialize the runtime context
-    if [ -z "$_0_OWNER" ] ; then
-        # p_dsets are cloned from rootenv, disps from their template. They might not yet exist
-        CX_bootstrap_cell -l 3 -p 176,180 -r $_CELL _0_ || return $(THROW $?)
+    # Ancestor lock indicates a valid RT_CTX (ancestor coordinated). New lock means RT_CTX is stale
+    if OP_lock_is_owner $(Q_ppid) ; then
+        rm -f $_0_RT_CTX
+    elif mute CX_load_file $_0_RT_CTX _0_ ; then   # mute: No RT_CTX is not an error
+        return 0
     fi
+
+    # PASS dset errors, because `jail` must initialize RT_CTX, and they might not exist yet
+    CX_bootstrap_cell -l 3 -p 176,180 -r $_CELL _0_ || return $(THROW $?)
     return 0
 }
 

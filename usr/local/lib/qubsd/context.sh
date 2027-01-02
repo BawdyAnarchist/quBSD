@@ -44,7 +44,6 @@ CX_load_params() {
 
     # CONTEXT variables
     eval ${_pfx}TYPE=$_type
-    eval ${_pfx}OWNER=${BASENAME%%[.-]*}        # (qb|exec) owns the runtime context
     eval ${_pfx}PARAMS_TYPE=\"$PARAMS_BASE,\${PARAMS_${_type}}\"
     [ "$_type" = "HOST" ] && eval ${_pfx}PARAMS_TYPE=\"$PARAMS_HOST\" # Prevent duplicate PARAMS_TYPE
     eval ${_pfx}QCONF=$D_CELLS/$_cell            # cell.conf.d/cells
@@ -74,6 +73,10 @@ CX_load_params() {
     _p_dset=$(CX_get ${_pfx}P_ZFS)/$_cell
     eval ${_pfx}R_DSET=$_r_dset
     eval ${_pfx}P_DSET=$_p_dset
+
+    # IP_GRP keeps IPV4 as it was configured (none|auto|DHCP|<address>), and never changes after.
+    # Network construction branches on it. IPV4 itself becomes the cell's address, once its known
+    eval ${_pfx}IP_GRP=\$${_pfx}IPV4
 
     return 0
 }

@@ -74,11 +74,14 @@ readonly PARAMS_VM="BHYVEOPTS,BHYVE_CUSTM,CPUPIN,MEMSIZE,PPT,TAPS,TMUX,VCPUS,VNC
 readonly PARAMS_ALL="$PARAMS_BASE,$PARAMS_JAIL,$PARAMS_VM"
 readonly PARAMS_HOST="CLASS,GATEWAY,IPV4,MTU"  # Only modifiable params for "cell" `host'
 readonly PARAMS_EXCL_DEFAULT="CLASS,CPUPIN,PPT,ROOTENV,TEMPLATE"
-readonly CONTEXT="AUX_IF,EXT_IF,INT_IF,JCONF,QCONF,OWNER,PARAMS_TYPE,P_DSET,P_MNT,R_DSET,R_MNT,RT_CTX,TYPE"  # Convenient supplemental context
+# CONTEXT: Convenient supplemental context, written to RT_CTX along with the PARAMS. A new key is
+# for something taken from a shared pool (tap, epair, address, port), or for the setting which
+# that displaces (IP_GRP). Never just to save a lookup
+readonly CONTEXT="AUX_IF,EXT_IF,INT_IF,IP_GRP,JCONF,QCONF,PARAMS_TYPE,P_DSET,P_MNT,R_DSET,R_MNT,RT_CTX,TYPE,VNC_PORT"
 readonly CTX_VALIDATE="JCONF,P_DSET,R_DSET"     # Necessary validations in addition to PARAMS_
 
 # Cache system predefined globals. Reduces system call overhead in favor of syntax parsing
-readonly CACHE="C_CELLS,C_DATASETS,C_EPAIRS,C_IPS,C_JAILS,C_NCPU,C_QCONFS,C_SNAPSHOTS,C_SYSMEM,C_TAPS,C_VMS"
+readonly CACHE="C_CELLS,C_DATASETS,C_EPAIRS,C_IPS,C_JAILS,C_NCPU,C_QCONFS,C_SNAPSHOTS,C_SYSMEM,C_TAPS,C_VMS,C_VNCPORTS"
 
 # zfsprops list with exact column-order, required for awk parsing. *APPEND ONLY, DO NOT REORDER.*
 # *MUST* use `zfs list -p` so that zfs will print creation property in unix time.

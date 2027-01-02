@@ -648,3 +648,14 @@ _q_cache_ips() {
     return 0
 }
 
+# Every VNC port that's taken: the local port of any TCP socket, or the VNC_PORT recorded in the
+# RT_CTX of a cell (assigned to a VM, but its bhyve might not be listening on it yet)
+_q_cache_vncports() {
+    local _fn="_q_cache_vncports"
+    [ $# -eq 0 ] || return $(THROW 7 Q_cache,items C_VNCPORTS)
+
+    hush sockstat -P tcp | awk '{print $6}' | sed -En "s/.*:([0-9]+)\$/\1/p"
+    Q_rtctx_values VNC_PORT | awk '$3 ~ /^[0-9]+$/ {print $3}'
+    return 0
+}
+

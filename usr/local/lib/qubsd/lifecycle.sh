@@ -68,34 +68,30 @@ L_stop_cell() {
 
 # Analog of exec.prepare. Runtime context, stale cleanup, and datasets handed over for launch
 L_bhyve_prepare() {
-    local _fn="L_bhyve_prepare" _cell="$1" _pfx="$2" _rt_ctx _owner
+    local _fn="L_bhyve_prepare" _cell="$1" _pfx="$2" _rt_ctx
     A_cellname "$_cell" || return $(THROW $?)
     A_pfx "$_pfx" || return $(THROW $?)
     unset _CMDS
 
-    # Load any existing runtime to its own prefix, to see who owns it, and what it left behind.
+    # Load any existing runtime to its own prefix, to see what it left behind.
     # Skip if bhyve is live, which only a DRY_RUN can reach. That runtime is anything but stale
     _rt_ctx=$D_RUNTM/$_cell/ctx.conf
     CX_unset "stl_"                  # Clean prefix. Ensures no stale values creep through
     Q_is_bhyve_ready $_cell || mute CX_load_file $_rt_ctx "stl_"
-    _owner=$(CX_get stl_OWNER)
 
-    if [ "$_owner" = "qb" ] ; then
-        # qb is coordinating, and has already written the runtime context that we should use
-        CX_load_file $_rt_ctx $_pfx || return $(THROW $?)
+    # NOTE: exec.bhyve takes no lock yet. So unlike exec.prepare, there is no `pass` to say that
+    # a coordinator wrote this RT_CTX for us to obey. Until there is, an existing runtime is always
+    # stale: a VM that died uncleanly (kill -9, host crash). Clear out whatever it left on host.
+    # This also catches a vmm instance with no runtime at all
+    Q_is_bhyve_ready $_cell || CM_bhyve_teardown_cmds $_cell "stl_" || return $(THROW $?)
+
+    # p_dsets are cloned from rootenv, disps from their template. They might not yet exist
+    if U_is_true "$QB_DRY_RUN" ; then
+        # DRY_RUN must never write. Bootstrap and validate in memory, leave RT_CTX alone
+        CX_bootstrap_cell -l 3 -p 176,180 $_cell $_pfx \
+            || return $(THROW $? _text "Cell < $_cell > bootstrap failed")
     else
-        # `exec` as owner is stale: a VM that died uncleanly (kill -9, host crash). Clear out
-        # whatever it left on host. This also catches a vmm instance with no runtime at all
-        Q_is_bhyve_ready $_cell || CM_bhyve_teardown_cmds $_cell "stl_" || return $(THROW $?)
-
-        # p_dsets are cloned from rootenv, disps from their template. They might not yet exist
-        if U_is_true "$QB_DRY_RUN" ; then
-            # DRY_RUN must never write. Bootstrap and validate in memory, leave RT_CTX alone
-            CX_bootstrap_cell -l 3 -p 176,180 $_cell $_pfx \
-                || return $(THROW $? _text "Cell < $_cell > bootstrap failed")
-        else
-            CX_bootstrap_cell -l 3 -p 176,177,180,181 -r $_cell $_pfx || return $(THROW $?)
-        fi
+        CX_bootstrap_cell -l 3 -p 176,177,180,181 -r $_cell $_pfx || return $(THROW $?)
     fi
 
     # Persist zvol goes from host to bhyve. Root (and disp persist) get their fresh clones
