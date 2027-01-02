@@ -87,16 +87,62 @@ OP_make_fifo() {
 
 ####################################################################################################
 
-# Prints seconds PID $1 has been alive, or nothing if that cant be determined. `etime` is POSIX, and
-# has the form: [[dd-]hh:]mm:ss. This is monotonic relative to PID1, and immune to date/ntp changes.
-_op_lock_age() {
-    local _fn="_op_lock_age"
-    hush ps -o etime= -p "$1" | awk -F'[-:]' '
-        !/^ *(([0-9]+-)?[0-9]+:)?[0-9]+:[0-9]+ *$/ { exit }  # Unreadable. Print nothing
-        { secs = $NF + 60 * $(NF-1)
-          if (NF > 2) secs += 3600 * $(NF-2)
-          if (NF > 3) secs += 86400 * $(NF-3)
-          print secs ; exit }'
+# Is lock owned by the passed PID? Return 254 if not (or if there is no lock).
+OP_lock_is_owner() {
+    local _fn="OP_lock_is_owner" _pid="${1:-$$}" _ltok=     # Default to $$ if no PID was passed.
+    _ltok=$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')
+    [ "${_ltok%%.*}" = "$_pid" ] && return 0
+    return 254
+}
+
+# Remove the lock only if it belongs to PID (default $$). Safe in TRAP, even after a `pass`.
+OP_lock_release() {
+    local _fn="OP_lock_release" _pid="${1:-$$}" _ltok=
+    _ltok=$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')
+    [ "${_ltok%%.*}" = "$_pid" ] && rm -f $D_LOCK/pidfile
+    return 0
+}
+
+# Lock entry point. Negotiates decision tree based on available lock information.
+# Returns success for passing an approved lock or making a new lock; return 11 on any failure.
+OP_lock_init() {
+    local _fn="OP_lock_init" _newpid="$1" _ltok= _lpid= _lup= _up= _age= _mono= _status=
+
+    # Sanitize _newpid
+    [ "$_newpid" ] && { U_is_match "$_newpid" '^[0-9]+$' \
+        || return $(THROW 7 _text "Numeric PID is required to make a new lock") ;}
+
+    # Acquire primary decision tree data for lock/stale handling. The pidfile holds: PID.UPTIME
+    _ltok=$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')
+    _lpid=${_ltok%%.*}
+    _lup=${_ltok#"$_lpid"}
+    _lup=${_lup#.}
+    case $_lup in *[!0-9]*) _lup= ;; esac  # Not a number, is the same as not having one
+
+    # Uptime must be read before the age of the lock PID; thus a delay only favors the lock owner.
+    # Without all three numbers, there is no monotonic comparison. Only: does the PID exist
+    _up=$(_op_lock_age 1)
+    [ "$_lpid" ] && _age=$(_op_lock_age "$_lpid")
+    [ "$_up" ] && [ "$_lup" ] && [ "$_age" ] && _mono=true
+
+    # Decision tree after acquiring the current status of the lock
+    _status=$(_op_lock_get_status)
+    case $_status:$_newpid in
+        *locked*) return $(THROW 11 _text "PID: $_lpid holds a temporary lock. Try again.") ;;
+        free:) return 0 ;;
+        pass:*) : ;;
+        free:*) if ! mute ln -s $_newpid.$_up $D_LOCK/pidfile ; then
+                    _ltok=$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')
+                    _lpid=${_ltok%%.*}
+                    return $(THROW 11 _text "PID: ${_lpid:-unknown} holds a temporary lock. Try again.")
+                fi
+        ;;
+        stale:*) _op_lock_recover_stale_primary \
+                    || return $(THROW 11 _text "Clearing stale lock with PID: $_lpid. Try again.")
+            [ "$_newpid" ] || { rm -f $D_LOCK/pidfile ; return 0 ;}  # No new lock, just clear stale
+        ;;
+    esac
+    return 0
 }
 
 # Prints: free|pass|locked|stale. "free|pass" distinguishes availability for a new lock VS
@@ -161,62 +207,16 @@ _op_lock_recover_stale_primary() {
     return 1
 }
 
-# Lock entry point. Negotiates decision tree based on available lock information.
-# Returns success for passing an approved lock or making a new lock; return 11 on any failure.
-OP_lock_init() {
-    local _fn="OP_lock_init" _newpid="$1" _ltok= _lpid= _lup= _up= _age= _mono= _status=
-
-    # Sanitize _newpid
-    [ "$_newpid" ] && { U_is_match "$_newpid" '^[0-9]+$' \
-        || return $(THROW 7 _text "Numeric PID is required to make a new lock") ;}
-
-    # Acquire primary decision tree data for lock/stale handling. The pidfile holds: PID.UPTIME
-    _ltok=$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')
-    _lpid=${_ltok%%.*}
-    _lup=${_ltok#"$_lpid"}
-    _lup=${_lup#.}
-    case $_lup in *[!0-9]*) _lup= ;; esac  # Not a number, is the same as not having one
-
-    # Uptime must be read before the age of the lock PID; thus a delay only favors the lock owner.
-    # Without all three numbers, there is no monotonic comparison. Only: does the PID exist
-    _up=$(_op_lock_age 1)
-    [ "$_lpid" ] && _age=$(_op_lock_age "$_lpid")
-    [ "$_up" ] && [ "$_lup" ] && [ "$_age" ] && _mono=true
-
-    # Decision tree after acquiring the current status of the lock
-    _status=$(_op_lock_get_status)
-    case $_status:$_newpid in
-        *locked*) return $(THROW 11 _text "PID: $_lpid holds a temporary lock. Try again.") ;;
-        free:) return 0 ;;
-        pass:*) : ;;
-        free:*) if ! mute ln -s $_newpid.$_up $D_LOCK/pidfile ; then
-                    _ltok=$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')
-                    _lpid=${_ltok%%.*}
-                    return $(THROW 11 _text "PID: ${_lpid:-unknown} holds a temporary lock. Try again.")
-                fi
-        ;;
-        stale:*) _op_lock_recover_stale_primary \
-                    || return $(THROW 11 _text "Clearing stale lock with PID: $_lpid. Try again.")
-            [ "$_newpid" ] || { rm -f $D_LOCK/pidfile ; return 0 ;}  # No new lock, just clear stale
-        ;;
-    esac
-    return 0
-}
-
-# Remove the lock only if it belongs to PID (default $$). Safe in TRAP, even after a `pass`.
-OP_lock_release() {
-    local _fn="OP_lock_release" _pid="${1:-$$}" _ltok=
-    _ltok=$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')
-    [ "${_ltok%%.*}" = "$_pid" ] && rm -f $D_LOCK/pidfile
-    return 0
-}
-
-# Is lock owned by the passed PID? Return 254 if not (or if there is no lock).
-OP_lock_is_owner() {
-    local _fn="OP_lock_is_owner" _pid="${1:-$$}" _ltok=     # Default to $$ if no PID was passed.
-    _ltok=$(hush ls -l $D_LOCK/pidfile | awk '{print $NF}')
-    [ "${_ltok%%.*}" = "$_pid" ] && return 0
-    return 254
+# Prints seconds PID $1 has been alive, or nothing if that cant be determined. `etime` is POSIX, and
+# has the form: [[dd-]hh:]mm:ss. This is monotonic relative to PID1, and immune to date/ntp changes.
+_op_lock_age() {
+    local _fn="_op_lock_age"
+    hush ps -o etime= -p "$1" | awk -F'[-:]' '
+        !/^ *(([0-9]+-)?[0-9]+:)?[0-9]+:[0-9]+ *$/ { exit }  # Unreadable. Print nothing
+        { secs = $NF + 60 * $(NF-1)
+          if (NF > 2) secs += 3600 * $(NF-2)
+          if (NF > 3) secs += 86400 * $(NF-3)
+          print secs ; exit }'
 }
 
 
@@ -224,40 +224,6 @@ OP_lock_is_owner() {
 ####################################################################################################
 ########################################  HOST OPERATIONS  #########################################
 ####################################################################################################
-
-# Use vertical res to derive popup dimensions.
-_op_popup_resolve_dimensions() {
-    local _fn="_op_popup_resolve_dimensions" _h=.25 _w=2.5 _res
-
-    # Adjust _res that based on inputs from the caller
-    local _res=$(xrandr | sed -En "s/.*connected primary.*x([0-9]+).*/\1/p") || return $(THROW 1 $_fn)
-    [ "$_res" ] || return $(THROW 1 $_fn)
-
-    _h=$(echo "scale=0 ; $_res * $_h" | bc | cut -d. -f1) || return $(THROW 1 $_fn)
-    _w=$(echo "scale=0 ; $_h * $_w" | bc | cut -d. -f1)   || return $(THROW 1 $_fn)
-    [ "${_w}${_h}" ] && echo "$_w $_h" || return $(THROW 1)
-}
-
-# Intelligently calculate fontsize for popups based on monitor vs system DPI
-_op_popup_resolve_fontsize() {
-    local _fn="_op_popup_resolve_fontsize" _val _dpi_mon _dpi_sys _fs
-
-    # If there's a system font size set, use that at .75 size factor.
-    _fs=$(appres XTerm xterm | sed -En "s/XTerm.*faceSize:[ \t]+([0-9]+).*/\1/p")
-
-    if [ -z "$_fs" ] ; then
-        # If no fs, use the ratio of monitor DPI to system DPI to scale font size
-        local _dpi_mon=$(xdpyinfo | sed -En "s/[ \t]+resolution.*x([0-9]+).*/\1/p")
-        local _dpi_sys=$(xrdb -query | sed -En "s/.*Xft.dpi:[ \t]+([0-9]+)/\1/p")
-        [ -z "$_dpi_sys" ] && _dpi_sys=96  # Fallback default
-        # fs of 15 is a sane value when both monitor and system DPI is at default of 96
-        _val=$(echo "scale=0 ; ($_dpi_mon / $_dpi_sys) * 15" | bc | cut -d. -f1)
-    else
-        _val=$(echo "scale=0 ; $_fs * .75" | bc | cut -d. -f1)
-    fi
-    [ -z "$_val" ] && _val=15   # Last resort hard coded backup
-    echo "$_val"
-}
 
 # Handles popus to send messages, receive inputs, and pass commands
 # _h should be as a percentage of the primary screen height (between 0 and 1)
@@ -310,6 +276,41 @@ OP_create_popup() {
 		echo "$_input"
 	fi
 }
+
+# Use vertical res to derive popup dimensions.
+_op_popup_resolve_dimensions() {
+    local _fn="_op_popup_resolve_dimensions" _h=.25 _w=2.5 _res
+
+    # Adjust _res that based on inputs from the caller
+    local _res=$(xrandr | sed -En "s/.*connected primary.*x([0-9]+).*/\1/p") || return $(THROW 1 $_fn)
+    [ "$_res" ] || return $(THROW 1 $_fn)
+
+    _h=$(echo "scale=0 ; $_res * $_h" | bc | cut -d. -f1) || return $(THROW 1 $_fn)
+    _w=$(echo "scale=0 ; $_h * $_w" | bc | cut -d. -f1)   || return $(THROW 1 $_fn)
+    [ "${_w}${_h}" ] && echo "$_w $_h" || return $(THROW 1)
+}
+
+# Intelligently calculate fontsize for popups based on monitor vs system DPI
+_op_popup_resolve_fontsize() {
+    local _fn="_op_popup_resolve_fontsize" _val _dpi_mon _dpi_sys _fs
+
+    # If there's a system font size set, use that at .75 size factor.
+    _fs=$(appres XTerm xterm | sed -En "s/XTerm.*faceSize:[ \t]+([0-9]+).*/\1/p")
+
+    if [ -z "$_fs" ] ; then
+        # If no fs, use the ratio of monitor DPI to system DPI to scale font size
+        local _dpi_mon=$(xdpyinfo | sed -En "s/[ \t]+resolution.*x([0-9]+).*/\1/p")
+        local _dpi_sys=$(xrdb -query | sed -En "s/.*Xft.dpi:[ \t]+([0-9]+)/\1/p")
+        [ -z "$_dpi_sys" ] && _dpi_sys=96  # Fallback default
+        # fs of 15 is a sane value when both monitor and system DPI is at default of 96
+        _val=$(echo "scale=0 ; ($_dpi_mon / $_dpi_sys) * 15" | bc | cut -d. -f1)
+    else
+        _val=$(echo "scale=0 ; $_fs * .75" | bc | cut -d. -f1)
+    fi
+    [ -z "$_val" ] && _val=15   # Last resort hard coded backup
+    echo "$_val"
+}
+
 
 
 ####################################################################################################
