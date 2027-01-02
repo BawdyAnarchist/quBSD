@@ -220,7 +220,7 @@ _cm_net_vif_cmds() {
             # The VM configures its own side (DHCP or static). Only the gw side is set from here
             case $__cl_ipgrp in
                 ''|none) : ;;  # Nothing to do
-                *)  _cm_net_resolve_ipv4 || return $(THROW $?)
+                *)  _cm_net_resolve_assignment C_IPS 10.1.1.2/30 "$__cl_ipv4" || return $(THROW $?)
                     _ip=$__net
                     _gw_ip=${_ip%.*/*}.1/${_ip#*/}
                 ;;
@@ -241,7 +241,7 @@ _cm_net_vif_cmds() {
             # The gw side always gets its address from here. The client side depends on IP_GRP
             case $__cl_ipgrp in
                 ''|none) : ;;  # Nothing to do
-                *)  _cm_net_resolve_ipv4 || return $(THROW $?)
+                *)  _cm_net_resolve_assignment C_IPS 10.1.1.2/30 "$__cl_ipv4" || return $(THROW $?)
                     _ip=$__net
                     _gw_ip=${_ip%.*/*}.1/${_ip#*/}
                     case $__cl_ipgrp in
@@ -290,17 +290,6 @@ _cm_net_vif_cmds() {
             && append _CMDS "echo 'nameserver $_cl_rt' | resolvconf -a $_cl_vif.qubsd" \
             || append _CMDS "dhclient -b $_cl_vif"
     fi
-}
-
-# This is an unfortunate placeholder function, but needs to be eliminated and rolled into the caller
-# Nothing happens here except for changing _ip1 for the start of the gateway search.
-_cm_net_resolve_ipv4() {
-    local _fn="_cm_net_resolve_ipv4" _ip1=1
-    case $__cl_ipv4 in
-        [0-9]*.[0-9]*.[0-9]*.[0-9]*/[0-9]*) : ;;     # Already given an exact IP addr
-        *) quiet Q_gw_clients "$__cl" && _ip1=99 ;;  # Gateways get different IP addr range
-    esac
-    _cm_net_resolve_assignment C_IPS 10.$_ip1.1.2/30 "$__cl_ipv4" || return $(THROW $?)
 }
 
 # Assigns upward scoped $__net -> a single tap, epair, IPv4, or VNC port. Required $1:
