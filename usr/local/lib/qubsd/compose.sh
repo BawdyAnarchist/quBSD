@@ -160,6 +160,8 @@ _cm_net_resolve_cl_context() {
     __cl_mtu=$(CX_get ${_pfx}MTU)
     __cl_gw=$(CX_get ${_pfx}GATEWAY)
     __cl_extif=$(CX_get ${_pfx}EXT_IF)
+    __cl_ipgrp=$(CX_get ${_pfx}IP_GRP)  # IP_GRP only exists in RT_CTX, inherited from config IPV4
+    : ${__cl_ipgrp:=$__cl_ipv4}         # If no IP_GRP yet, it needs to be assigned
 }
 
 _cm_net_resolve_gw_context() {
@@ -271,7 +273,8 @@ _cm_net_vif_cmds() {
             append _CMDS "CX_runtime_upsert $__cl EXT_IF $_vif"
         fi
         if [ "$_ip" ] && [ ! "$_ip" = "$__cl_ipv4" ] ; then
-            eval ${__cl_pfx}IPV4=$_ip
+            eval ${__cl_pfx}IP_GRP=$__cl_ipgrp ${__cl_pfx}IPV4=$_ip
+            append _CMDS "CX_runtime_upsert $__cl IP_GRP $__cl_ipgrp"
             append _CMDS "CX_runtime_upsert $__cl IPV4 $_ip"
         fi
     fi

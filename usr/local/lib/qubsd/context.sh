@@ -74,10 +74,6 @@ CX_load_params() {
     eval ${_pfx}R_DSET=$_r_dset
     eval ${_pfx}P_DSET=$_p_dset
 
-    # IP_GRP keeps IPV4 as it was configured (none|auto|DHCP|<address>), and never changes after.
-    # Network construction branches on it. IPV4 itself becomes the cell's address, once its known
-    eval ${_pfx}IP_GRP=\$${_pfx}IPV4
-
     return 0
 }
 
