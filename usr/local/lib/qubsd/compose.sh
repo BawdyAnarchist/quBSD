@@ -155,13 +155,12 @@ _cm_net_resolve_cl_context() {
     # ifconfig group spec is < 15 chars, *and cannot end in a digit*. Thus the trailing underscore
     __cl_cut="$(echo $__cl | cut -c1-14)_"
     __cl_type=$(CX_get ${_pfx}TYPE)
-    __cl_ipv4=$(CX_get ${_pfx}IPV4)     # The address, once its known. Until then, same as IP_GRP
-    __cl_ipgrp=$(CX_get ${_pfx}IP_GRP)  # IPV4 as configured: none|auto|DHCP|<address>
+    __cl_ipv4=$(CX_get ${_pfx}IPV4)
+    __cl_ipgrp=$(CX_get ${_pfx}IP_GRP)  # IP_GRP only exists in RT_CTX, inherited from config IPV4
+    : ${__cl_ipgrp:=$__cl_ipv4}         # If no IP_GRP yet, it needs to be assigned
     __cl_mtu=$(CX_get ${_pfx}MTU)
     __cl_gw=$(CX_get ${_pfx}GATEWAY)
     __cl_extif=$(CX_get ${_pfx}EXT_IF)
-    __cl_ipgrp=$(CX_get ${_pfx}IP_GRP)  # IP_GRP only exists in RT_CTX, inherited from config IPV4
-    : ${__cl_ipgrp:=$__cl_ipv4}         # If no IP_GRP yet, it needs to be assigned
 }
 
 _cm_net_resolve_gw_context() {
