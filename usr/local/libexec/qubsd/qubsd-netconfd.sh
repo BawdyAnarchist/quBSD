@@ -24,7 +24,7 @@ cleanup_daemon() {
 ############################################  HELPERS  #############################################
 
 # daemon operates on internal vifs. Frequent renegotiation / quick backoff are unnecessary
-stdout_dhclient_conf() {
+print_dhclient_conf() {
 cat << EOF
 timeout 21600;
 retry 1;
@@ -34,7 +34,7 @@ EOF
 }
 
 # Prevents resolvconf from overwriting unbound forward.conf which already points at dnscrypt
-stdout_dnscrypt_resolvconf() {
+print_dnscrypt_resolvconf() {
 cat << EOF
 unbound=NO
 name_servers=127.0.0.1
@@ -43,7 +43,7 @@ EOF
 }
 
 # resolvconf will overwrite unbound forward.conf with the highest priority DNS
-stdout_unbound_resolvconf() {
+print_unbound_resolvconf() {
 cat << EOF
 name_servers=127.0.0.1
 resolv_conf_local_only=YES
@@ -52,6 +52,31 @@ unbound_service=local_unbound
 unbound_restart="service local_unbound reload"
 unbound_pid=/var/run/local_unbound.pid
 EOF
+}
+
+# One block per client vif. Host gave it .1, so the client is .2. Gateway and DNS are the vif's
+# own addr (same as push_static_dns). MTU is the vif's, which host already derived from EXT_IF
+print_dhcpd_conf() {
+    local _iface _addr _mtu
+cat << EOF
+default-lease-time 20;
+max-lease-time 20;
+log-facility local7;
+ping-check false;
+EOF
+    for _iface in $(ifconfig -g CLIENTS) ; do
+        _addr=$(ifconfig $_iface inet | awk '/inet /{print $2; exit}')
+        _mtu=$(ifconfig $_iface | sed -En "s/.* mtu ([0-9]+).*/\1/p")
+        [ "$_addr" ] || continue
+cat << EOF
+subnet ${_addr%.*}.0 netmask 255.255.255.252 {
+    range ${_addr%.*}.2 ${_addr%.*}.2;
+    option routers $_addr;
+    option domain-name-servers $_addr;
+    option interface-mtu $_mtu;
+}
+EOF
+    done
 }
 
 get_services() {
@@ -111,7 +136,7 @@ add_interface() {
         _groups=$(ifconfig $_iface | sed -En "s/groups: (.*)/\1/p")
         case " $_groups " in
             *" DHCLIENT "*)
-                pgrep -qfl "dhclient.*$_iface" || dhclient -bc /tmp/qubsd_dhclient.conf $_iface
+                pgrep -qfl "dhclient.*$_iface" || dhclient -bc $RUNDIR/dhclient.conf $_iface
                 [ "$dns" ] || push_static_dns
                 [ "$wg" ] && restart_wg=true
                 [ "$pf" ] && reload_pf=true
@@ -151,6 +176,7 @@ del_interface() {
 restart_services() {
     [ "$restart_wg" ]      && unset restart_wg      && service wireguard restart
     [ "$reload_pf" ]       && unset reload_pf       && service pf reload
+    [ "$restart_dhcpd" ]   && print_dhcpd_conf > $RUNDIR/dhcpd.conf   # Rewrite for the live vifs
     [ "$restart_dhcpd" ]   && unset restart_dhcpd   && service isc-dhcpd restart
     [ "$restart_dns" ]     && unset restart_dns     && service dnscrypt-proxy restart
     [ "$restart_unbound" ] && unset restart_unbound && service local_unbound restart
@@ -164,14 +190,14 @@ run_first_init() {
 
     set_pf_wg_endpoint # Table persists after pf reload, but is still alterable at seclvl < 3
 
-    stdout_dhclient_conf > /tmp/qubsd_dhclient.conf  # Always written, doesnt hurt anything
+    print_dhclient_conf > $RUNDIR/dhclient.conf  # Always written, doesnt hurt anything
 
     case "$dns:$unbound" in
         :) : ;; # No action. resolvconf needs no reference to dns or unbound
         true:*) # Dont let resolvconf overwrite unbound forward.conf (already points at dnscrypt)
-            stdout_dnscrypt_resolvconf >> /etc/resolvconf.conf ;;
+            print_dnscrypt_resolvconf >> /etc/resolvconf.conf ;;
         *:true) # resolvconf will overwrite unbound forward.conf with the highest priority DNS
-            stdout_unbound_resolvconf  >> /etc/resolvconf.conf ;;
+            print_unbound_resolvconf  >> /etc/resolvconf.conf ;;
     esac
 
     # Interfaces must be added/initialized at jail start
@@ -194,9 +220,9 @@ run_second_init() {
 
 open_fifo() {
     # Ensure there's no stale FIFO, then open FD3 for both read/write (must do both)
-    FIFO=/tmp/fifo
+    FIFO=$RUNDIR/fifo
     rm -f $FIFO
-    mkfifo $FIFO
+    mkfifo -m 600 $FIFO
     exec 3<> $FIFO
 
     # Start streaming `route` output
@@ -229,6 +255,10 @@ read_fifo_loop() {
 # Service file launches this script once, blocking; then a second time, daemonized.
 # Blocking prevents racing exec.poststart to schg files before daemon can write them
 main() {
+    # Generated configs and the fifo live here. Only root can write to it (unlike /tmp)
+    RUNDIR=/var/run/qubsd-netconfd
+    mkdir -p $RUNDIR
+
     # Enabled services recorded as globals, to generate configs and flag restarts based on events
     get_services
 
