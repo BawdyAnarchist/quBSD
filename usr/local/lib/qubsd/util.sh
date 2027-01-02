@@ -115,10 +115,9 @@ U_free_ifaces() {
     ' && return 0 || return 254
 }
 
-# Print $2 (count of) addr are not found in $3 (used). Search upward from $1, returning the form:
-# 10.99.1.1/30, starting from 10.99.1. Results always end in ends in .1/30. The rightmost octet
-# isn't part of the search, so a taken 10.99.1.123 means 10.99.1 is taken (with or without subnet).
-# If the full count cant be found, nothing is printed, return 254.
+# Find IP(s) not in the $3 list. $2 is how many to find. Start search at $1, excluding the last
+# octet/subnet (they are preserved). Thus, a _taken 10.1.1.222/30 means 10.1.1 is not available.
+# If the required number of IPs ($2) cant be found, nothing is printed, return 254.
 U_free_ips() {
     local _fn="U_free_ips" _start="$1" _count="$2" _taken="$3"
     U_is_match "$_start" '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+$' \
